@@ -6,6 +6,7 @@ import {
 import { VILLAGERS } from '../data/villagers.js';
 import { drawVillager } from '../art/person.js';
 import { UNDER_SUBTILES, VALLEY_PATH_START, layoutTiles, underName } from '../data/terrainLayout.js';
+import { computeRoadFringes } from '../art/organicEdges.js';
 import { hash } from '../art/pixel.js';
 import { ENEMY_TYPES } from '../data/enemies.js';
 import { levelInRange } from '../data/enemyScaling.js';
@@ -193,6 +194,14 @@ export class RegionWorld {
         const name = names[cell];
         if (name && index[name] !== undefined) layer.putTileAt(TERRAIN_GID + index[name], cell % cols, Math.floor(cell / cols), false);
       }
+    }
+    // Bordas orgânicas curvas nas estradas (T.ROAD) dos demais biomas (Outono, Cânion, Cristal, Brumas, Floresta...).
+    const roadFringes = computeRoadFringes(this.grid, this.layout.paths);
+    for (const [cell, name] of roadFringes.overlay) {
+      if (index[name] !== undefined) this.overlayLayer.putTileAt(TERRAIN_GID + index[name], cell % cols, Math.floor(cell / cols), false);
+    }
+    for (const [cell, name] of roadFringes.overlay2) {
+      if (index[name] !== undefined) this.overlayLayer2.putTileAt(TERRAIN_GID + index[name], cell % cols, Math.floor(cell / cols), false);
     }
     this.groundLayer.setCollision([...wallIndices]);
     this.underLayer.setCollision([0, 2].flatMap((slot) => Array.from({ length: SUBS }, (_, sub) => UNDER_GID + slot * SUBS + sub)));

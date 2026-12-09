@@ -1,6 +1,7 @@
 import { BUILDING_DEFS } from '../data/buildings.js';
 import { FARM_CROPS, ANIMAL_PRODUCTS, FORGE_RECIPES } from '../data/buildingSystems.js';
 import { CAMPAIGN_TITLE, CHAPTERS, LORE, MISSIONS, MISSIONS_BY_ID, NPCS, REGIONS, SEALS, SITES } from '../data/campaign.js';
+import { SIDE_QUESTS, SideQuestState } from '../data/sideQuests.js';
 import { CHAPTER_STORY, SPEAKERS } from '../data/story.js';
 import { CAVES_BY_ID as DUNGEONS_BY_ID, REGION_INFO } from '../data/worldRegions.js';
 import { SKILLS, SKILL_MAX_LEVEL, skillLevelForXp, skillXpForLevel } from '../data/skills.js';
@@ -63,11 +64,29 @@ export class QuestUI {
     this.reward.addEventListener('click', (event) => {
       if (event.target.closest('button')) this.reward.hidden = true;
     });
+    this.handleSideQuestsEvent = () => {
+      if (this.isOpen && this.tab === 'village') this.renderJournal();
+    };
+    window.addEventListener('lendas:sidequests', this.handleSideQuestsEvent);
     this.refreshTracker();
   }
 
   destroy() {
+    window.removeEventListener('lendas:sidequests', this.handleSideQuestsEvent);
     for (const element of [this.tracker, this.toasts, this.journal, this.dialog, this.reward, this.chapterCard]) element?.remove();
+  }
+
+  /** Retorna a instância ativa de SideQuestState (do GameScene ou fallback local). */
+  get sideQuests() {
+    if (this.scene.sideQuests) return this.scene.sideQuests;
+    this._fallbackSideQuests ??= new SideQuestState();
+    return this._fallbackSideQuests;
+  }
+
+  /** Abre o Diário diretamente na aba "Vila" (Crônicas da Praça da Vila). */
+  openVillageTab() {
+    this.tab = 'village';
+    this.toggleJournal(true);
   }
 
   get isOpen() {
@@ -207,7 +226,12 @@ export class QuestUI {
 
   toggleJournal(force) {
     const open = force ?? this.journal.hidden;
+    const changed = this.journal.hidden === open;
     this.journal.hidden = !open;
+    if (changed) {
+      if (open) this.scene.audio?.playMenuOpen?.();
+      else this.scene.audio?.playMenuClose?.();
+    }
     if (open) {
       const focus = this.state.tracked ?? this.state.currentMission?.id ?? MISSIONS[MISSIONS.length - 1].id;
       this.selected ??= focus;
@@ -224,10 +248,20 @@ export class QuestUI {
   renderJournal() {
     const state = this.state;
     const current = state.currentChapter;
-    const tabs = [['campaign', 'Campanha'], ['daily', 'Diárias'], ['discoveries', 'Descobertas'], ['records', 'Registros']]
+    const sideCtx = this.scene.sideQuestContext?.() ?? this.campaign.ctx;
+    const sideGroups = this.sideQuests.listByStatus(sideCtx);
+    const villageBadge = sideGroups.ready.length > 0 ? ' ?' : sideGroups.available.length > 0 ? ' !' : '';
+    const tabs = [
+      ['campaign', 'Campanha'],
+      ['village', `Vila${villageBadge}`],
+      ['daily', 'Diárias'],
+      ['discoveries', 'Descobertas'],
+      ['records', 'Registros']
+    ]
       .map(([id, label]) => `<button type="button" data-q-tab="${id}" aria-selected="${this.tab === id}">${label}</button>`).join('');
     let body = '';
     if (this.tab === 'campaign') body = this.renderCampaign(current);
+    else if (this.tab === 'village') body = this.renderVillageQuests(sideGroups);
     else if (this.tab === 'daily') body = this.renderDaily();
     else if (this.tab === 'discoveries') body = this.renderDiscoveries();
     else body = this.renderRecords();
@@ -315,6 +349,63 @@ export class QuestUI {
         <div class="quest-rewards">${this.rewardHtml(mission.rewards)}</div>
         <div class="quest-actions">${buttons}</div>
       </article>`;
+  }
+
+  /** Aba Vila: Crônicas da Praça da Vila (6 missões secundárias com Boticária Lívia, Lina Mercadora, Vigia e Durn). */
+  renderVillageQuests(groups) {
+    const side = this.sideQuests;
+    const ctx = this.scene.sideQuestContext?.() ?? this.campaign.ctx;
+    const data = groups ?? side.listByStatus(ctx);
+    const doneCount = side.completedCount;
+    const total = SIDE_QUESTS.length;
+    const cards = data.all.map((entry) => {
+      const { quest, npc, status, objectives, canClaim } = entry;
+      const locked = status === 'locked';
+      const portraitKey = npc?.portraitNpc ? `npc-${npc.portraitNpc}-0` : '';
+      const portraitSrc = portraitKey ? textureUrl(this.scene, portraitKey) : '';
+      const statusText = canClaim ? 'PRONTA!' : STATE_LABEL[status] ?? status.toUpperCase();
+      const objRows = objectives.map((obj) => {
+        const pct = Math.round(Math.min(1, obj.value / Math.max(1, obj.count)) * 100);
+        return `
+          <li class="${obj.done ? 'is-done' : ''}">
+            <span>${escapeHtml(this.objectiveLabel(obj))}</span>
+            <b>${Math.floor(obj.value)}/${obj.count}</b>
+            <i style="--progress:${pct}%"></i>
+          </li>`;
+      }).join('');
+      let actionHtml = '';
+      if (status === 'available') {
+        actionHtml = `<button type="button" class="button--primary" data-sq-accept="${quest.id}">ACEITAR CRÔNICA</button>`;
+      } else if (canClaim) {
+        actionHtml = `<button type="button" class="button--primary" data-sq-claim="${quest.id}">ENTREGAR E RECEBER</button>`;
+      } else if (status === 'active') {
+        actionHtml = '<span class="quest-chip">EM ANDAMENTO</span>';
+      } else if (status === 'done') {
+        actionHtml = '<span class="quest-chip">✔ CONCLUÍDA</span>';
+      } else {
+        actionHtml = '<span class="quest-chip">CONCLUA A ANTERIOR</span>';
+      }
+      return `
+        <article class="quest-detail quest-village-card quest-village-card--${canClaim ? 'ready' : status} ${status === 'done' ? 'is-claimed' : ''}">
+          <div class="quest-detail__head">
+            ${portraitSrc ? `<img class="pixel-icon quest-portrait" src="${portraitSrc}" alt="">` : ''}
+            <div>
+              <p class="quest-detail__kicker">Crônica #${quest.order}/${total} • ${escapeHtml(statusText)}</p>
+              <h3>${locked ? '???' : escapeHtml(quest.title)}</h3>
+              ${npc ? `<p class="quest-detail__npc">${escapeHtml(npc.name)} — ${escapeHtml(npc.role)}</p>` : ''}
+            </div>
+          </div>
+          ${locked
+            ? '<p class="quest-detail__text">Conclua a crônica anterior da praça para desbloquear esta história.</p>'
+            : `<p class="quest-detail__text">${escapeHtml(quest.description)}</p>
+               <ul class="quest-objectives">${objRows}</ul>
+               <div class="quest-rewards">${this.rewardHtml(quest.rewards)}</div>`}
+          <div class="quest-actions">${actionHtml}</div>
+        </article>`;
+    }).join('');
+    return `
+      <p class="quest-chapter-title">Crônicas da Praça da Vila • ${doneCount}/${total} concluídas</p>
+      <div class="quest-daily-grid">${cards}</div>`;
   }
 
   renderDaily() {
@@ -423,7 +514,7 @@ export class QuestUI {
       this.showChapter(Number(data.qStory), { onClose: () => this.toggleJournal(true) });
       return;
     }
-    if (data.qTab) this.tab = data.qTab;
+    if (data.qTab) { this.scene.audio?.playClick?.(); this.tab = data.qTab; }
     if (data.qChapter) {
       this.chapter = Number(data.qChapter);
       this.selected = MISSIONS.find((mission) => mission.chapter === this.chapter && this.state.stateOf(mission.id) !== 'locked')?.id ?? this.selected;
@@ -433,6 +524,19 @@ export class QuestUI {
     if (data.qTurnin) this.campaign.turnIn(data.qTurnin);
     if (data.qTrack) this.state.tracked = data.qTrack;
     if (data.qDaily) this.campaign.claimDaily(Number(data.qDaily));
+    if (data.sqAccept) {
+      this.scene.audio?.playClick?.();
+      const res = this.scene.acceptSideQuest?.(data.sqAccept);
+      if (res === undefined) this.sideQuests.accept(data.sqAccept);
+      else if (res?.message) this.toast(res.message, 'gold');
+    }
+    if (data.sqClaim) {
+      this.scene.audio?.playClick?.();
+      const ctx = this.scene.sideQuestContext?.() ?? this.campaign.ctx;
+      const res = this.scene.claimSideQuest?.(data.sqClaim);
+      if (res === undefined) this.sideQuests.claim(data.sqClaim, ctx);
+      else if (res?.message) this.toast(res.message, 'gold');
+    }
     this.refresh();
   }
 

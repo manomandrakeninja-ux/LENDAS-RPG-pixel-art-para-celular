@@ -91,6 +91,7 @@ import { CameraRig } from './CameraRig.js';
 import { WorldTexts } from './worldText.js';
 import { rollMonsterChest } from '../data/monsterChests.js';
 import { MISSIONS } from '../data/campaign.js';
+import { SIDE_QUEST_NPCS, SIDE_QUESTS_BY_ID, SideQuestState } from '../data/sideQuests.js';
 
 // Primeira missão que pede para enfrentar o Golem de Fogo; a anterior libera a área.
 const GOLEM_MISSION = MISSIONS.find((mission) => mission.objectives.some((objective) =>
@@ -180,6 +181,9 @@ export class GameScene extends Phaser.Scene {
     this.world = new World(this);
     this.world.restoreFog(saved?.fog);
     this.world.create();
+    // Crônicas da Praça da Vila (missões secundárias da Boticária Lívia, Lina Mercadora, Vigia e Guardião).
+    this.sideQuests = new SideQuestState(saved?.sideQuests);
+    this.lastUndergroundKey = null;
     this.camp = new Camp(this, saved?.camp);
     // Garante que a mochila reflita o nível salvo no acampamento (ex: 24 ou 36 espaços).
     if (this.camp.inventoryLevel > 1) {
@@ -352,6 +356,8 @@ export class GameScene extends Phaser.Scene {
     this.cameraRig = new CameraRig(this);
     this.cameraRig.fitOverlayRects();
     this.bindCameraApi();
+    this.world.updateCulling(this.cameras.main, true);
+    this.camp.refreshPlazaMarkers?.();
     // Textos do mundo com tamanho constante na tela (inverso do zoom).
     this.worldTexts = new WorldTexts(this);
     // Campanha "As Cinzas do Primeiro Mundo": 100 missões, moradores, regiões e diárias.
@@ -598,10 +604,18 @@ export class GameScene extends Phaser.Scene {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     window.addEventListener('pagehide', this.handlePageHide);
 
+    this.handleCastSkillEvent = (event) => {
+      const slot = Number(event?.detail?.slot);
+      if (Number.isInteger(slot) && slot >= 0 && !this.overlayBlocked()) {
+        this.activeSkills?.castSlot?.(slot);
+      }
+    };
+    window.addEventListener('lendas:cast-skill', this.handleCastSkillEvent);
     this.events.once('shutdown', () => this.save());
     this.events.once('shutdown', () => {
       window.removeEventListener('keydown', this.handleMovementKey, true);
       window.removeEventListener('keyup', this.handleMovementKey, true);
+      window.removeEventListener('lendas:cast-skill', this.handleCastSkillEvent);
     });
     this.events.once('shutdown', () => {
       this.cameraRig?.destroy();
@@ -1135,8 +1149,18 @@ export class GameScene extends Phaser.Scene {
     this.companions?.update(delta, paused);
     this.achievements?.update();
     this.arena?.update(delta);
-    // Sincroniza rotação suave da câmera, billboard 2D e profundidade projetada após atualizar todas as entidades.
+    // Sincroniza rotação suave da câmera, billboard 2D, profundidade 2.5D e culling espacial.
     this.cameraRig?.update(delta);
+    this.world.updateCulling(this.cameras.main, false, delta);
+    // Progresso de exploração de cavernas para as Crônicas da Praça da Vila.
+    const ug = this.regionWorld?.underground;
+    const ugKey = ug ? `${ug.cave}:${ug.floor ?? 0}` : null;
+    if (ugKey && ugKey !== this.lastUndergroundKey) {
+      this.lastUndergroundKey = ugKey;
+      this.emitSideQuest({ type: 'delve', target: ug.cave, floor: ug.floor ?? 0 });
+    } else if (!ugKey) {
+      this.lastUndergroundKey = null;
+    }
 
     const resource = this.world.nearbyResource(this.player.x, this.player.y);
     const structureCandidate = this.harvestStructures.nearest(this.player.x, this.player.y);
@@ -1182,7 +1206,133 @@ export class GameScene extends Phaser.Scene {
       warningActive: this.timeState.warningActive,
       secondsUntilNight: this.timeState.secondsUntilNight
     }, resource, nearestStructure, backpack, enemy, isNearCamp, this.enemies, this.world, this.storeAllAvailable);
-    this.ui.updateBossHealth(this.campaign?.nearestBoss() ?? this.boss, this.player);
+    const activeBoss = this.activeCombatBoss();
+    this.ui.updateBossHealth?.(activeBoss, this.player);
+    this.ui.updateBossBar?.(activeBoss, this.player);
+  }
+
+  /** Chefe ativo em combate mais próximo (caverna, campanha, arena ou Golem de Fogo destravado). */
+  activeCombatBoss() {
+    const rwBoss = this.regionWorld?.bossFight?.boss;
+    if (rwBoss?.active && !rwBoss.dead && rwBoss.health > 0) return rwBoss;
+    const questBoss = this.campaign?.nearestBoss?.();
+    if (questBoss?.active && !questBoss.dead && questBoss.health > 0) return questBoss;
+    const arenaBoss = this.arena?.bosses?.find((b) => b?.active && !b.dead && b.health > 0);
+    if (arenaBoss) return arenaBoss;
+    if (this.boss && !this.boss.dead && !this.boss.locked && this.boss.health > 0 && this.player) {
+      const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.boss.x, this.boss.y);
+      if (dist < 560) return this.boss;
+    }
+    return null;
+  }
+
+  // ---------- Crônicas da Praça da Vila (Side Quests) ----------
+
+  sideQuestContext() {
+    return {
+      available: (type) => (this.inventory?.items?.[type] ?? 0) + (this.camp?.storage?.[type] ?? 0)
+    };
+  }
+
+  emitSideQuest(event) {
+    if (!this.sideQuests || !event) return [];
+    const changes = this.sideQuests.emit(event);
+    if (changes.length) {
+      const ctx = this.sideQuestContext();
+      const notified = new Set();
+      for (const change of changes) {
+        const q = change.quest;
+        if (!notified.has(q.id) && this.sideQuests.canTurnIn(q.id, ctx)) {
+          notified.add(q.id);
+          this.campaign?.ui?.toast?.(`Crônica pronta: ${q.title}`, 'gold');
+        }
+      }
+      this.camp?.refreshPlazaMarkers?.();
+      window.dispatchEvent(new CustomEvent('lendas:sidequests', { detail: { state: this.sideQuests } }));
+    }
+    return changes;
+  }
+
+  acceptSideQuest(id) {
+    const quest = SIDE_QUESTS_BY_ID[id];
+    if (!quest || !this.sideQuests) return { ok: false, quest: null, message: 'Missão indisponível.' };
+    if (!this.sideQuests.accept(id)) return { ok: false, quest, message: 'Esta missão não pode ser aceita agora.' };
+    this.audio?.playQuestAccept?.();
+    this.camp?.refreshPlazaMarkers?.();
+    const npcName = SIDE_QUEST_NPCS[quest.npc]?.name ?? 'Vila';
+    const message = `📜 ${npcName}: ${quest.title} aceita!`;
+    this.ui?.showMessage(message);
+    this.campaign?.ui?.toast?.(`Nova Crônica da Vila: ${quest.title}`, 'gold');
+    window.dispatchEvent(new CustomEvent('lendas:sidequests', { detail: { state: this.sideQuests } }));
+    this.save();
+    return { ok: true, quest, message };
+  }
+
+  claimSideQuest(id) {
+    const quest = SIDE_QUESTS_BY_ID[id];
+    if (!quest || !this.sideQuests) return { ok: false, quest: null, message: 'Missão indisponível.' };
+    const ctx = this.sideQuestContext();
+    if (!this.sideQuests.canTurnIn(id, ctx)) {
+      return { ok: false, quest, message: 'Objetivos ainda não concluídos.' };
+    }
+    const cost = this.sideQuests.deliveryCost(quest);
+    if (Object.keys(cost).length > 0 && !this.camp.pay(cost)) {
+      return { ok: false, quest, message: 'Faltam itens para entrega.' };
+    }
+    const result = this.sideQuests.turnIn(id, ctx);
+    if (!result) return { ok: false, quest, message: 'Não foi possível concluir a missão.' };
+    const { rewards } = result;
+    if (rewards.coins) this.economy.addCoins(rewards.coins);
+    if (rewards.items && Object.keys(rewards.items).length > 0) {
+      const added = this.inventory.addBundle(rewards.items);
+      if (Object.keys(added.remaining).length > 0) {
+        const stored = this.camp.store(added.remaining);
+        if (Object.keys(stored.remaining).length > 0) {
+          this.deathBackpacks.create(this.player.x, this.player.y, stored.remaining);
+        }
+      }
+    }
+    if (rewards.xp) this.grantExperience(rewards.xp, false);
+    this.audio?.playQuestComplete?.();
+    VfxBurst.spawnQuestBurst?.(this, this.player.x, this.player.y - 12);
+    this.camp?.refreshPlazaMarkers?.();
+    const message = `✨ Crônica concluída: ${quest.title} (+${rewards.xp ?? 0} XP, +${rewards.coins ?? 0} moedas)!`;
+    this.ui?.showMessage(message);
+    this.campaign?.ui?.toast?.(`Crônica concluída: ${quest.title}`, 'gold');
+    window.dispatchEvent(new CustomEvent('lendas:sidequests', { detail: { state: this.sideQuests } }));
+    this.save();
+    return { ok: true, quest, rewards, message };
+  }
+
+  /** Interação com os pontos vivos da praça (Boticária Lívia, Lina Mercadora, Marco Rúnico). */
+  interactPlazaNpc(npc) {
+    if (!npc || this.overlayBlocked() || this.gameOver) return false;
+    const sq = this.sideQuests;
+    const ctx = this.sideQuestContext();
+    if (sq?.npcQuestState) {
+      for (const qNpcId of npc.questNpcIds ?? []) {
+        const info = sq.npcQuestState(qNpcId, ctx);
+        if (info?.status === 'ready' && info.quest) {
+          const claimed = this.claimSideQuest(info.quest.id);
+          if (claimed.ok) this.ui?.showMessage(`${npc.name}: "${info.quest.outro}"`);
+          return true;
+        }
+        if (info?.status === 'available' && info.quest) {
+          const accepted = this.acceptSideQuest(info.quest.id);
+          if (accepted.ok) this.ui?.showMessage(`${npc.name}: "${info.quest.intro}"`);
+          return true;
+        }
+      }
+    }
+    if (npc.buildingKey && this.camp?.auxiliaryLevels?.[npc.buildingKey] !== undefined) {
+      this.openBuilding(npc.buildingKey);
+      return true;
+    }
+    if (this.campaign?.ui?.openVillageTab) {
+      this.campaign.ui.openVillageTab();
+      return true;
+    }
+    return false;
   }
 
   updateDayNight(delta) {
@@ -1913,6 +2063,7 @@ export class GameScene extends Phaser.Scene {
       this.effects.spawnHarvest(resource.x, resource.y - 8, RESOURCE_TYPES[resource.type]?.accent ?? 0x9ed36e);
       if (resource.type === 'wood') VfxBurst.spawnWoodChop?.(this, resource.x, resource.y - 8);
       this.campaign?.onGathered?.({ [resource.type]: amount });
+      this.emitSideQuest({ type: 'gather', target: resource.type, amount });
       this.world.harvest(resource);
       got += 1;
     }
@@ -2596,6 +2747,7 @@ export class GameScene extends Phaser.Scene {
     boss.dead = true;
     boss.defeated = true;
     this.campaign?.emit({ type: 'boss', target: BOSS_CONFIG.campaignTag });
+    this.emitSideQuest({ type: 'kill', kind: boss.kind ?? 'boss', tag: BOSS_CONFIG.campaignTag, elite: true, region: this.regionWorld?.currentRegion?.() ?? 'vale', night: Boolean(this.timeState?.isNight) });
     boss.body?.setVelocity(0, 0);
     boss.body?.disableBody?.(true, true);
     boss.setVisible(false);
@@ -2640,7 +2792,18 @@ export class GameScene extends Phaser.Scene {
     if (this.progression.hasPerk('vampirism')) this.player.heal(PERK_EFFECTS.vampirismHealPerKill);
     const result = this.inventory.addBundle(drops);
     this.campaign?.onGathered(result.accepted);
+    for (const [itemType, qty] of Object.entries(result.accepted)) {
+      if (qty > 0) this.emitSideQuest({ type: 'gather', target: itemType, amount: qty });
+    }
     this.campaign?.onEnemyDefeated(enemy);
+    this.emitSideQuest({
+      type: 'kill',
+      kind: enemy.kind,
+      tag: enemy.questTag ?? enemy.kind,
+      elite: Boolean(enemy.isElite),
+      region: this.regionWorld?.regionOf?.(enemy.x, enemy.y) ?? this.regionWorld?.currentRegion?.() ?? 'vale',
+      night: Boolean(this.timeState?.isNight)
+    });
     this.regionWorld?.onEnemyDefeated(enemy);
     if (this.hunts.onKill(enemy.kind)) {
       this.huntUI.refresh();
@@ -2770,6 +2933,8 @@ export class GameScene extends Phaser.Scene {
     if (questChest && this.campaign.interact()) return;
     if (!resource && !structure && !backpack) {
       if (this.campaign?.interact()) return;
+      const plazaNpc = this.camp?.nearestPlazaNpc?.(this.player.x, this.player.y);
+      if (plazaNpc && this.interactPlazaNpc(plazaNpc)) return;
       // Incidente no acampamento (marcador "!"), farol apagado e pesca no píer.
       if (this.incidents?.interact(this.player)) return;
       if (this.waylights?.interact(this.player)) return;
@@ -2794,6 +2959,7 @@ export class GameScene extends Phaser.Scene {
         this.effects.spawnHarvest(resource.x, resource.y - 8, RESOURCE_TYPES[resource.type]?.accent ?? 0x9ed36e);
         if (resource.type === 'wood') VfxBurst.spawnWoodChop?.(this, resource.x, resource.y - 8);
         this.campaign?.onGathered({ [resource.type]: amount });
+        this.emitSideQuest({ type: 'gather', target: resource.type, amount });
         this.world.harvest(resource);
         if (resource.type === 'herbs') this.audio.playHerb?.();
         else if (resource.type === 'wood') this.audio.playWoodChop?.();
@@ -2895,8 +3061,10 @@ export class GameScene extends Phaser.Scene {
         }
         gained = `+${reward.amount} ${RESOURCE_TYPES[reward.type]?.label.toLowerCase() ?? reward.type}`;
         this.campaign?.onGathered({ [reward.type]: reward.amount });
+        this.emitSideQuest({ type: 'gather', target: reward.type, amount: reward.amount });
       }
       this.campaign?.emit({ type: 'structure', target: structure.type });
+      this.emitSideQuest({ type: 'structure', target: structure.type });
       if (!this.harvestStructures.collect(structure)) return;
       const accent = reward.loot
         ? 0xe2b64d
@@ -3214,6 +3382,9 @@ export class GameScene extends Phaser.Scene {
         const objective = state.dailyTemplate(daily)?.objective;
         if (objective?.type === 'deliver') types.add(objective.target);
       }
+      for (const quest of this.sideQuests?.activeQuests?.() ?? []) {
+        for (const type of Object.keys(this.sideQuests.deliveryCost(quest))) types.add(type);
+      }
     } catch { /* sem campanha: nada protegido */ }
     return types;
   }
@@ -3272,7 +3443,10 @@ export class GameScene extends Phaser.Scene {
       result = stored.food ? { ok: true, message: `Celeiro: ${stored.food} comida movida para o armazém.` } : { ok: false, message: 'Armazém sem espaço.' };
     } else if (action === 'craft') {
       result = camp.craft(arg);
-      if (result.ok) this.campaign?.emit({ type: 'craft', target: arg });
+      if (result.ok) {
+        this.campaign?.emit({ type: 'craft', target: arg });
+        this.emitSideQuest({ type: 'craft', target: arg });
+      }
     } else if (action === 'craft-item') {
       // Receitas de itens (aba Receitas da Fogueira, Casa, Ferreiro e Fazenda).
       const recipe = CRAFT_RECIPES_BY_ID[arg];
@@ -3296,6 +3470,7 @@ export class GameScene extends Phaser.Scene {
           extras.push(`+${recipe.yield.xp} XP`);
         }
         this.campaign?.emit({ type: 'craft', target: arg });
+        this.emitSideQuest({ type: 'craft', target: arg });
         this.effects.spawnHarvest(this.player.x, this.player.y - 10, 0xf2c45c);
         VfxBurst.spawnForgeSparks?.(this, this.player.x, this.player.y - 12);
         this.audio.playCraft();
@@ -3309,6 +3484,7 @@ export class GameScene extends Phaser.Scene {
       else {
         this.inventory.restore('torch', 1);
         this.campaign?.emit({ type: 'craft', target: 'torch' });
+        this.emitSideQuest({ type: 'craft', target: 'torch' });
         result = { ok: true, message: 'Você fabricou uma tocha.' };
       }
     } else if (action === 'enchant') {
@@ -3441,7 +3617,9 @@ export class GameScene extends Phaser.Scene {
 
   performContextAction() {
     if (this.overlayBlocked()) return;
-    if (this.campaign?.nearestInteraction() || this.regionWorld?.nearestFeature(this.player.x, this.player.y)) {
+    if (this.campaign?.nearestInteraction() ||
+        this.camp?.nearestPlazaNpc?.(this.player.x, this.player.y) ||
+        this.regionWorld?.nearestFeature(this.player.x, this.player.y)) {
       this.interact();
       return;
     }
@@ -3730,6 +3908,7 @@ export class GameScene extends Phaser.Scene {
       travelers: this.travelers.serialize(),
       raid: this.raid?.serialize?.() ?? this.savedRaid ?? null,
       campaign: this.campaign?.serialize() ?? this.savedCampaign ?? undefined,
+      sideQuests: this.sideQuests?.serialize?.(),
       time: {
         cycleTime: this.dayNight.cycleTime,
         dayCount: this.dayNight.dayCount

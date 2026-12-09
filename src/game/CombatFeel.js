@@ -490,6 +490,61 @@ export function footstepSurfaceFor({ region = 'vale', underground = false, onRoa
   return { surface, dustTint };
 }
 
+const FIRE_WEAPON_RE = /(titan|lava|flame|ember|fire|brasa|dragon|inferno|magma|sol)/i;
+const FROST_WEAPON_RE = /(frost|ice|gelo|snow|glac|neve|inverno)/i;
+const ARCANE_WEAPON_RE = /(crystal|cristal|arcane|arcano|rune|runic|portal|lightning|storm|divin|cosmic|etern|griffin|ouro|gold)/i;
+const VOID_WEAPON_RE = /(void|abyss|abismo|shadow|sombra|reaper|vampir|malcor|obsidian|necro|maldit|espectr)/i;
+const POISON_WEAPON_RE = /(poison|venen|hydra|hidra|fang|cobra|brejo|toxic)/i;
+
+/** Infere o elemento da aura visual da arma equipada (encantamento tem prioridade sobre a espécie/tier). */
+export function inferWeaponAuraElement({ weaponId = null, weaponKey = null, enchant = null } = {}) {
+  if (enchant === 'fire') return 'fire';
+  if (enchant === 'ice') return 'frost';
+  if (enchant === 'vampire') return 'void';
+  const id = `${weaponId ?? ''} ${weaponKey ?? ''}`;
+  if (!id.trim()) return null;
+  if (FIRE_WEAPON_RE.test(id)) return 'fire';
+  if (FROST_WEAPON_RE.test(id)) return 'frost';
+  if (VOID_WEAPON_RE.test(id)) return 'void';
+  if (POISON_WEAPON_RE.test(id)) return 'poison';
+  if (ARCANE_WEAPON_RE.test(id)) return 'arcane';
+  return null;
+}
+
+/** Resolve qual escudo visual renderizar na mão esquerda do herói (peça vestida ou escudo da Forja). */
+export function shieldLookFor({ lootId = null, forgeShield = null } = {}) {
+  if (lootId) return { key: `loot-${lootId}`, iconId: lootId, isForge: false };
+  if (forgeShield) return { key: `forge-${forgeShield}`, iconId: forgeShield === 'shield' ? 'ferro-shield' : forgeShield, isForge: true };
+  return null;
+}
+
+/**
+ * Âncora do escudo na mão esquerda do herói (folha 56×64) em todas as 4 direções,
+ * incluindo pose erguida para bloqueio e Aparar (Parry).
+ */
+export function shieldAnchorFor(dir = 'down', { blocking = false, parried = false } = {}) {
+  const boost = parried ? 1.18 : blocking ? 1.1 : 1;
+  switch (dir) {
+    case 'left':
+      return blocking
+        ? { point: [19, 39], front: true, scaleX: 0.56 * boost, scaleY: 0.6 * boost, rotation: -0.18 }
+        : { point: [24, 42], front: true, scaleX: 0.52, scaleY: 0.58, rotation: -0.05 };
+    case 'right':
+      return blocking
+        ? { point: [38, 39], front: true, scaleX: 0.56 * boost, scaleY: 0.6 * boost, rotation: 0.18 }
+        : { point: [34, 42], front: false, scaleX: 0.5, scaleY: 0.56, rotation: 0.05 };
+    case 'up':
+      return blocking
+        ? { point: [14, 39], front: false, scaleX: 0.56 * boost, scaleY: 0.6 * boost, rotation: -0.14 }
+        : { point: [17, 42], front: false, scaleX: 0.54, scaleY: 0.58, rotation: 0 };
+    case 'down':
+    default:
+      return blocking
+        ? { point: [34, 39], front: true, scaleX: 0.6 * boost, scaleY: 0.62 * boost, rotation: -0.12 }
+        : { point: [39, 42], front: true, scaleX: 0.56, scaleY: 0.58, rotation: 0.04 };
+  }
+}
+
 /**
  * Empurrão direcional sutil de câmera no impacto (sem conflitar com shake ou rotação).
  * Se `scene.cameraRig?.punch` existir, delega para ele; caso contrário usa `followOffset`.

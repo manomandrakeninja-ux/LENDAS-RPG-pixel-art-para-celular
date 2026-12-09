@@ -162,11 +162,40 @@ export class WorldTexts {
     }
     const version = this.scaleVersion;
     const dpr = this.dpr;
+    // Spatial viewport culling (diagonal radius covers any camera rotation 0°–360° cleanly).
+    const halfDiag = Math.hypot(scene.scale.width, scene.scale.height) * 0.5 / zoom;
+    const pad = Math.max(120, 140 / zoom);
+    const midX = camera.midPoint?.x ?? (camera.worldView.x + camera.worldView.width * 0.5);
+    const midY = camera.midPoint?.y ?? (camera.worldView.y + camera.worldView.height * 0.5);
+    const minX = midX - halfDiag - pad;
+    const maxX = midX + halfDiag + pad;
+    const minY = midY - halfDiag - pad;
+    const maxY = midY + halfDiag + pad;
 
     for (const text of this.texts) {
-      if (!text.active || !text.visible || text.skipWorldScale) continue;
+      if (!text.active || text.skipWorldScale) continue;
       if (text.scrollFactorX === 0 || text.parentContainer?.scrollFactorX === 0) continue;
       if (((text.cameraFilter | (text.parentContainer?.cameraFilter ?? 0)) & hudId) === 0) continue;
+
+      if (!text.keepOnScreen) {
+        const parent = text.parentContainer;
+        const wx = parent ? parent.x + text.x : text.x;
+        const wy = parent ? parent.y + text.y : text.y;
+        const inView = wx >= minX && wx <= maxX && wy >= minY && wy <= maxY;
+        if (!inView) {
+          if (text.visible) {
+            text.__culledByWorldTexts = true;
+            text.setVisible(false);
+          }
+          continue;
+        }
+        if (text.__culledByWorldTexts) {
+          text.__culledByWorldTexts = false;
+          text.setVisible(true);
+        }
+      }
+
+      if (!text.visible) continue;
 
       if (!text.__styledOnce || text.__lastStyledText !== text.text) {
         enhanceWorldText(text);

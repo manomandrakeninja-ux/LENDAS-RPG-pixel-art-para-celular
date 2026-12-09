@@ -65,8 +65,8 @@ function drawIcon(context, image, x, y, scale = 1, maxPx = 32) {
   return true;
 }
 
-/** Pílula escura legível com borda dourada para rótulos de vilas e estruturas monumentais. */
-function drawMapPill(context, text, x, y, { color = '#ffe8a8', border = '#c9a76b', fontSize = 8 } = {}) {
+/** Pílula escura legível com borda dourada para rótulos de vilas e estruturas monumentais (com anti-sobreposição AABB). */
+function drawMapPill(context, text, x, y, { color = '#ffe8a8', border = '#c9a76b', fontSize = 8, reserve = null } = {}) {
   context.save();
   context.font = `${fontSize}px "Press Start 2P", monospace`;
   context.textAlign = 'center';
@@ -75,6 +75,10 @@ function drawMapPill(context, text, x, y, { color = '#ffe8a8', border = '#c9a76b
   const padX = 5;
   const boxW = Math.ceil(metrics.width) + padX * 2;
   const boxH = fontSize + 6;
+  if (reserve && !reserve(x, y, boxW, boxH, 3)) {
+    context.restore();
+    return false;
+  }
   const bx = Math.round(x - boxW / 2);
   const by = Math.round(y - boxH / 2);
   context.fillStyle = 'rgba(14, 15, 22, 0.88)';
@@ -85,7 +89,27 @@ function drawMapPill(context, text, x, y, { color = '#ffe8a8', border = '#c9a76b
   context.fillStyle = color;
   context.fillText(text, Math.round(x), Math.round(y + 0.5));
   context.restore();
+  return true;
 }
+
+/** Controlador leve de caixas AABB em espaço de tela para impedir sobreposição de textos no mapa. */
+function createLabelPlacer(width, height) {
+  const placed = [];
+  return (cx, cy, w, h, pad = 4) => {
+    const left = cx - w / 2 - pad;
+    const right = cx + w / 2 + pad;
+    const top = cy - h / 2 - pad;
+    const bottom = cy + h / 2 + pad;
+    if (left < 6 || right > width - 6 || top < 6 || bottom > height - 6) return false;
+    for (const box of placed) {
+      if (left < box.right && right > box.left && top < box.bottom && bottom > box.top) return false;
+    }
+    placed.push({ left, right, top, bottom });
+    return true;
+  };
+}
+
+const PRIORITY_STRUCTURE_KINDS = new Set(['castle', 'pyramid', 'spire', 'bastion']);
 
 function drawMarker(context, marker, toX, toY, icons = {}) {
   const x = toX(marker.x);
@@ -736,16 +760,31 @@ export class WorldMapOverlay {
       if (row < GRID_ROWS) context.fillText(String(row + 1), 16, toY((row + 0.5) * cellY) + 4);
     }
 
-    // Nomes dos 11 biomas com faixa de nível (descobertos em destaque; inexplorados em tinta sépia suave).
+    // Controlador AABB de anti-sobreposição: reserva rosa-dos-ventos e barra de escala primeiro.
+    const reserveLabel = createLabelPlacer(width, height);
+    const compassMargin = width < 500 ? 48 : 66;
+    reserveLabel(width - compassMargin, compassMargin + 4, 86, 86, 4);
+    reserveLabel(width < 500 ? 94 : 124, height - (width < 500 ? 28 : 38), width < 500 ? 156 : 196, 32, 4);
+
+    // Nomes dos 11 biomas com faixa de nível (prioridade sobre rótulos secundários no zoom 1x).
+    const activeFilterCount = Object.values(this.filters).filter(Boolean).length;
+    const focusedFilter = activeFilterCount <= 2;
+    const zoomedLabels = view.zoom >= 1.3;
     context.textAlign = 'center';
-    for (const region of renderer?.regionLabels() ?? []) {
+    const regionList = [...(renderer?.regionLabels() ?? [])].sort((a, b) => (a.sub ? 1 : 0) - (b.sub ? 1 : 0));
+    for (const region of regionList) {
       const rx = toX(region.x);
       const ry = toY(region.y);
       if (rx < -120 || rx > width + 120 || ry < -40 || ry > height + 40) continue;
-      context.save();
-      context.globalAlpha = region.discovered ? 1 : 0.62;
+      if (region.sub && !zoomedLabels) continue;
       const fontSize = region.sub ? 8 : (width < 520 ? 9 : 11);
       context.font = `${fontSize}px "Press Start 2P", monospace`;
+      const titleW = Math.ceil(context.measureText(region.name.toUpperCase()).width) + 10;
+      const totalH = region.levels ? fontSize * 2 + 6 : fontSize + 6;
+      const centerY = region.levels ? ry + 3 : ry - fontSize * 0.25;
+      if (!reserveLabel(rx, centerY, titleW, totalH, 6)) continue;
+      context.save();
+      context.globalAlpha = region.discovered ? 1 : 0.68;
       context.lineWidth = 5;
       context.lineJoin = 'round';
       context.strokeStyle = 'rgba(242, 228, 194, 0.94)';
@@ -774,7 +813,7 @@ export class WorldMapOverlay {
         }
       }
     }
-    // 16 Estruturas Monumentais (Castelo, Pirâmide, Torre Arcana, Farol, Ruínas, Bastiões).
+    // 16 Estruturas Monumentais: ícones sempre nítidos; rótulos respeitam zoom >= 1.3 (ou filtro/prioridade) + AABB.
     if (this.filters.structures) {
       for (const s of WORLD_STRUCTURES ?? []) {
         const sx = toX(s.x);
@@ -789,17 +828,19 @@ export class WorldMapOverlay {
           context.fillStyle = '#c9a76b';
           context.fillRect(sx - 5, sy - 5, 10, 10);
         }
-        if (explored || view.zoom >= 1.5) {
+        const showPill = zoomedLabels || focusedFilter || (explored && PRIORITY_STRUCTURE_KINDS.has(s.kind));
+        if (showPill) {
           drawMapPill(context, s.name.toUpperCase(), sx, sy + iconPx * 0.5 + 4, {
             color: explored ? '#ffe8a8' : '#d2c29d',
             border: explored ? '#e6ba62' : '#7a6345',
-            fontSize: width < 520 ? 6 : 7
+            fontSize: width < 520 ? 6 : 7,
+            reserve: reserveLabel
           });
         }
         context.restore();
       }
     }
-    // 12 Vilas organizadas pelos 11 biomas: ícone Nano Banana + placa escura legível.
+    // 12 Vilas organizadas: ícones sempre visíveis; pílulas só sem colisão (completas no zoom >= 1.3 ou filtradas).
     if (this.filters.villages) {
       for (const village of VILLAGES ?? []) {
         const vx = toX(village.x);
@@ -813,11 +854,13 @@ export class WorldMapOverlay {
           context.fillStyle = '#8a5a2a';
           context.fillRect(vx - 4, vy - 4, 8, 7);
         }
-        if (explored || view.zoom >= 1.5) {
+        const showPill = zoomedLabels || focusedFilter || village.id === 'vila-vale';
+        if (showPill) {
           drawMapPill(context, village.name.toUpperCase(), vx, vy + iconPx * 0.5 + 3, {
             color: explored ? '#9ef5b8' : '#cbbd9c',
             border: explored ? '#6ad48a' : '#6c5a44',
-            fontSize: width < 520 ? 6 : 7
+            fontSize: width < 520 ? 6 : 7,
+            reserve: reserveLabel
           });
         }
         context.restore();
@@ -882,7 +925,7 @@ export class WorldMapOverlay {
       }
     }
     if (this.filters.quests) {
-      renderer?.drawQuestSites(context, toX, toY, { labels: true, size: 7 });
+      renderer?.drawQuestSites(context, toX, toY, { labels: true, size: 7, reserve: reserveLabel });
     }
     if (markers.player) {
       const px = toX(markers.player.x);
@@ -921,7 +964,6 @@ export class WorldMapOverlay {
     // Borda queimada por cima de tudo (pintada uma vez no tamanho do canvas).
     if (!this.burnt || this.burnt.width !== width || this.burnt.height !== height) this.burnt = paintBurntEdge(width, height);
     context.drawImage(this.burnt, 0, 0);
-    const compassMargin = width < 500 ? 48 : 66;
     this.drawCompass(context, width - compassMargin, compassMargin + 4, width < 500 ? 52 : 68);
     this.drawScaleBar(context, width < 500 ? 22 : 38, height - (width < 500 ? 28 : 38), scale, width < 500);
     context.restore();

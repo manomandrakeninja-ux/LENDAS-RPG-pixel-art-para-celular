@@ -176,11 +176,136 @@ export class Camp {
         this.fireGlow.setAlpha(0.42 + offsets[this.flickerIndex]);
       }
     });
-    scene.add.text(this.x, this.y + 236, 'ACAMPAMENTO  •  C', {
+    // Posiciona a placa "ACAMPAMENTO • C" mais ao sul na avenida do portão, separada do Vigia (-80, +241) no celular.
+    this.campBanner = scene.add.text(this.x + 14, this.y + 286, 'ACAMPAMENTO  •  C', {
       fontFamily: 'Press Start 2P', fontSize: '8px', color: '#f8e7ba',
       backgroundColor: '#1d2b24d9', padding: { x: 8, y: 5 }
     }).setOrigin(0.5).setDepth(1000).setScale(0.5);
+    this.createPlazaNpcs();
     this.refreshVisuals();
+  }
+
+  /**
+   * Pontos interativos vivos na praça da vila (Boticária Lívia, Lina Mercadora e Marco Rúnico / Portal):
+   * usam as folhas pintadas Nano Banana já carregadas, exibem emblema dourado "!" / "?" quando há
+   * missão das Crônicas da Vila pronta e abrem sua construção auxiliar / missão ao clicar ou apertar E.
+   */
+  createPlazaNpcs() {
+    const scene = this.scene;
+    const spots = [
+      {
+        id: 'boticaLivia',
+        name: 'BOTICÁRIA LÍVIA',
+        sheet: 'curandeira',
+        dx: 116,
+        dy: -92,
+        buildingKey: 'apothecary',
+        questNpcIds: ['boticaLivia']
+      },
+      {
+        id: 'mercadoraLina',
+        name: 'LINA MERCADORA',
+        sheet: 'selma',
+        fallbackSheet: 'mercador',
+        dx: 148,
+        dy: 84,
+        buildingKey: 'merchantStall',
+        questNpcIds: ['mercadoraLina']
+      },
+      {
+        id: 'marcoRunico',
+        name: 'MARCO RÚNICO',
+        sheet: null,
+        dx: -268,
+        dy: 56,
+        buildingKey: 'runeArch',
+        questNpcIds: ['guardiaoDurn', 'vigiaOrdem']
+      }
+    ];
+    this.plazaNpcs = [];
+    for (const spot of spots) {
+      const x = this.x + spot.dx;
+      const y = this.y + spot.dy;
+      let sprite = null;
+      let headOffset = 46;
+      if (spot.sheet) {
+        const sheetId = hasNpcSheet(scene, spot.sheet)
+          ? spot.sheet
+          : (spot.fallbackSheet && hasNpcSheet(scene, spot.fallbackSheet) ? spot.fallbackSheet : null);
+        if (sheetId && ensureNpcAnims(scene, sheetId)) {
+          const key = npcSheetKey(sheetId);
+          sprite = scene.add.sprite(x, y, key)
+            .setOrigin(0.5, npcOriginY(sheetId))
+            .setDepth(y + 24)
+            .setInteractive({ useHandCursor: true });
+          const idleKey = `${key}-idle`;
+          if (scene.anims.exists(idleKey)) sprite.play({ key: idleKey, startFrame: Math.floor(Math.random() * 4) });
+          headOffset = 54;
+        }
+      } else {
+        // Zona clicável transparente sobre o Portal Dourado / Marco Rúnico da praça.
+        sprite = scene.add.zone(x, y - 22, 62, 68)
+          .setOrigin(0.5)
+          .setDepth(y + 20)
+          .setInteractive({ useHandCursor: true });
+        sprite.skipBillboard = true;
+        headOffset = 68;
+      }
+      if (!sprite) continue;
+      const label = scene.add.text(x, y - headOffset, spot.name, {
+        fontFamily: 'Press Start 2P', fontSize: '8px', color: '#f8edcc',
+        backgroundColor: '#1d2b24d9', padding: { x: 5, y: 3 }
+      }).setOrigin(0.5).setScale(0.5).setDepth(y + 900);
+      const marker = scene.add.text(x, y - headOffset - 13, '!', {
+        fontFamily: 'Press Start 2P', fontSize: '10px', color: '#ffd76b',
+        stroke: '#2a1d14', strokeThickness: 4
+      }).setOrigin(0.5).setDepth(y + 901).setVisible(false);
+      const entry = { ...spot, x, y, sprite, label, marker };
+      sprite.on('pointerdown', (_pointer, _lx, _ly, event) => {
+        event?.stopPropagation?.();
+        scene.interactPlazaNpc?.(entry);
+      });
+      scene.hudCamera?.ignore([sprite, label, marker]);
+      this.plazaNpcs.push(entry);
+    }
+    this.refreshPlazaMarkers();
+  }
+
+  /** Atualiza os emblemas dourados "!" / "?" sobre Lívia, Lina e o Marco Rúnico conforme as Crônicas da Vila. */
+  refreshPlazaMarkers() {
+    const sq = this.scene?.sideQuests;
+    if (!this.plazaNpcs?.length) return;
+    const ctx = this.scene?.sideQuestContext?.() ?? {};
+    for (const npc of this.plazaNpcs) {
+      let badge = null;
+      let color = '#ffd76b';
+      if (sq?.npcQuestState) {
+        for (const qNpcId of npc.questNpcIds) {
+          const info = sq.npcQuestState(qNpcId, ctx);
+          if (info?.status === 'ready') { badge = '?'; color = '#7ff0a0'; break; }
+          if (info?.status === 'available' && !badge) { badge = '!'; color = '#ffd76b'; }
+        }
+      }
+      if (badge) {
+        npc.marker.setText(badge).setColor(color).setVisible(true);
+      } else {
+        npc.marker.setVisible(false);
+      }
+    }
+  }
+
+  /** Ponto interativo da praça mais próximo do jogador (para interação com E). */
+  nearestPlazaNpc(x, y, range = 62) {
+    let best = null;
+    let bestDist = range;
+    for (const npc of this.plazaNpcs ?? []) {
+      const dist = Phaser.Math.Distance.Between(x, y, npc.x, npc.y);
+      if (dist < bestDist) {
+        best = npc;
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   makeLabel(key, x, y) {

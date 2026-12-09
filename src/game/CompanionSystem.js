@@ -302,7 +302,7 @@ export class CompanionSystem {
     const hipY = sprite.y + (hipRow - sprite.displayOriginY) * sprite.scaleY;
     const dy = Math.round(top + seat[1] - player.y - hipY);
     const dx = Math.round(seat[0] - rest[0]);
-    for (const part of [sprite, player.animator?.back, player.animator?.hand]) {
+    for (const part of [sprite, player.animator?.back, player.animator?.hand, player.animator?.shield]) {
       if (part) { part.y += dy; part.x += dx; }
     }
     // Pernas sentadas da skin: por cima da sela (de costas, por baixo da garupa).

@@ -4,12 +4,12 @@
 // nas poses principais a arma fica nítida (só espelhada), e só gira de verdade no meio do golpe.
 import { PixelCanvas, ramp } from './pixel.js';
 import { drawWeaponArt } from './gearIcons.js';
-import { bakedWeaponHand } from './bakedGear.js';
-import { WEAPON_GRIPS, WEAPON_SPRITE_SIZE } from './weaponGrips.js';
+import { bakedGearIcon, bakedWeaponHand } from './bakedGear.js';
+import { SHIELD_OFFHAND_ANCHORS, SHIELD_SPRITE_SIZE, WEAPON_GRIPS, WEAPON_SPRITE_SIZE } from './weaponGrips.js';
 import { GEAR_ITEMS } from '../data/gear.js';
 import { SWORD_TIERS, swordTierFor } from './gear.js';
 
-export { WEAPON_GRIPS, WEAPON_SPRITE_SIZE };
+export { SHIELD_OFFHAND_ANCHORS, SHIELD_SPRITE_SIZE, WEAPON_GRIPS, WEAPON_SPRITE_SIZE };
 /** Ângulo (graus, tela) do cabo para a ponta no desenho original. */
 export const WEAPON_NATIVE_ANGLE = -45;
 
@@ -137,3 +137,106 @@ export function weaponPose(look, angle) {
 
 /** Arco Longo da Forja: aparece na mão só no tiro (a arma das costas continua a equipada). */
 export const BOW_LOOK = Object.freeze({ key: 'hero-weapon-longbow', id: 'longbow', look: 'bow', main: '#6e4628', accent: '#c8a030' });
+
+const FORGE_SHIELD_MAP = Object.freeze({
+  shield: 'woodBuckler',
+  woodShield: 'woodBuckler',
+  ironShield: 'ferro-shield',
+  steelShield: 'malha-shield',
+  legendaryShield: 'celestial-shield',
+  dragonShield: 'magmaAegis',
+  titanShield: 'titanico-shield'
+});
+
+/**
+ * Qual escudo mostrar na mão esquerda do herói: prioridade para a peça vestida (`gear.shield`),
+ * senão o escudo forjado (`forge.shield`), ou `null` se nenhum escudo estiver equipado.
+ */
+export function shieldLookFor({ lootId = null, forgeShield = null } = {}) {
+  const loot = lootId ? GEAR_ITEMS[lootId] : null;
+  if (loot?.slot === 'shield') {
+    const [main, accent] = loot.colors ?? ['#8a5a32', '#b8c0c8'];
+    return { key: `hero-shield-${lootId}`, id: lootId, main, accent };
+  }
+  if (forgeShield) {
+    const mappedId = FORGE_SHIELD_MAP[forgeShield] ?? 'woodBuckler';
+    const item = GEAR_ITEMS[mappedId];
+    const [main, accent] = item?.colors ?? ['#8a5a32', '#b8c0c8'];
+    return { key: `hero-shield-forge-${forgeShield}`, id: mappedId, main, accent };
+  }
+  return null;
+}
+
+/**
+ * Desenha o escudo equipado na escala do herói (18 x 18, BOX/NEAREST sem blur a partir da arte
+ * Nano Banana 32 x 32 em `gearSprites.js`, quantizado para a paleta-mestre).
+ */
+export function drawShieldSprite(id = 'woodBuckler', size = SHIELD_SPRITE_SIZE) {
+  const src = bakedGearIcon(id) ?? bakedGearIcon('woodBuckler');
+  const out = new PixelCanvas(size, size);
+  if (!src) return out;
+  const sw = src.width;
+  const sh = src.height;
+  let x0 = sw; let y0 = sh; let x1 = -1; let y1 = -1;
+  for (let y = 0; y < sh; y += 1) {
+    for (let x = 0; x < sw; x += 1) {
+      if (src.data[(y * sw + x) * 4 + 3] > 0) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < x0) return out;
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  const avail = Math.max(1, size - 2);
+  const scale = Math.min(avail / bw, avail / bh);
+  const dw = Math.max(1, Math.round(bw * scale));
+  const dh = Math.max(1, Math.round(bh * scale));
+  const ox = Math.floor((size - dw) / 2);
+  const oy = Math.floor((size - dh) / 2);
+
+  for (let ty = 0; ty < dh; ty += 1) {
+    const sy0 = y0 + Math.floor((ty / dh) * bh);
+    const sy1 = Math.max(sy0 + 1, y0 + Math.floor(((ty + 1) / dh) * bh));
+    for (let tx = 0; tx < dw; tx += 1) {
+      const sx0 = x0 + Math.floor((tx / dw) * bw);
+      const sx1 = Math.max(sx0 + 1, x0 + Math.floor(((tx + 1) / dw) * bw));
+      let total = 0; let solid = 0; let sr = 0; let sg = 0; let sb = 0;
+      for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
+        for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
+          total += 1;
+          const p = (sy * sw + sx) * 4;
+          if (src.data[p + 3] > 0) {
+            solid += 1;
+            sr += src.data[p];
+            sg += src.data[p + 1];
+            sb += src.data[p + 2];
+          }
+        }
+      }
+      if (total > 0 && solid / total >= 0.36) {
+        const dp = ((oy + ty) * size + (ox + tx)) * 4;
+        out.data[dp] = Math.round(sr / solid);
+        out.data[dp + 1] = Math.round(sg / solid);
+        out.data[dp + 2] = Math.round(sb / solid);
+        out.data[dp + 3] = 255;
+      }
+    }
+  }
+  return out.quantize();
+}
+
+/** Elemento visual sutil para partículas da lâmina na mão ('fire' | 'frost' | 'void' | 'holy' | 'poison' | null). */
+export function weaponElementFor(look) {
+  const id = String(look?.id ?? '');
+  if (!id) return null;
+  if (/dragon|titan|magma|vulcanico|demoniaco/i.test(id)) return 'fire';
+  if (/glacial|frost|mithril|eterno|ice/i.test(id)) return 'frost';
+  if (/abissal|abyss|cosmico|adamante|runico/i.test(id)) return 'void';
+  if (/legendary|celestial|divino|faraonico|pharaoh|sun/i.test(id)) return 'holy';
+  if (/brejo|hydra|drowned|bog/i.test(id)) return 'poison';
+  return null;
+}

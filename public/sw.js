@@ -1,4 +1,4 @@
-// Service worker do LENDAS: guarda os arquivos do build para jogar sem internet,
+// Service worker do LENDAS: guarda o núcleo do build para jogar sem internet,
 // garantindo que personagens, NPCs, monstros, terrenos e sons atualizados sempre cheguem na hora.
 // A lista __PRECACHE__ e a versão são preenchidas pelo build (vite.config.js).
 // Todos os caminhos são relativos ao próprio sw.js (o GitHub Pages usa base './').
@@ -8,13 +8,16 @@ const PRECACHE = /*__PRECACHE__*/[];
 
 // Bundles com hash de conteúdo gerados pelo Vite (imutáveis: podem ficar cache-first).
 const HASHED_BUNDLE = /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(js|css|woff2?)$/i;
+// Núcleo leve instalado imediatamente (evita 245 downloads simultâneos no celular).
+const CORE_SHELL = /^(\.\/|\.\/index\.html|\.\/manifest\.webmanifest|\.\/favicon\.png|\.\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(js|css|woff2?))$/i;
 
 self.addEventListener('install', (event) => {
+  const core = PRECACHE.filter((file) => CORE_SHELL.test(file));
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => Promise.all(PRECACHE.map((file) => {
+      .then((cache) => Promise.all(core.map((file) => {
         const url = new URL(file, self.location).href;
-        return fetch(new Request(url, { cache: 'reload' }))
+        return fetch(url, { cache: 'reload', credentials: 'same-origin' })
           .then((response) => (response.ok ? cache.put(url, response) : undefined))
           .catch(() => {});
       })))
@@ -41,22 +44,41 @@ async function offlineFallback(request) {
   return Response.error();
 }
 
+async function handleNavigate(request) {
+  const indexUrl = new URL('./index.html', self.location).href;
+  const rootUrl = new URL('./', self.location).href;
+  try {
+    // Usa string URL (nunca new Request(navigateRequest, ...), que lança TypeError no Safari/iOS/Firefox).
+    const response = await fetch(request.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'follow' });
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(CACHE).then((cache) => cache.put(indexUrl, copy)).catch(() => {});
+    }
+    return response;
+  } catch {
+    const cached = (await caches.match(indexUrl)) || (await caches.match(rootUrl));
+    if (cached) return cached;
+    return new Response('Sem conexão com a internet. Tente novamente quando voltar online.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    });
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  const url = new URL(request.url);
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.cache === 'only-if-cached' && request.mode !== 'same-origin') return;
 
-  // Páginas: rede primeiro (pega a versão nova), cache quando estiver sem internet.
+  // Páginas: rede primeiro (pega a versão nova), cache seguro quando estiver sem internet.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(new Request(request, { cache: 'no-cache' })).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(new URL('./index.html', self.location).href, copy));
-        }
-        return response;
-      }).catch(() => caches.match(new URL('./index.html', self.location).href))
-    );
+    event.respondWith(handleNavigate(request));
     return;
   }
 
@@ -68,7 +90,7 @@ self.addEventListener('fetch', (event) => {
         return fetch(request).then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
+            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
           }
           return response;
         }).catch(() => offlineFallback(request));
@@ -80,10 +102,10 @@ self.addEventListener('fetch', (event) => {
   // Assets sem hash (personagens, NPCs, monstros, terrenos, construções, VFX, UI, áudio):
   // REDE PRIMEIRO para que deploys novos nunca fiquem presos em sprites antigos, com fallback offline.
   event.respondWith(
-    fetch(request).then((response) => {
+    fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' }).then((response) => {
       if (response.ok) {
         const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(request, copy));
+        caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
       }
       return response;
     }).catch(() => offlineFallback(request))

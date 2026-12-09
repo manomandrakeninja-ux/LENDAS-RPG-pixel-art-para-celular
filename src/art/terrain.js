@@ -790,8 +790,8 @@ function baseOf(kind) {
 }
 
 /** Pinta a borda de `kind` invadindo este ladrilho onde a máscara (8 vizinhos) marca `kind`. */
-function applyFringe(canvas, kind, mask) {
-  const source = baseOf(kind);
+function applyFringe(canvas, kind, mask, sourceOverride = null) {
+  const source = sourceOverride ?? baseOf(kind);
   const ramp = RAMP[kind];
   const c = cornerFractions(mask & 255);
   const seed = 140 + kind;
@@ -801,7 +801,7 @@ function applyFringe(canvas, kind, mask) {
   const at = (x, y) => dist[clamp(y, 0, LAST) * S + clamp(x, 0, LAST)];
   const snow = kind === T.SNOW;
   const grass = GRASSY.has(kind) || kind === T.SWAMP;
-  const sandy = kind === T.SAND || kind === T.DUNE || kind === T.BEACH;
+  const sandy = kind === T.SAND || kind === T.DUNE || kind === T.BEACH || kind === T.CANYON;
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
       const d = dist[y * S + x];
@@ -846,9 +846,9 @@ function applyFringe(canvas, kind, mask) {
 }
 
 /** Ladrilho só com a franja (o resto transparente), para a camada de cima do chão. */
-export function drawFringeTile(kind, mask) {
+export function drawFringeTile(kind, mask, sourceOverride = null) {
   const canvas = new PixelCanvas(S, S);
-  applyFringe(canvas, kind, mask);
+  applyFringe(canvas, kind, mask, sourceOverride);
   return canvas;
 }
 
@@ -865,8 +865,14 @@ const EDGE_STYLE = {
  * Ladrilho de terra (land) sobre `under`. A máscara marca a água entre os 8 vizinhos (bits como em
  * cornerFractions) e 256 quando o próprio quadrado é água: a terra então só aparece nos cantos.
  */
-export function drawEdgeTile(land, under, mask, core = 0) {
-  const canvas = drawBaseTile(land, 16 * (core % WANG_INTERIORS));
+export function drawEdgeTile(land, under, mask, core = 0, sourceOverride = null) {
+  let canvas;
+  if (sourceOverride) {
+    canvas = new PixelCanvas(S, S);
+    canvas.blit(sourceOverride, 0, 0);
+  } else {
+    canvas = drawBaseTile(land, 16 * (core % WANG_INTERIORS));
+  }
   const style = EDGE_STYLE[under];
   const c = cornerFractions(mask);
   const sandy = land === T.BEACH || land === T.SAND || land === T.DUNE;

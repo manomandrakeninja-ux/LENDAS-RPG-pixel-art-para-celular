@@ -65,6 +65,7 @@ export default defineConfig({
         manualChunks(id) {
           const p = id.split('\\').join('/');
           if (p.includes('node_modules/phaser')) return 'phaser';
+          if (p.includes('/src/data/worldRegions.js') || p.includes('/src/data/terrainLayout.js')) return 'art-base';
           if (p.includes('/src/art/')) {
             // A arte procedural é o pedaço mais pesado: divide por tema pra nenhum chunk passar do limite.
             // Roteamento explícito e acíclico (base não importa nada de dentro de art; misc só importa dos outros):

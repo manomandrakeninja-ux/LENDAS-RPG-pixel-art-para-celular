@@ -453,6 +453,15 @@
   opacity: 0.6;
 }
 
+.quest-village-card--ready {
+  border-color: #ffd76b !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 215, 107, 0.45), 0 0 12px rgba(242, 196, 92, 0.25) !important;
+}
+
+.quest-village-card--locked {
+  opacity: 0.62;
+}
+
 .quest-empty {
   color: #e3cfa5;
 }

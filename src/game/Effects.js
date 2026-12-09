@@ -731,6 +731,23 @@ export class PixelEffects {
     return VfxBurst.spawnDustPuff?.(this.scene, x, y, options);
   }
 
+  /** Partícula leve de aura elemental na ponta da arma equipada (respeita `particleScale`). */
+  spawnWeaponAuraParticle(x, y, element) {
+    if (!element || !this.fireflyEmitter) return;
+    if ((this.particleScale ?? 1) < 0.35) return;
+    const palette = element === 'fire'
+      ? [0xff7b2e, 0xffc84a, 0xffe885]
+      : element === 'frost'
+        ? [0x8ef2ff, 0xc8f8ff, 0xffffff]
+        : element === 'arcane' || element === 'holy'
+          ? [0xffe875, 0xb88cff, 0x94fdff]
+          : element === 'void'
+            ? [0xc270ff, 0x8a3cff, 0xf2a8ff]
+            : [0x6be86b, 0xa8ff7a, 0x4bc058];
+    this.fireflyEmitter.setParticleTint(Phaser.Math.RND.pick(palette));
+    this.fireflyEmitter.emitParticleAt(x + randomBetween(-2, 2), y + randomBetween(-2, 2), 1);
+  }
+
   /** Poeira do passo ao andar/correr (montado levanta mais e solta nuvens periódicas). */
   spawnStepDust(x, y, mounted = false, tint = null) {
     this.dustEmitter.setParticleTint(tint ?? (mounted ? 0xd8c8a8 : 0xcbb89a));

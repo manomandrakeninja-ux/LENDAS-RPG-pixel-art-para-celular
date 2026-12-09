@@ -6,6 +6,7 @@ import { INVENTORY_CONFIG, RESOURCE_TYPES, WORLD } from './config.js';
 import { drawIcon } from '../art/icons.js';
 import { MAP_SCALE, MapRenderer } from './MapRenderer.js';
 import { HOTKEY_ITEMS } from '../data/consumables.js';
+import { ACTIVE_SKILLS } from '../data/activeSkills.js';
 import { quantizePixels } from '../art/palette.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { REGION_INFO, ROAD_SIGNS, VILLAGES, WORLD_STRUCTURES, roadAt, compass8 } from '../data/worldRegions.js';
@@ -50,6 +51,16 @@ export class GameUI {
     this.bossHealthName = document.getElementById('boss-health-name');
     this.bossHealthValues = document.getElementById('boss-health-values');
     this.bossHealthFill = document.getElementById('boss-health-fill');
+    this.bossBar = document.getElementById('boss-bar');
+    this.bossBarName = document.getElementById('boss-bar-name');
+    this.bossBarTitle = document.getElementById('boss-bar-title');
+    this.bossBarPhase = document.getElementById('boss-bar-phase');
+    this.bossBarValues = document.getElementById('boss-bar-values');
+    this.bossBarTrail = document.getElementById('boss-bar-trail');
+    this.bossBarFill = document.getElementById('boss-bar-fill');
+    this.bossBarTrailPct = 100;
+    this.lastBossRef = null;
+    this.lastBossKey = '';
     this.lastBackpackFull = scene.inventory.isFull;
     this.metrics = this.getMetrics();
     this.domCache = {};
@@ -84,6 +95,7 @@ export class GameUI {
     });
     this.setupCameraCompass();
     this.setupMobileExtras();
+    this.setupMobileSkills();
     this.ensureResourceIconTextures();
     this.ensureCoinIconTexture();
     this.makeHud();
@@ -235,7 +247,94 @@ export class GameUI {
         for (const type of ['pointerdown', 'mousedown', 'touchstart']) this.mobileDrawer.removeEventListener(type, stop);
         this.mobileDrawer.hidden = true;
       }
+      if (this.bossBar) this.bossBar.hidden = true;
+      document.body.classList.remove('has-boss-bar');
     });
+  }
+
+  /** Barra compacta de skills ativas (6–9) no celular com recarga visual e toque direto. */
+  setupMobileSkills() {
+    this.mobileSkills = document.getElementById('mobile-skills');
+    this.mobileSkillEls = [];
+    this.lastMobileSkillsKey = '';
+    if (!this.mobileSkills) return;
+    this.mobileSkills.innerHTML = ACTIVE_SKILLS.map((skill, index) => `
+      <button type="button" class="mobile-skills__btn" data-skill-slot="${index}" aria-label="${skill.name}" hidden>
+        <span class="mobile-skills__icon" aria-hidden="true">${skill.icon}</span>
+        <span class="mobile-skills__cd" aria-hidden="true"></span>
+        <span class="mobile-skills__cdtext" aria-hidden="true"></span>
+      </button>`).join('');
+    this.mobileSkillEls = [...this.mobileSkills.querySelectorAll('.mobile-skills__btn')].map((btn, index) => ({
+      index,
+      skill: ACTIVE_SKILLS[index],
+      btn,
+      cd: btn.querySelector('.mobile-skills__cd'),
+      cdText: btn.querySelector('.mobile-skills__cdtext')
+    }));
+    const stop = (event) => event.stopPropagation();
+    const cast = (event) => {
+      const btn = event.target.closest('button[data-skill-slot]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.scene.audio?.unlock?.();
+      const slot = Number(btn.dataset.skillSlot);
+      if (this.scene.activeSkills?.castSlot) this.scene.activeSkills.castSlot(slot);
+      else window.dispatchEvent(new CustomEvent('lendas:cast-skill', { detail: { slot } }));
+    };
+    // Com TouchControls ativo, o multi-touch pointerdown já é tratado lá sem duplicar o clique;
+    // aqui escutamos click (teclado / acessibilidade / fallback sem TouchControls).
+    this.mobileSkills.addEventListener('click', cast);
+    for (const type of ['mousedown', 'touchstart']) this.mobileSkills.addEventListener(type, stop);
+    this.scene.events.once('shutdown', () => {
+      this.mobileSkills?.removeEventListener('click', cast);
+      for (const type of ['mousedown', 'touchstart']) this.mobileSkills?.removeEventListener(type, stop);
+      if (this.mobileSkills) this.mobileSkills.hidden = true;
+    });
+  }
+
+  /** Atualiza visibilidade, desbloqueio por nível e recarga das skills ativas no celular. */
+  updateMobileSkills(player, progression, touchOn, modalOpen) {
+    if (!this.mobileSkills || !this.mobileSkillEls?.length) return;
+    const activeState = this.scene.activeSkills?.state;
+    if (!touchOn || modalOpen || !activeState) {
+      if (this.lastMobileSkillsKey !== 'hidden') {
+        this.mobileSkills.hidden = true;
+        this.lastMobileSkillsKey = 'hidden';
+      }
+      return;
+    }
+    const level = progression?.level ?? 1;
+    const stamina = player?.stamina ?? 0;
+    const now = this.scene.time?.now ?? 0;
+    let unlockedAny = false;
+    const parts = [];
+    for (const entry of this.mobileSkillEls) {
+      const unlocked = activeState.unlocked(entry.skill.id, level);
+      if (unlocked) unlockedAny = true;
+      const rem = unlocked ? activeState.remainingMs(entry.skill.id, now) : 0;
+      const sec = rem > 0 ? Math.ceil(rem / 1000) : 0;
+      const pct = rem > 0 ? Math.min(100, Math.round((rem / entry.skill.cooldownMs) * 100)) : 0;
+      const lowStam = unlocked && rem <= 0 && stamina < entry.skill.stamina;
+      parts.push(`${unlocked ? 1 : 0}:${sec}:${Math.round(pct / 5)}:${lowStam ? 1 : 0}`);
+    }
+    const key = unlockedAny ? parts.join('|') : 'none';
+    if (key === this.lastMobileSkillsKey) return;
+    this.lastMobileSkillsKey = key;
+    this.mobileSkills.hidden = !unlockedAny;
+    if (!unlockedAny) return;
+    for (const entry of this.mobileSkillEls) {
+      const unlocked = activeState.unlocked(entry.skill.id, level);
+      entry.btn.hidden = !unlocked;
+      if (!unlocked) continue;
+      const rem = activeState.remainingMs(entry.skill.id, now);
+      const pct = rem > 0 ? Math.min(100, Math.round((rem / entry.skill.cooldownMs) * 100)) : 0;
+      const lowStam = rem <= 0 && stamina < entry.skill.stamina;
+      entry.btn.classList.toggle('is-cooldown', rem > 0);
+      entry.btn.classList.toggle('is-low-stamina', lowStam);
+      if (entry.cd) entry.cd.style.height = `${pct}%`;
+      if (entry.cdText) entry.cdText.textContent = rem > 0 ? `${Math.ceil(rem / 1000)}` : '';
+    }
   }
 
   // O menu do acampamento (tecla C) é a visão geral dentro do painel de prédios.
@@ -763,6 +862,7 @@ export class GameUI {
           : 'COLETAR / MINERAR';
     setDomProp('gatherText', this.gatherAction, 'textContent', gatherText);
 
+    this.updateMobileSkills(player, progression, touchOn, modalOpen);
     this.statusLabel.setText(this.statusText(time));
     this.updateCompass(player);
     this.updateShoutBar();
@@ -787,9 +887,9 @@ export class GameUI {
       return;
     }
     const { width } = this.scene.scale;
-    const bossOpen = this.bossHealth && !this.bossHealth.hidden;
+    const bossOpen = (this.bossBar && !this.bossBar.hidden) || (this.bossHealth && !this.bossHealth.hidden);
     const cx = width / 2;
-    const cy = (bossOpen ? 82 : (this.metrics.phone ? 42 : 48));
+    const cy = (bossOpen ? 104 : (this.metrics.phone ? 42 : 48));
     const dx = target.x - player.x;
     const dy = target.y - player.y;
     const dist = Math.hypot(dx, dy);
@@ -842,7 +942,7 @@ export class GameUI {
     const cooldown = this.scene.player?.shoutCooldown ?? 0;
     const { width } = this.scene.scale;
     // Em celular em pé / tela estreita com toque, o botão dedicado #touch-fury ("⚡ GRITO!") substitui a barra do topo.
-    const bossOpen = this.bossHealth && !this.bossHealth.hidden;
+    const bossOpen = (this.bossBar && !this.bossBar.hidden) || (this.bossHealth && !this.bossHealth.hidden);
     const hideOnMobile = this.metrics.portraitPhone || (Boolean(this.scene.touch?.enabled) && width < 560);
     if (hideOnMobile) {
       if (this.lastShoutKey !== 'hidden') {
@@ -856,7 +956,7 @@ export class GameUI {
     const ready = charge >= 100 && cooldown <= 0;
     const w = this.metrics.phone ? 112 : Math.min(156, this.metrics.hudWidth);
     const x = Math.round(width / 2 - w / 2);
-    const y = bossOpen ? 62 : (this.metrics.phone ? 8 : 12);
+    const y = bossOpen ? 76 : (this.metrics.phone ? 8 : 12);
     const key = `${x}|${y}|${w}|${pct}|${ready ? 1 : 0}`;
     if (key === this.lastShoutKey) return;
     this.lastShoutKey = key;
@@ -1276,6 +1376,51 @@ export class GameUI {
     this.bossHealthName.textContent = boss.name.toUpperCase();
     this.bossHealthValues.textContent = `${boss.health} / ${boss.maxHealth}`;
     this.bossHealthFill.style.width = `${Math.max(0, Math.min(100, (boss.health / boss.maxHealth) * 100))}%`;
+  }
+
+  /** Barra cinematográfica medieval de chefe no topo (#boss-bar): nome, título, HP, rastro de dano e FASE 2 • FÚRIA! */
+  updateBossBar(boss, player = this.scene.player) {
+    if (!this.bossBar) return;
+    const hpRaw = boss?.health ?? boss?.hp ?? 0;
+    const maxRaw = boss?.maxHealth ?? boss?.maxHp ?? 1;
+    const inRange = !player || !boss || boss !== this.scene.boss ||
+      Phaser.Math.Distance.Between(boss.x, boss.y, player.x, player.y) <= BOSS_CONFIG.healthBarRange;
+    const visible = Boolean(boss && !boss.dead && boss.active !== false && hpRaw > 0 && inRange && !this.buildingMenuOpen && !this.scene.worldMap?.isOpen);
+    if (!visible) {
+      if (this.lastBossKey !== 'hidden') {
+        this.bossBar.hidden = true;
+        document.body.classList.remove('has-boss-bar');
+        this.lastBossRef = null;
+        this.lastBossKey = 'hidden';
+      }
+      return;
+    }
+    const hp = Math.max(0, Math.ceil(hpRaw));
+    const maxHp = Math.max(1, Math.ceil(maxRaw));
+    const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+    if (this.lastBossRef !== boss) {
+      this.lastBossRef = boss;
+      this.bossBarTrailPct = pct;
+    } else {
+      this.bossBarTrailPct = Math.max(pct, this.bossBarTrailPct - 0.8);
+    }
+    const enraged = Boolean(boss.enraged || (boss.phase ?? 1) >= 2 || (hp / maxHp <= 0.5 && boss.hasPhase2 !== false));
+    const name = String(boss.name ?? 'CHEFE').toUpperCase();
+    const title = String(boss.title ?? boss.subtitle ?? (boss.level ? `CHEFE • NÍVEL ${boss.level}` : 'GUARDIÃO DO BIOMA')).toUpperCase();
+    const trailRound = Math.round(this.bossBarTrailPct * 10) / 10;
+    const key = `${name}|${title}|${hp}|${maxHp}|${enraged ? 1 : 0}|${trailRound}`;
+    if (key === this.lastBossKey) return;
+    this.lastBossKey = key;
+
+    this.bossBar.hidden = false;
+    document.body.classList.add('has-boss-bar');
+    this.bossBar.classList.toggle('is-enraged', enraged);
+    if (this.bossBarName) this.bossBarName.textContent = name;
+    if (this.bossBarTitle) this.bossBarTitle.textContent = title;
+    if (this.bossBarPhase) this.bossBarPhase.hidden = !enraged;
+    if (this.bossBarValues) this.bossBarValues.textContent = `${hp.toLocaleString('pt-BR')} / ${maxHp.toLocaleString('pt-BR')}`;
+    if (this.bossBarFill) this.bossBarFill.style.width = `${pct.toFixed(1)}%`;
+    if (this.bossBarTrail) this.bossBarTrail.style.width = `${trailRound.toFixed(1)}%`;
   }
 
   showMessage(text) {

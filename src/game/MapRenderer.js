@@ -275,7 +275,7 @@ export class MapRenderer {
   }
 
   /** Locais de missão ativos: losango (dourado = missão rastreada). */
-  drawQuestSites(context, toX, toY, { labels = false, size = 5 } = {}) {
+  drawQuestSites(context, toX, toY, { labels = false, size = 5, reserve = null } = {}) {
     const campaign = this.scene.campaign;
     if (!campaign) return [];
     const points = campaign.mapPoints();
@@ -295,12 +295,15 @@ export class MapRenderer {
       context.stroke();
       if (labels && point.name) {
         context.font = '8px "Press Start 2P", monospace';
+        const tw = Math.ceil(context.measureText(point.name).width) + 8;
+        const ly = y - size - 6;
+        if (reserve && !reserve(x, ly - 3, tw, 12, 2)) continue;
         context.textAlign = 'center';
         context.lineWidth = 3;
         context.strokeStyle = 'rgba(20, 14, 10, 0.9)';
-        context.strokeText(point.name, x, y - size - 6);
+        context.strokeText(point.name, x, ly);
         context.fillStyle = point.tracked ? '#ffe08a' : '#e3d4ff';
-        context.fillText(point.name, x, y - size - 6);
+        context.fillText(point.name, x, ly);
       }
     }
     return points;

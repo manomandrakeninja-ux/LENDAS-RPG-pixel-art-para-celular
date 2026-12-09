@@ -25,7 +25,7 @@ import { formatRemaining } from './ActiveEffects.js';
 import { formatCount } from './formatCount.js';
 import { REBIRTH_CONFIG, canRebirth } from '../data/rebirth.js';
 import { MOUNT_LEVEL, PETS, PET_IDS, mountUnlocked } from '../data/companions.js';
-import { AUXILIARY_BUILDINGS, AUXILIARY_ORDER, auxiliaryLevelDescription } from '../data/auxiliaryBuildings.js';
+import { AUXILIARY_BUILDINGS, AUXILIARY_ORDER, auxiliaryLevelDescription, auxiliaryStockTypes } from '../data/auxiliaryBuildings.js';
 
 // Desenho de cada prédio no cabeçalho e nos cartões (textura, quadro).
 const PORTRAITS = {
@@ -87,6 +87,7 @@ export class BuildingMenu {
     this.handleTabs = (event) => {
       const button = event.target.closest('button[data-tab]');
       if (!button) return;
+      this.scene.audio?.playClick?.();
       this.tab = button.dataset.tab;
       this.render();
     };
@@ -168,7 +169,14 @@ export class BuildingMenu {
 
   tabsFor(building) {
     const camp = this.camp;
-    if (building === 'camp') return [{ id: 'overview', label: 'Prédios' }];
+    if (building === 'camp') {
+      return [
+        { id: 'overview', label: 'Todos' },
+        { id: 'essential', label: 'Essenciais' },
+        { id: 'production', label: 'Produção' },
+        { id: 'village', label: 'Vila' }
+      ];
+    }
     if (AUXILIARY_BUILDINGS[building]) return [UPGRADES_TAB];
     const level = camp.levels[building];
     if (level === 0 || camp.durability[building] <= 0) return [UPGRADES_TAB];
@@ -210,10 +218,12 @@ export class BuildingMenu {
 
   open(building) {
     if (building !== 'camp' && !BUILDING_DEFS[building] && !AUXILIARY_BUILDINGS[building]) return false;
+    const wasOpen = this.isOpen;
     this.building = building;
     this.tab = this.tabsFor(building)[0].id;
     this.root.hidden = false;
     this.root.dataset.building = building;
+    if (!wasOpen) this.scene.audio?.playMenuOpen?.();
     this.scene.onBuildingMenuStateChanged?.(true);
     this.render();
     this.closeButton.focus({ preventScroll: true });
@@ -222,6 +232,7 @@ export class BuildingMenu {
 
   close() {
     if (!this.isOpen) return;
+    this.scene.audio?.playMenuClose?.();
     this.root.hidden = true;
     this.building = null;
     this.tab = null;
@@ -270,7 +281,7 @@ export class BuildingMenu {
   }
 
   renderContent() {
-    if (this.building === 'camp') return this.renderOverview();
+    if (this.building === 'camp') return this.renderOverview(this.tab);
     if (AUXILIARY_BUILDINGS[this.building]) return this.renderAuxiliaryUpgrade(this.building);
     if (this.tab === 'upgrades') return this.renderUpgrade(this.building);
     if (this.tab === 'recipes') return this.renderRecipes(this.building);
@@ -291,7 +302,7 @@ export class BuildingMenu {
     const definition = AUXILIARY_BUILDINGS[building];
     const cost = this.camp.auxiliaryUpgradeCostFor(building);
     const canUpgrade = cost && this.camp.canPay(cost);
-    const stockTypes = building === 'sawmill' ? ['wood'] : ['stone', 'iron', 'coal'];
+    const stockTypes = auxiliaryStockTypes?.(building) ?? (building === 'sawmill' ? ['wood'] : ['stone', 'iron', 'coal']);
     const stock = stockTypes
       .filter((type) => (this.camp.auxiliaryStock[type] ?? 0) > 0)
       .map((type) => `${this.camp.auxiliaryStock[type]} ${resourceLabel(type)}`)
@@ -362,9 +373,31 @@ export class BuildingMenu {
 
   // ---------- Visão geral (tecla C) ----------
 
-  renderOverview() {
+  renderOverview(filter = 'overview') {
     const camp = this.camp;
-    const cards = BUILDING_ORDER.map((key) => {
+    const essentialCore = new Set(['campfire', 'house', 'forge', 'wall', 'tower']);
+    const productionCore = new Set(['farm', 'market']);
+    const productionAux = new Set(['sawmill', 'mine']);
+    const villageCore = new Set(['campfire', 'market']);
+    const villageAux = new Set(['apothecary', 'merchantStall', 'runeArch']);
+
+    const coreKeys = filter === 'essential'
+      ? BUILDING_ORDER.filter((k) => essentialCore.has(k))
+      : filter === 'production'
+        ? BUILDING_ORDER.filter((k) => productionCore.has(k))
+        : filter === 'village'
+          ? BUILDING_ORDER.filter((k) => villageCore.has(k))
+          : BUILDING_ORDER;
+    const auxKeys = filter === 'essential'
+      ? []
+      : filter === 'production'
+        ? AUXILIARY_ORDER.filter((k) => productionAux.has(k))
+        : filter === 'village'
+          ? AUXILIARY_ORDER.filter((k) => villageAux.has(k))
+          : AUXILIARY_ORDER;
+    const showSleep = filter === 'overview' || filter === 'essential';
+
+    const cards = coreKeys.map((key) => {
       const definition = BUILDING_DEFS[key];
       const level = camp.levels[key];
       const cost = camp.upgradeCostFor(key);
@@ -384,7 +417,7 @@ export class BuildingMenu {
         </article>
       `;
     }).join('');
-    const auxiliaryCards = AUXILIARY_ORDER.map((key) => {
+    const auxiliaryCards = auxKeys.map((key) => {
       const definition = AUXILIARY_BUILDINGS[key];
       const level = camp.auxiliaryLevels[key];
       const cost = camp.auxiliaryUpgradeCostFor(key);
@@ -397,6 +430,14 @@ export class BuildingMenu {
     }).join('');
     const complete = BUILDING_ORDER.filter((key) => camp.levels[key] >= MAX_BUILDING_LEVEL).length;
     const night = this.scene.timeState?.isNight;
+    const sleepCard = showSleep ? `
+        <article class="building-menu__card">
+          <h2>Dormir</h2>
+          <p>Pula a noite e salva. Requer Casa nível 2.</p>
+          <div class="building-menu__actions">
+            <button type="button" data-action="sleep-camp" ${disabled(!night)}>${night ? 'DORMIR ATÉ AMANHECER' : 'SOMENTE À NOITE'}</button>
+          </div>
+        </article>` : '';
     return `
       <div class="building-menu__stats">
         <div class="building-menu__stat">Prédios no nível 10: ${complete}/7</div>
@@ -406,13 +447,7 @@ export class BuildingMenu {
       <div class="building-menu__grid">
         ${cards}
         ${auxiliaryCards}
-        <article class="building-menu__card">
-          <h2>Dormir</h2>
-          <p>Pula a noite e salva. Requer Casa nível 2.</p>
-          <div class="building-menu__actions">
-            <button type="button" data-action="sleep-camp" ${disabled(!night)}>${night ? 'DORMIR ATÉ AMANHECER' : 'SOMENTE À NOITE'}</button>
-          </div>
-        </article>
+        ${sleepCard}
       </div>
     `;
   }

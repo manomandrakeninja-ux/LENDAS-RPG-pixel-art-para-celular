@@ -161,11 +161,11 @@ function matchSideEvent(objective, event) {
       return objective.target === event.target ? Math.max(0, Math.floor(event.amount ?? 1)) : 0;
     case 'kill': {
       const target = objective.target;
-      const hits = target === 'any' || (target === 'elite' && event.elite) || event.kind === target || event.tag === target;
+      const hits = target === 'any' || (target === 'elite' && event.elite) || event.kind === target || event.tag === target || event.target === target;
       if (!hits) return 0;
       if (objective.region === 'noite') return event.night ? 1 : 0;
       if (objective.region && objective.region !== event.region) return 0;
-      return 1;
+      return Math.max(1, Math.floor(event.amount ?? 1));
     }
     case 'delve':
       return objective.target === event.target && (event.floor ?? 0) >= (objective.floor ?? 0) ? 1 : 0;
@@ -179,6 +179,13 @@ function matchSideEvent(objective, event) {
 
 export class SideQuestState {
   constructor(saved = {}) {
+    this.version = SIDE_QUEST_VERSION;
+    this.quests = {};
+    this.deserialize(saved);
+  }
+
+  /** Restaura o estado salvo em memória (compatível com saves antigos/vazios). */
+  deserialize(saved = {}) {
     const data = saved && typeof saved === 'object' ? saved : {};
     this.version = SIDE_QUEST_VERSION;
     this.quests = {};
@@ -192,6 +199,11 @@ export class SideQuestState {
       };
     }
     this.refreshAvailability();
+    return this;
+  }
+
+  static deserialize(saved = {}) {
+    return new SideQuestState(saved);
   }
 
   stateOf(id) {
@@ -253,6 +265,10 @@ export class SideQuestState {
     return Boolean(quest) && this.stateOf(id) === 'active' && this.isComplete(quest, ctx);
   }
 
+  canClaim(id, ctx = {}) {
+    return this.canTurnIn(id, ctx);
+  }
+
   emit(event) {
     const changes = [];
     for (const quest of this.activeQuests()) {
@@ -273,6 +289,11 @@ export class SideQuestState {
     return changes;
   }
 
+  /** Alias ergonômico de emit() para registro de eventos de gameplay (abate, coleta, craft, masmorra). */
+  recordEvent(event) {
+    return this.emit(event);
+  }
+
   turnIn(id, ctx = {}) {
     if (!this.canTurnIn(id, ctx)) return null;
     const quest = SIDE_QUESTS_BY_ID[id];
@@ -282,6 +303,55 @@ export class SideQuestState {
     entry.rewarded = true;
     this.refreshAvailability();
     return { quest, rewards: quest.rewards, lore: quest.lore ?? null };
+  }
+
+  /** Alias ergonômico de turnIn() para concluir e resgatar recompensas da crônica. */
+  claim(id, ctx = {}) {
+    return this.turnIn(id, ctx);
+  }
+
+  /** Monta um resumo pronto para UI de todas as crônicas agrupadas por estado. */
+  listByStatus(ctx = {}) {
+    const groups = { ready: [], active: [], available: [], done: [], locked: [], all: [] };
+    for (const quest of SIDE_QUESTS) {
+      const status = this.stateOf(quest.id);
+      const objectives = quest.objectives.map((objective, index) => {
+        const count = objective.count ?? 1;
+        const value = status === 'done' ? count : this.objectiveValue(quest, index, ctx);
+        return { ...objective, value, count, done: value >= count };
+      });
+      const complete = status === 'done' || objectives.every((obj) => obj.done);
+      const canClaim = status === 'active' && complete;
+      const item = {
+        id: quest.id,
+        quest,
+        npc: SIDE_QUEST_NPCS[quest.npc] ?? null,
+        status,
+        objectives,
+        complete,
+        canClaim,
+        deliveryCost: this.deliveryCost(quest)
+      };
+      groups.all.push(item);
+      if (canClaim) groups.ready.push(item);
+      if (status === 'active') groups.active.push(item);
+      else if (status === 'available') groups.available.push(item);
+      else if (status === 'done') groups.done.push(item);
+      else groups.locked.push(item);
+    }
+    return groups;
+  }
+
+  /** Estado de marcador sobre um NPC da praça ('?' pronta para entregar, '!' nova crônica, '…' em andamento). */
+  npcQuestState(npcId, ctx = {}) {
+    const { ready, available, active } = this.listByStatus(ctx);
+    const readyMatch = ready.find((item) => item.quest.npc === npcId);
+    if (readyMatch) return { badge: '?', status: 'ready', quest: readyMatch.quest, item: readyMatch };
+    const availMatch = available.find((item) => item.quest.npc === npcId);
+    if (availMatch) return { badge: '!', status: 'available', quest: availMatch.quest, item: availMatch };
+    const activeMatch = active.find((item) => item.quest.npc === npcId);
+    if (activeMatch) return { badge: '…', status: 'active', quest: activeMatch.quest, item: activeMatch };
+    return { badge: null, status: null, quest: null, item: null };
   }
 
   serialize() {
@@ -294,4 +364,8 @@ export class SideQuestState {
       }]))
     };
   }
+}
+
+export function deserializeSideQuests(saved = {}) {
+  return SideQuestState.deserialize(saved);
 }

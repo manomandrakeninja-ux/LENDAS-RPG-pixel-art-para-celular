@@ -12,9 +12,12 @@ import {
   expDamp,
   footstepSurfaceFor,
   inferElementForCombat,
+  inferWeaponAuraElement,
   monsterArchetypeFor,
   resolveFlipXWithHysteresis,
   rotateScreenVector,
+  shieldAnchorFor,
+  shieldLookFor,
   shouldLeash,
   telegraphDurationFor,
   walkTimeScale
@@ -237,4 +240,33 @@ test('HeroAnimator: empunhadura usa WEAPON_SPRITE_SIZE (40) e caminhada sem pulo
   assert.ok(src.includes('WEAPON_SPRITE_SIZE'), 'HeroAnimator deve usar WEAPON_SPRITE_SIZE (40)');
   assert.equal(src.includes('const size = 32'), false, 'tamanho antigo 32 deslocava a espada da mão');
   assert.ok(src.includes('frames: [first, first + 1, first + 2, first + 3]'), 'ciclo de caminhada simétrico de 4 tempos');
+});
+
+test('Item #9: escudo visível na mão esquerda (4 direções + bloqueio/aparar) e aura elemental da arma', () => {
+  assert.equal(shieldLookFor({}), null);
+  assert.deepEqual(shieldLookFor({ forgeShield: 'shield' }), { key: 'forge-shield', iconId: 'ferro-shield', isForge: true });
+  assert.deepEqual(shieldLookFor({ lootId: 'gelo-shield', forgeShield: 'shield' }), { key: 'loot-gelo-shield', iconId: 'gelo-shield', isForge: false });
+
+  for (const dir of ['down', 'left', 'right', 'up']) {
+    const idle = shieldAnchorFor(dir, { blocking: false });
+    const block = shieldAnchorFor(dir, { blocking: true, parried: false });
+    const parry = shieldAnchorFor(dir, { blocking: true, parried: true });
+    assert.ok(Array.isArray(idle.point) && idle.point.length === 2, dir);
+    assert.ok(block.scaleX > idle.scaleX && parry.scaleX > block.scaleX, `${dir} cresce ao bloquear/aparar`);
+  }
+  assert.equal(shieldAnchorFor('down').front, true);
+  assert.equal(shieldAnchorFor('left').front, true);
+  assert.equal(shieldAnchorFor('right').front, false);
+  assert.equal(shieldAnchorFor('right', { blocking: true }).front, true);
+  assert.equal(shieldAnchorFor('up').front, false);
+
+  assert.equal(inferWeaponAuraElement({ enchant: 'fire', weaponId: 'ferro-weapon' }), 'fire');
+  assert.equal(inferWeaponAuraElement({ enchant: 'ice' }), 'frost');
+  assert.equal(inferWeaponAuraElement({ enchant: 'vampire' }), 'void');
+  assert.equal(inferWeaponAuraElement({ weaponId: 'titanBlade' }), 'fire');
+  assert.equal(inferWeaponAuraElement({ weaponId: 'frostSpear' }), 'frost');
+  assert.equal(inferWeaponAuraElement({ weaponId: 'griffinTalon' }), 'arcane');
+  assert.equal(inferWeaponAuraElement({ weaponId: 'hydraFang' }), 'poison');
+  assert.equal(inferWeaponAuraElement({ weaponId: 'malcorSabre' }), 'void');
+  assert.equal(inferWeaponAuraElement({ weaponId: 'forge-rusty' }), null);
 });

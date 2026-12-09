@@ -11,6 +11,7 @@ import {
   expDamp,
   footstepSurfaceFor,
   impactRecoil,
+  inferWeaponAuraElement,
   microHitstop,
   rotateScreenVector
 } from './CombatFeel.js';
@@ -18,7 +19,7 @@ import { ATTACK_MS } from './heroStance.js';
 import { heroTexture, normalizeGender } from './HeroStyle.js';
 import { heroFrameSize } from '../art/skins.js';
 import { PERK_EFFECTS } from '../data/progression.js';
-import { weaponLookFor } from '../art/weaponSprites.js';
+import { shieldLookFor, weaponElementFor, weaponLookFor } from '../art/weaponSprites.js';
 import { HeroAnimator } from './HeroAnimator.js';
 import { roadAt } from '../data/worldRegions.js';
 
@@ -118,7 +119,7 @@ export class Player extends Phaser.GameObjects.Container {
     this.refreshGear();
   }
 
-  /** Arma real equipada agora (peça vestida ou espada da Forja): troca nas costas e na mão na hora. */
+  /** Arma e escudo reais equipados agora (peça vestida ou Forja): atualiza costas, mão esquerda e aura elemental. */
   refreshGear() {
     const camp = this.scene.camp;
     const look = weaponLookFor({
@@ -126,6 +127,15 @@ export class Player extends Phaser.GameObjects.Container {
       forgeWeapon: camp?.equipment?.equipped?.weapon ?? null
     });
     this.animator.setWeapon(look);
+    const shieldLook = shieldLookFor({
+      lootId: this.scene.gear?.equippedItem?.('shield')?.id ?? null,
+      forgeShield: camp?.equipment?.equipped?.shield ?? null
+    });
+    this.animator.setShield(shieldLook);
+    const enchant = camp?.equipment?.activeEnchant ?? null;
+    const element = inferWeaponAuraElement({ weaponId: look?.id, weaponKey: look?.key, enchant })
+      ?? weaponElementFor(look);
+    this.animator.setWeaponElement(element);
     return look;
   }
 
@@ -466,6 +476,7 @@ export class Player extends Phaser.GameObjects.Container {
     this.scene.companions?.onPlayerDamaged();
     this.animator.hurt();
     if (parried) {
+      this.animator.block(true);
       this.stamina = Math.min(100, this.stamina + SHIELD_BLOCK.parryStaminaReward);
       this.addShoutCharge(SHIELD_BLOCK.parryShoutReward);
       this.scene.audio?.playParry?.() ?? this.scene.audio?.playBlock?.();
@@ -488,6 +499,7 @@ export class Player extends Phaser.GameObjects.Container {
       this.scene.effects?.spawnDamage(this.x, this.y - 20, dealt, '#ffb59a');
       this.scene.audio?.playHit();
       if (this.lastBlockRatio > 0) {
+        this.animator.block(false);
         this.scene.audio?.playBlock();
         this.scene.effects?.spawnParry?.(this.x, this.y - 10, false);
         this.scene.effects?.spawnDamage(this.x, this.y - 32, 'BLOQ', '#a9d8ff');

@@ -748,6 +748,14 @@ export class CameraRig {
         const forge = camp.buildings.forge.sprite;
         this.anchorAttached(camp.smoke, forge.x, forge.y, angle, sinA, cosA);
       }
+      if (camp.plazaNpcs?.length) {
+        const bob = angle !== 0 ? -Math.abs(Math.sin((scene.time?.now ?? 0) * 0.005)) * 4 : 0;
+        for (let i = 0; i < camp.plazaNpcs.length; i += 1) {
+          const npc = camp.plazaNpcs[i];
+          if (npc.label?.active) this.anchorAttached(npc.label, npc.x, npc.y, angle, sinA, cosA);
+          if (npc.marker?.active) this.anchorAttached(npc.marker, npc.x, npc.y, angle, sinA, cosA, { bob });
+        }
+      }
     }
 
     // 4. Dica "E" compartilhada dos recursos naturais + dicas de estruturas coletáveis e mochilas/baús.

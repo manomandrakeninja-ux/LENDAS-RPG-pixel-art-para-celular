@@ -4,7 +4,16 @@
 // arma equipada nas costas, sacar / golpear / segurar 5 s / guardar (HeroStance), ferramenta na coleta,
 // e reação ao dano (quadro de recuo, clarão e piscar).
 import { HERO_DIRS, HERO_FRAME, rigFor, weaponAngle } from '../art/heroRig.js';
-import { WEAPON_SPRITE_SIZE, WEAPON_STYLE, drawWeaponSprite, toolLookFor, weaponPose } from '../art/weaponSprites.js';
+import {
+  SHIELD_OFFHAND_ANCHORS,
+  SHIELD_SPRITE_SIZE,
+  WEAPON_SPRITE_SIZE,
+  WEAPON_STYLE,
+  drawShieldSprite,
+  drawWeaponSprite,
+  toolLookFor,
+  weaponPose
+} from '../art/weaponSprites.js';
 import { quantizePixels } from '../art/palette.js';
 import { HeroStance } from './heroStance.js';
 import { walkTimeScale } from './CombatFeel.js';
@@ -64,10 +73,18 @@ export class HeroAnimator {
     this.lastStepCol = null;
     this.lastMotion = { speedRatio: 0, phase: 0, dodging: false, knockback: false };
     this.weaponLook = null;
+    this.weaponElement = null;
+    this.shieldLook = null;
+    this.blockMs = 0;
+    this.blockParried = false;
+    this.auraTimer = 0;
+    this.lastHandAngle = -45;
     this.toolLooks = {};
     this.back = scene.add.image(0, 0, '__DEFAULT').setVisible(false);
+    this.shield = scene.add.image(0, 0, '__DEFAULT').setVisible(false);
     this.hand = scene.add.image(0, 0, '__DEFAULT').setVisible(false);
     container.addAt(this.back, 0);
+    container.add(this.shield);
     container.add(this.hand);
     this.setSkin(sprite.texture.key);
     sprite.on('animationupdate', (anim, frame) => this.onAnimFrame(anim, frame));
@@ -112,6 +129,40 @@ export class HeroAnimator {
     if (look) this.ensureLook(look);
   }
 
+  /** Elemento da aura visual da arma ('fire' | 'frost' | 'arcane' | 'void' | 'poison' | null). */
+  setWeaponElement(element = null) {
+    this.weaponElement = element;
+  }
+
+  /** Garante a textura nítida 18x18 (BOX/NEAREST) do escudo equipado na mão esquerda. */
+  ensureShieldLook(look) {
+    const textures = this.scene.textures;
+    const texKey = look.key;
+    if (textures.exists(texKey)) return texKey;
+    const pixels = drawShieldSprite(look.id ?? look.iconId ?? 'woodBuckler', SHIELD_SPRITE_SIZE);
+    if (!pixels) return null;
+    const size = pixels.width;
+    const texture = textures.createCanvas(texKey, size, size);
+    const data = new ImageData(new Uint8ClampedArray(pixels.data), size, size);
+    texture.getContext().putImageData(data, 0, 0);
+    texture.setFilter(1); // Phaser.Textures.FilterMode.NEAREST
+    texture.refresh();
+    return texKey;
+  }
+
+  /** Escudo equipado na mão esquerda (shieldLookFor). */
+  setShield(look = null) {
+    if ((this.shieldLook?.key ?? null) === (look?.key ?? null)) return;
+    this.shieldLook = look;
+    if (look) this.ensureShieldLook(look);
+  }
+
+  /** Ergue o escudo e pisca brilho metálico/dourado ao bloquear ou Aparar (Parry). */
+  block(parried = false) {
+    this.blockMs = parried ? 420 : 300;
+    this.blockParried = Boolean(parried);
+  }
+
   get weaponStyle() {
     return WEAPON_STYLE[this.weaponLook?.look] ?? 'slash';
   }
@@ -153,6 +204,8 @@ export class HeroAnimator {
       this.dir = dir;
     }
     this.turnMs = Math.max(0, this.turnMs - delta);
+    this.blockMs = Math.max(0, this.blockMs - delta);
+    if (this.blockMs === 0) this.blockParried = false;
     const pose = this.stance.pose();
     const locomotion = this.lastMotion;
     const sprite = this.sprite;
@@ -203,6 +256,23 @@ export class HeroAnimator {
     sprite.setAlpha(pose.hurt && Math.floor(this.stance.hurtT / 55) % 2 ? 0.45 : 1);
 
     this.placeItems(pose, showDir, col);
+
+    // Aura elemental leve na lâmina empunhada (brasas, flocos de gelo, faíscas arcanas/vazio/veneno).
+    if (this.weaponElement && pose.where === 'hand' && pose.item === 'weapon' && this.hand.visible) {
+      this.auraTimer -= delta;
+      if (this.auraTimer <= 0) {
+        this.auraTimer = 175 + Math.random() * 85;
+        const rad = (this.lastHandAngle * Math.PI) / 180;
+        const localX = this.hand.x + Math.cos(rad) * 14;
+        const localY = this.hand.y + Math.sin(rad) * 14;
+        const cr = this.container.rotation || 0;
+        const cos = cr ? Math.cos(cr) : 1;
+        const sin = cr ? Math.sin(cr) : 0;
+        const wx = this.container.x + localX * cos - localY * sin;
+        const wy = this.container.y + localX * sin + localY * cos;
+        this.scene.effects?.spawnWeaponAuraParticle?.(wx, wy, this.weaponElement);
+      }
+    }
   }
 
   /** Ponto do quadro (pixel da folha) em coordenadas do contêiner, respeitando escala do sprite. */
@@ -239,6 +309,45 @@ export class HeroAnimator {
     else if (!front && ii > si) this.container.moveTo(image, si);
   }
 
+  placeShield(pose, dir) {
+    if (!this.shieldLook || pose.item === 'tool') {
+      this.shield.setVisible(false);
+      return;
+    }
+    const texKey = this.shieldLook.key;
+    if (!this.scene.textures.exists(texKey)) {
+      if (!this.ensureShieldLook(this.shieldLook)) {
+        this.shield.setVisible(false);
+        return;
+      }
+    }
+    const blocking = this.blockMs > 0;
+    const anchor = SHIELD_OFFHAND_ANCHORS[dir] ?? SHIELD_OFFHAND_ANCHORS.down;
+    const point = blocking ? anchor.block : anchor.idle;
+    const front = blocking ? anchor.blockFront : anchor.front;
+    const boost = this.blockParried ? 1.18 : blocking ? 1.1 : 1;
+    const baseScaleX = this.sprite.__baseScaleX ?? this.sprite.scaleX ?? 1;
+    const baseScaleY = this.sprite.__baseScaleY ?? this.sprite.scaleY ?? 1;
+    this.shield
+      .setTexture(texKey)
+      .setOrigin(0.5, 0.5)
+      .setScale((anchor.scaleX ?? 1) * boost * baseScaleX, boost * baseScaleY)
+      .setRotation(blocking ? (dir === 'right' ? 0.14 : -0.14) : 0)
+      .setPosition(...this.framePoint(point))
+      .setAlpha(this.sprite.alpha)
+      .setVisible(true);
+    if (blocking) {
+      this.shield.setTint(this.blockParried ? 0xffe875 : 0xccecff);
+    } else {
+      this.shield.clearTint();
+    }
+    const list = this.container.list;
+    const si = list.indexOf(this.sprite);
+    const ii = list.indexOf(this.shield);
+    if (front && ii < si) this.container.moveTo(this.shield, list.length - 1);
+    else if (!front && ii > si) this.container.moveTo(this.shield, si);
+  }
+
   placeItems(pose, dir, col) {
     const rig = this.rig[dir];
     const weapon = this.weaponLook;
@@ -247,6 +356,7 @@ export class HeroAnimator {
     const weaponOnBack = pose.where === 'back' || pose.item === 'tool';
     if (weaponOnBack) this.placeItem(this.back, weapon, rig.back.grip, rig.back.angle, backFront);
     else this.back.setVisible(false);
+    this.placeShield(pose, dir);
     if (pose.where !== 'hand') { this.hand.setVisible(false); return; }
     const look = pose.item === 'tool' ? this.toolLooks[pose.tool] : (pose.handLook ?? weapon);
     const style = pose.item === 'tool' ? 'tool' : pose.style;
@@ -262,6 +372,7 @@ export class HeroAnimator {
       const a = rig.hands[pose.swingCol];
       point = [a[0] + (point[0] - a[0]) * pose.mix, a[1] + (point[1] - a[1]) * pose.mix];
     }
+    this.lastHandAngle = angle;
     this.placeItem(this.hand, look, point, angle, rig.layer[col] !== 'back');
   }
 
@@ -279,6 +390,9 @@ export class HeroAnimator {
       handVisible: this.hand.visible,
       handTexture: this.hand.visible ? this.hand.texture.key : null,
       weaponKey: this.weaponLook?.key ?? null,
+      shieldVisible: this.shield.visible,
+      shieldKey: this.shieldLook?.key ?? null,
+      weaponElement: this.weaponElement ?? null,
       frame: Number(this.sprite.frame.name)
     };
   }

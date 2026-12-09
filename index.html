@@ -166,6 +166,24 @@
         </div>
         <div class="boss-health__track"><div id="boss-health-fill" class="boss-health__fill"></div></div>
       </section>
+      <section id="boss-bar" class="boss-bar" aria-label="Vida do chefe" hidden>
+        <div class="boss-bar__top">
+          <div class="boss-bar__identity">
+            <span class="boss-bar__emblem" aria-hidden="true">👑</span>
+            <div class="boss-bar__titles">
+              <strong id="boss-bar-name" class="boss-bar__name">GOLEM DE FOGO</strong>
+              <span id="boss-bar-title" class="boss-bar__title">GUARDIÃO DO BIOMA</span>
+            </div>
+          </div>
+          <span id="boss-bar-phase" class="boss-bar__phase" hidden>FASE 2 • FÚRIA!</span>
+          <span id="boss-bar-values" class="boss-bar__values">500 / 500</span>
+        </div>
+        <div class="boss-bar__track">
+          <div id="boss-bar-trail" class="boss-bar__trail"></div>
+          <div id="boss-bar-fill" class="boss-bar__fill"></div>
+          <span class="boss-bar__ticks" aria-hidden="true"></span>
+        </div>
+      </section>
       <section id="level-up-panel" class="level-up-panel" role="dialog" aria-modal="true" aria-labelledby="level-up-title" hidden>
         <div class="level-up-panel__card">
           <p class="level-up-panel__kicker">Progressão</p>
@@ -272,7 +290,8 @@
         </button>
         <button id="camera-rotate-right" class="camera-compass__btn" type="button" aria-label="Girar câmera à direita" title="Girar câmera à direita (. ou ])">⟳</button>
       </div>
-      <!-- Botão flutuante de Grito / Fúria (100%) e gaveta rápida de recursos no celular -->
+      <!-- Botão flutuante de Grito / Fúria (100%), skills ativas mobile e gaveta rápida no celular -->
+      <div id="mobile-skills" class="mobile-skills" role="group" aria-label="Habilidades ativas" hidden></div>
       <button id="touch-fury" class="touch-fury" type="button" aria-label="Lançar Grito de Fúria" hidden>⚡ GRITO!</button>
       <div id="mobile-drawer" class="mobile-drawer" hidden>
         <button id="mobile-drawer-toggle" class="mobile-drawer__toggle" type="button" aria-expanded="false" aria-label="Menu rápido">☰ MENU</button>

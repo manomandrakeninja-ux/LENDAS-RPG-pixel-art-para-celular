@@ -19,17 +19,23 @@ await runInChrome({ name: 'buildings', port: 9351 }, async ({ inScene, capture, 
   check(initial.plots === 2, `Fazenda nível 1 deveria ter 2 canteiros: ${initial.plots}`);
   check(initial.offers.join() === 'healthPotion,seeds,torch,wood', `Mercado nível 1: ${initial.offers}`);
 
-  // Visão geral (tecla C) lista os 7 prédios.
+  // Visão geral (tecla C) lista os 7 prédios principais + 5 construções auxiliares + dormir (13 cartões).
   const overview = await inScene((scene) => {
     scene.player.body.reset(scene.camp.x, scene.camp.y + 85);
     scene.toggleCampMenu();
+    const auxiliaryCount = Object.keys(scene.camp.auxiliaryLevels ?? {}).length;
     return {
       open: scene.ui.campOpen,
       cards: document.querySelectorAll('#building-menu-content .building-menu__card').length,
-      buildButtons: document.querySelectorAll('[data-action="upgrade"]').length
+      buildButtons: document.querySelectorAll('[data-action="upgrade"]').length,
+      expectedCards: 7 + auxiliaryCount + 1,
+      expectedBuildButtons: 7 + auxiliaryCount
     };
   });
-  check(overview.open && overview.cards === 10, `Visão geral deveria ter 7 prédios + serraria + mina + dormir: ${JSON.stringify(overview)}`);
+  check(
+    overview.open && overview.cards === overview.expectedCards && overview.expectedCards === 13 && overview.buildButtons === overview.expectedBuildButtons,
+    `Visão geral deveria ter 7 prédios + 5 auxiliares + dormir (13 cartões, 12 melhorias): ${JSON.stringify(overview)}`
+  );
 
   // Constrói a Muralha clicando no botão, pagando com o armazém e moedas.
   await inScene((scene) => {

@@ -1,5 +1,6 @@
 import { PixelCanvas, hash } from './pixel.js';
 import { T } from '../data/worldRegions.js';
+import { FRINGE_PRIORITY, fringeName } from '../data/terrainLayout.js';
 import { drawBaseTile, drawValleyTile, TILE_PX } from './terrain.js';
 
 // Bordas orgânicas entre estrada (T.ROAD) e grama do Vale (VALLEY plana).
@@ -129,6 +130,36 @@ export function drawOrganicTile(name) {
 /** Nome do ladrilho de borda para uma célula (ou null se a célula não precisa). */
 export function organicName(road, variant, mask, row, col) {
   return `${road ? 'orgr' : 'orgg'}-${variant}-${mask}-${row % 5}-${col % 5}`;
+}
+
+const ROAD_N8 = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
+
+/**
+ * Calcula franjas orgânicas curvas para estradas (T.ROAD) fora do Vale onde encontram
+ * qualquer bioma terrestre (incluindo Outono, Cânion, Cristal, Brumas, Floresta, Neve, Deserto...).
+ * Elimina cantos retos de 48×48 sem alterar layoutTiles().
+ */
+export function computeRoadFringes(grid, paths = null) {
+  const { cols, rows, terrain } = grid;
+  const overlay = new Map();
+  const overlay2 = new Map();
+  const at = (c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? T.VOID : terrain[r * cols + c]);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const index = row * cols + col;
+      if (terrain[index] !== T.ROAD) continue;
+      if (paths && paths[index]) continue;
+      const around = ROAD_N8.map(([dx, dy]) => at(col + dx, row + dy));
+      const invaders = [...new Set(around)]
+        .filter((other) => FRINGE_PRIORITY[other] !== undefined)
+        .sort((a, b) => FRINGE_PRIORITY[b] - FRINGE_PRIORITY[a]);
+      if (!invaders.length) continue;
+      const maskOf = (kindAround) => around.reduce((sum, value, bit) => sum + (value === kindAround ? 1 << bit : 0), 0);
+      overlay.set(index, fringeName(invaders[0], maskOf(invaders[0])));
+      if (invaders[1] !== undefined) overlay2.set(index, fringeName(invaders[1], maskOf(invaders[1])));
+    }
+  }
+  return { overlay, overlay2 };
 }
 
 export { N_BIT, E_BIT, S_BIT, W_BIT };

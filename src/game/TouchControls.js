@@ -64,6 +64,7 @@ export class TouchControls {
     this.dodgeButton = this.root?.querySelector('[data-touch="dodge"]') ?? null;
     this.specialButton = this.root?.querySelector('[data-touch="special"]') ?? null;
     this.shoutButton = this.root?.querySelector('[data-touch="shout"]') ?? document.getElementById('touch-shout') ?? null;
+    this.mobileSkills = document.getElementById('mobile-skills');
     this.vector = { x: 0, y: 0 };
     this.stickPointer = null;
     this.pressedPointers = new Map();
@@ -135,6 +136,31 @@ export class TouchControls {
     });
     this.listen(this.worldAction, 'pointerup', (event) => this.releaseButtonPointer(event.pointerId));
     this.listen(this.worldAction, 'pointercancel', (event) => this.releaseButtonPointer(event.pointerId));
+    // Faixa mobile de skills ativas (6–9): responde no toque (multi-touch) sem duplicar o click seguinte.
+    this.mobileSkills ??= document.getElementById('mobile-skills');
+    if (this.mobileSkills) {
+      this.listen(this.mobileSkills, 'pointerdown', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        const btn = event.target?.closest?.('[data-skill-slot], [data-touch^="skill-"]');
+        if (!btn) return;
+        event.preventDefault();
+        this.suppressSkillClickUntil = performance.now() + 650;
+        this.scene.audio?.unlock();
+        this.markButtonPressed(btn, event.pointerId);
+        const raw = btn.dataset.skillSlot ?? btn.dataset.touch?.replace('skill-', '');
+        const slot = Number(raw);
+        if (Number.isInteger(slot)) {
+          if (typeof this.scene.activeSkills?.cast === 'function') this.scene.activeSkills.cast(slot);
+          else if (typeof this.scene.activeSkills?.castSlot === 'function') this.scene.activeSkills.castSlot(slot);
+        }
+      });
+    }
+    this.listen(window, 'click', (event) => {
+      if (performance.now() < (this.suppressSkillClickUntil ?? 0) && event.target.closest?.('#mobile-skills')) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+    }, true);
     this.listen(window, 'pointerup', (event) => {
       if (event.pointerId === this.stickPointer) this.resetStick();
       this.releaseButtonPointer(event.pointerId);
@@ -235,7 +261,10 @@ export class TouchControls {
     } else if (action === 'recall') this.scene.recallToCamp?.();
     else if (action?.startsWith('skill-')) {
       const slot = Number(action.slice(6));
-      if (Number.isInteger(slot)) this.scene.activeSkills?.castSlot?.(slot);
+      if (Number.isInteger(slot)) {
+        if (typeof this.scene.activeSkills?.cast === 'function') this.scene.activeSkills.cast(slot);
+        else this.scene.activeSkills?.castSlot?.(slot);
+      }
     }
     else if (action === 'map') this.scene.worldMap.toggle();
     else if (action === 'bag') this.scene.toggleBackpack();
@@ -329,6 +358,7 @@ export class TouchControls {
     if (visible !== this.visible) {
       this.visible = visible;
       this.root.classList.toggle('is-hidden', !visible);
+      this.mobileSkills?.classList.toggle('is-hidden', !visible);
       if (!visible) this.resetAllInputs();
     }
     const campVisible = Boolean(nearCamp || campOpen);

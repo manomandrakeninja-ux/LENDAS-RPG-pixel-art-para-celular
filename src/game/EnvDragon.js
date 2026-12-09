@@ -405,7 +405,7 @@ export class EnvDragon {
     };
 
     scene.audio?.playRoar?.();
-    scene.ui?.showMessage?.('Um dragao de fogo cruza os ceus da vila!');
+    scene.ui?.showMessage?.('Um dragão de fogo cruza os céus da vila!');
     return this.active;
   }
 }

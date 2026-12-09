@@ -45,6 +45,12 @@ export class World {
     this.trees = [];
     this.treeSprites = [];
     this.bushes = [];
+    this.bushSprites = [];
+    this.isNight = false;
+    this.cullTimer = 0;
+    this.lastCullX = NaN;
+    this.lastCullY = NaN;
+    this.lastCullZoom = 0;
     this.discovered = new Set();
     this.sharedHint = null;
     this.revealedCells = new Set();
@@ -92,9 +98,10 @@ export class World {
       const y = camp.y + dy;
       if (x < 32 || x > width - 32 || y < 32 || y > height - 32) continue;
       this.bushes.push({ x, y });
-      this.scene.add.image(x, y, 'nature', 'bush')
+      const bush = this.scene.add.image(x, y, 'nature', 'bush')
         .setOrigin(0.5, 0.9)
         .setDepth(y + 2);
+      this.bushSprites.push(bush);
     }
   }
 
@@ -131,9 +138,10 @@ export class World {
       const y = rand(32, height - 32);
       if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 490 || inVillageAvenue(x, y, camp)) continue;
       this.bushes.push({ x, y });
-      this.scene.add.image(x, y, 'nature', 'bush')
+      const bush = this.scene.add.image(x, y, 'nature', 'bush')
         .setOrigin(0.5, 0.9)
         .setDepth(y + 2);
+      this.bushSprites.push(bush);
     }
   }
 
@@ -170,10 +178,67 @@ export class World {
   }
 
   setNight(isNight) {
+    this.isNight = Boolean(isNight);
     for (const resource of this.nightResources) {
-      resource.node.setVisible(isNight);
-      resource.glow.setVisible(isNight);
+      resource.node.setVisible(this.isNight);
+      resource.glow.setVisible(this.isNight);
       resource.hint.setVisible(false);
+    }
+    const cam = this.scene.cameras?.main;
+    if (cam) this.updateCulling(cam, true);
+  }
+
+  /**
+   * Culling espacial leve de árvores, arbustos e nós de recurso fora da viewport expandida
+   * (respeitando a diagonal da câmera rotacionada): reduz centenas de objetos ativos no celular.
+   */
+  updateCulling(camera, force = false, delta = 16) {
+    if (!camera) return;
+    const midX = camera.midPoint?.x ?? 0;
+    const midY = camera.midPoint?.y ?? 0;
+    const zoom = camera.zoom || 1;
+    this.cullTimer -= delta;
+    const moved = Number.isNaN(this.lastCullX) ||
+      Math.abs(midX - this.lastCullX) > 48 ||
+      Math.abs(midY - this.lastCullY) > 48 ||
+      zoom !== this.lastCullZoom;
+    if (!force && !moved && this.cullTimer > 0) return;
+    this.cullTimer = 120;
+    this.lastCullX = midX;
+    this.lastCullY = midY;
+    this.lastCullZoom = zoom;
+
+    const cullR = Math.hypot(camera.width || 960, camera.height || 640) / (2 * zoom) + 220;
+
+    for (let i = 0; i < this.treeSprites.length; i += 1) {
+      const sprite = this.treeSprites[i];
+      if (!sprite?.active) continue;
+      const vis = Math.abs(sprite.x - midX) <= cullR && Math.abs(sprite.y - midY) <= cullR;
+      if (sprite.visible !== vis) sprite.setVisible(vis);
+    }
+    for (let i = 0; i < this.bushSprites.length; i += 1) {
+      const sprite = this.bushSprites[i];
+      if (!sprite?.active) continue;
+      const vis = Math.abs(sprite.x - midX) <= cullR && Math.abs(sprite.y - midY) <= cullR;
+      if (sprite.visible !== vis) sprite.setVisible(vis);
+    }
+    for (let i = 0; i < this.resources.length; i += 1) {
+      const r = this.resources[i];
+      if (!r?.node?.active) continue;
+      const vis = Math.abs(r.x - midX) <= cullR && Math.abs(r.y - midY) <= cullR;
+      if (r.node.visible !== vis) {
+        r.node.setVisible(vis);
+        r.glow?.setVisible(vis);
+      }
+    }
+    for (let i = 0; i < this.nightResources.length; i += 1) {
+      const r = this.nightResources[i];
+      if (!r?.node?.active) continue;
+      const vis = this.isNight && Math.abs(r.x - midX) <= cullR && Math.abs(r.y - midY) <= cullR;
+      if (r.node.visible !== vis) {
+        r.node.setVisible(vis);
+        r.glow?.setVisible(vis);
+      }
     }
   }
 
@@ -202,7 +267,7 @@ export class World {
     const amount = amountConfig
       ? Phaser.Math.Between(amountConfig.amount[0], amountConfig.amount[1])
       : 1;
-    return { type, x, y, amount, definition: amountConfig, node, glow, bob, hint };
+    return { type, x, y, nightOnly: Boolean(nightOnly), amount, definition: amountConfig, node, glow, bob, hint };
   }
 
   /** Atualiza a única dica "E" compartilhada acima do recurso selecionado (alinhada à câmera). */
@@ -291,7 +356,8 @@ export class World {
     const check = (list) => {
       for (let i = 0; i < list.length; i += 1) {
         const resource = list[i];
-        if (!resource.node.visible) continue;
+        if (resource.nightOnly && !this.isNight) continue;
+        if (!resource.node?.active) continue;
         const current = Phaser.Math.Distance.Between(x, y, resource.x, resource.y);
         if (current < distance) {
           closest = resource;
@@ -308,7 +374,8 @@ export class World {
   nearbyResources(x, y, range = 100) {
     const found = [];
     this.forEachResource((resource) => {
-      if (resource.node.visible && Phaser.Math.Distance.Between(x, y, resource.x, resource.y) <= range) {
+      if (resource.nightOnly && !this.isNight) return;
+      if (resource.node?.active && Phaser.Math.Distance.Between(x, y, resource.x, resource.y) <= range) {
         found.push(resource);
       }
     });

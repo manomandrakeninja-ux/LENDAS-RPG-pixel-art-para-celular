@@ -25,6 +25,9 @@ export class LightingSystem {
     this.camp = camp;
     this.updateTimer = 0;
     this.clock = 0;
+    this.sinceLastDraw = 9999;
+    this.dayHidden = false;
+    this.lastDrawState = null;
     this.interval = 90;
     this.simple = false;
     this.key = 'phase1-light-mask';
@@ -54,6 +57,7 @@ export class LightingSystem {
     this.texture.setFilter(filter);
     this.glowTexture.setFilter(filter);
     this.updateTimer = 0;
+    this.lastDrawState = null;
   }
 
   resize() {
@@ -68,8 +72,20 @@ export class LightingSystem {
       this.glowContext = this.glowTexture.getContext();
       this.light = new Float32Array(width * height);
       this.glow = new Float32Array(width * height * 3);
+      // Pré-calcula a curva da vinheta uma única vez no resize (evita 20k–64k Math.hypot por redesenho).
+      const lut = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        const ny = (y + 0.5) / height * 2 - 1;
+        for (let x = 0; x < width; x += 1) {
+          const nx = (x + 0.5) / width * 2 - 1;
+          const rim = Math.max(0, Math.hypot(nx * 0.9, ny) - 0.72) / 0.6;
+          lut[y * width + x] = Math.ceil(Math.min(1, rim) * 6) / 6;
+        }
+      }
+      this.vignetteLut = lut;
       this.maskData = null;
       this.haloData = null;
+      this.lastDrawState = null;
     }
     this.place();
   }
@@ -95,11 +111,63 @@ export class LightingSystem {
 
   update(delta, state, player) {
     this.clock += delta;
+    this.sinceLastDraw += delta;
+    const level = Math.min(1, Math.max(0, state.lightLevel));
+    const underground = Boolean(this.scene.regionWorld?.underground);
+    const hasLavaRegion = this.scene.regionWorld?.region === 'brasa';
+
+    // Curto-circuito de dia claro: sem escuridão nem caverna/lava, esconde as duas camadas e evita
+    // 100% do loop por pixel e dos uploads texImage2D (enorme ganho de FPS no celular!).
+    if (!underground && !hasLavaRegion && level <= 0.015) {
+      this.place();
+      if (!this.dayHidden) {
+        this.image.setVisible(false);
+        this.glowImage.setVisible(false);
+        this.dayHidden = true;
+        this.lastDrawState = null;
+      }
+      return;
+    }
+
+    if (this.dayHidden) {
+      this.dayHidden = false;
+      this.image.setVisible(true);
+      this.glowImage.setVisible(true);
+      this.updateTimer = 0;
+    }
+
     this.updateTimer -= delta;
     if (this.updateTimer > 0) return;
-    this.updateTimer = this.interval;
-    if (this.simple) this.drawSimple(state.lightLevel, player);
-    else this.draw(state.lightLevel, player);
+
+    const camera = this.scene.cameras.main;
+    const view = camera.worldView;
+    const camX = view.x;
+    const camY = view.y;
+    const zoom = camera.zoom || 1;
+    const px = player?.x ?? 0;
+    const py = player?.y ?? 0;
+    const torch = Boolean(player?.torchTimer > 0);
+    const forced = delta >= 500 || !this.lastDrawState;
+
+    if (!forced) {
+      const prev = this.lastDrawState;
+      const moved = Math.abs(camX - prev.camX) > 2 || Math.abs(camY - prev.camY) > 2
+        || Math.abs(px - prev.px) > 2 || Math.abs(py - prev.py) > 2
+        || zoom !== prev.zoom || torch !== prev.torch
+        || Math.abs(level - prev.level) > 0.008;
+      // Parado à noite: reduz redesenhos para ~6-7 Hz (tremulação suave sem gastar texImage2D à toa).
+      const minCadence = moved ? Math.max(52, this.interval) : Math.max(145, this.interval * 1.6);
+      if (this.sinceLastDraw < minCadence) {
+        this.updateTimer = Math.min(35, minCadence - this.sinceLastDraw);
+        return;
+      }
+    }
+
+    this.updateTimer = Math.max(52, this.interval);
+    this.sinceLastDraw = 0;
+    this.lastDrawState = { camX, camY, zoom, px, py, level, torch };
+    if (this.simple) this.drawSimple(level, player);
+    else this.draw(level, player);
   }
 
   /** Fontes do quadro: herói, acampamento e mundo, com tipo (cor do halo) e tremulação. */
@@ -264,6 +332,8 @@ export class LightingSystem {
 
   draw(lightLevel, player) {
     this.place();
+    this.image.setVisible(true);
+    this.dayHidden = false;
     const width = this.width;
     const height = this.height;
     const camera = this.scene.cameras.main;
@@ -321,7 +391,10 @@ export class LightingSystem {
     }
 
     this.lightCampArea(light, glow, camera, glowScale, t);
-    this.lightLava(light, glow, camera, glowScale, t);
+    const region = this.scene.regionWorld?.region;
+    if (region === 'brasa' || this.scene.regionWorld?.underground) {
+      this.lightLava(light, glow, camera, glowScale, t);
+    }
 
     // Os buffers de pixels são reaproveitados (nada de alocar duas imagens a cada redesenho).
     this.maskData ??= this.context.createImageData(width, height);
@@ -331,41 +404,53 @@ export class LightingSystem {
     const pixels = mask.data;
     const haloPixels = halo.data;
     haloPixels.fill(0);
+    const lut = this.vignetteLut;
     // Vinheta leve: escurece os cantos (mais à noite), em degraus como a luz.
     const vignetteMax = 18 + 30 * level;
-    for (let y = 0; y < height; y += 1) {
-      const ny = (y + 0.5) / height * 2 - 1;
-      for (let x = 0; x < width; x += 1) {
-        const nx = (x + 0.5) / width * 2 - 1;
-        const index = y * width + x;
-        const lit = light[index];
-        const rim = Math.max(0, Math.hypot(nx * 0.9, ny) - 0.72) / 0.6;
-        const vignette = Math.ceil(Math.min(1, rim) * 6) / 6 * vignetteMax;
-        const alpha = (night + vignette) * (1 - lit);
-        const mix = Math.min(1, lit * 1.6);
-        const offset = index * 4;
-        pixels[offset] = deep[0] + (edge[0] - deep[0]) * mix;
-        pixels[offset + 1] = deep[1] + (edge[1] - deep[1]) * mix;
-        pixels[offset + 2] = deep[2] + (edge[2] - deep[2]) * mix;
-        pixels[offset + 3] = Math.min(255, Math.round(alpha));
-        const r = Math.min(255, glow[index * 3]);
-        const g = Math.min(255, glow[index * 3 + 1]);
-        const b = Math.min(255, glow[index * 3 + 2]);
-        const peak = Math.max(r, g, b);
-        if (peak > 0) {
-          // Cor cheia e alfa = intensidade (a mistura aditiva soma cor x alfa).
-          haloPixels[offset] = Math.round(r / peak * 255);
-          haloPixels[offset + 1] = Math.round(g / peak * 255);
-          haloPixels[offset + 2] = Math.round(b / peak * 255);
-          haloPixels[offset + 3] = Math.round(peak);
+    const d0 = deep[0]; const d1 = deep[1]; const d2 = deep[2];
+    const e0 = edge[0] - d0; const e1 = edge[1] - d1; const e2 = edge[2] - d2;
+    const total = width * height;
+    let hasGlow = false;
+    for (let index = 0; index < total; index += 1) {
+      const lit = light[index];
+      const vignette = lut ? lut[index] * vignetteMax : 0;
+      const alpha = (night + vignette) * (1 - lit);
+      const mix = lit * 1.6;
+      const clampedMix = mix > 1 ? 1 : mix;
+      const offset = index * 4;
+      pixels[offset] = d0 + e0 * clampedMix;
+      pixels[offset + 1] = d1 + e1 * clampedMix;
+      pixels[offset + 2] = d2 + e2 * clampedMix;
+      pixels[offset + 3] = alpha >= 255 ? 255 : (alpha + 0.5) | 0;
+      const gIdx = index * 3;
+      const r0 = glow[gIdx];
+      const g0 = glow[gIdx + 1];
+      const b0 = glow[gIdx + 2];
+      if (r0 > 0 || g0 > 0 || b0 > 0) {
+        const r = r0 > 255 ? 255 : r0;
+        const g = g0 > 255 ? 255 : g0;
+        const b = b0 > 255 ? 255 : b0;
+        const peak = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
+        if (peak > 0.5) {
+          hasGlow = true;
+          const inv = 255 / peak;
+          haloPixels[offset] = (r * inv + 0.5) | 0;
+          haloPixels[offset + 1] = (g * inv + 0.5) | 0;
+          haloPixels[offset + 2] = (b * inv + 0.5) | 0;
+          haloPixels[offset + 3] = (peak + 0.5) | 0;
         }
       }
     }
 
     this.context.putImageData(mask, 0, 0);
     this.texture.refresh();
-    this.glowContext.putImageData(halo, 0, 0);
-    this.glowTexture.refresh();
+    if (hasGlow) {
+      this.glowImage.setVisible(true);
+      this.glowContext.putImageData(halo, 0, 0);
+      this.glowTexture.refresh();
+    } else {
+      this.glowImage.setVisible(false);
+    }
   }
   /**
    * Luz simples (modo Leve): a escuridão da noite é um retângulo com gradientes radiais "furados" em volta das
@@ -373,6 +458,9 @@ export class LightingSystem {
    */
   drawSimple(lightLevel, player) {
     this.place();
+    this.image.setVisible(true);
+    this.glowImage.setVisible(true);
+    this.dayHidden = false;
     const width = this.width;
     const height = this.height;
     const camera = this.scene.cameras.main;
