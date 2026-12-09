@@ -19,7 +19,11 @@ const MUSIC = {
   deserto: { root: 233, bpm: 78, wave: 'square', scale: [0, 1, 4, 5, 7, 8], pattern: [0, 1, 2, 1, 3, 2, 1, null, 4, 3, 2, 3, 1, 0, null, null] },
   brasa: { root: 174.6, bpm: 90, wave: 'sawtooth', scale: MINOR, pattern: [0, 0, 2, 0, 3, 2, 1, 0, 4, null, 3, 2, 1, 0, null, null] },
   abismo: { root: 130.8, bpm: 54, wave: 'sawtooth', scale: [0, 1, 3, 6, 7, 10], pattern: [0, null, 1, null, 3, 2, null, 0, 0, null, 2, null, 1, null, null, null] },
-  caverna: { root: 146.8, bpm: 58, wave: 'sine', scale: MINOR, pattern: [0, null, null, 3, null, 2, null, null, 1, null, 2, null, 3, null, null, 0] }
+  caverna: { root: 146.8, bpm: 58, wave: 'sine', scale: MINOR, pattern: [0, null, null, 3, null, 2, null, null, 1, null, 2, null, 3, null, null, 0] },
+  outono: { root: 349.2, bpm: 80, wave: 'triangle', scale: MAJOR, pattern: [0, 2, 3, 4, 2, null, 1, 0, 4, 3, 2, 3, 1, null, 0, null] },
+  canion: { root: 207.7, bpm: 86, wave: 'triangle', scale: [0, 1, 4, 5, 7, 10], pattern: [0, null, 2, 3, 2, 1, 0, null, 4, 3, 2, null, 1, 0, null, null] },
+  cristal: { root: 329.6, bpm: 74, wave: 'sine', scale: [0, 2, 4, 6, 7, 11], pattern: [0, 3, 4, null, 5, 4, 2, null, 3, 4, 5, 4, 2, 1, 0, null] },
+  brumas: { root: 185.0, bpm: 62, wave: 'sine', scale: MINOR, pattern: [0, null, 2, null, 3, 1, null, 0, 2, null, 4, 3, 1, null, 0, null] }
 };
 
 // Chaves de região reais do mundo (worldRegions.regionAt / RegionWorld.regionOf) -> tema.
@@ -33,7 +37,11 @@ const REGION_THEME = Object.freeze({
   mar: 'ilha',
   brasa: 'brasa',
   caverna: 'caverna',
-  abismo: 'abismo'
+  abismo: 'abismo',
+  outono: 'outono',
+  canion: 'canion',
+  cristal: 'cristal',
+  brumas: 'brumas'
 });
 
 // Mapa de região -> trilha WAV base + coloração acústica (semitons e filtro de calor).
@@ -46,7 +54,11 @@ const REGION_BGM_PROFILE = Object.freeze({
   deserto: { track: 'bgm-explore', semitones: -1, cutoff: 3900, gain: 0.40, campfire: 0.0 },
   brasa: { track: 'bgm-boss', semitones: -1, cutoff: 3600, gain: 0.38, campfire: 0.16 },
   abismo: { track: 'bgm-boss', semitones: -3, cutoff: 2100, gain: 0.36, campfire: 0.0 },
-  caverna: { track: 'bgm-explore', semitones: -4, cutoff: 1450, gain: 0.34, campfire: 0.0 }
+  caverna: { track: 'bgm-explore', semitones: -4, cutoff: 1450, gain: 0.34, campfire: 0.0 },
+  outono: { track: 'bgm-village', semitones: -2, cutoff: 3900, gain: 0.41, campfire: 0.10 },
+  canion: { track: 'bgm-explore', semitones: -1, cutoff: 3200, gain: 0.41, campfire: 0.0 },
+  cristal: { track: 'bgm-explore', semitones: 4, cutoff: 6000, gain: 0.39, campfire: 0.0 },
+  brumas: { track: 'bgm-explore', semitones: -3, cutoff: 2250, gain: 0.36, campfire: 0.0 }
 });
 
 const STATE_BGM_PROFILE = Object.freeze({
@@ -91,23 +103,46 @@ export const AUDIO_ASSETS = Object.freeze({
   'sfx-roar': './assets/audio/sfx/sfx-roar.wav',
   'sfx-death': './assets/audio/sfx/sfx-death.wav',
   'sfx-dawn': './assets/audio/sfx/sfx-dawn.wav',
-  'sfx-nightfall': './assets/audio/sfx/sfx-nightfall.wav'
+  'sfx-nightfall': './assets/audio/sfx/sfx-nightfall.wav',
+  'sfx-wood-chop': './assets/audio/sfx/sfx-wood-chop.wav',
+  'sfx-mine-clink': './assets/audio/sfx/sfx-mine-clink.wav',
+  'sfx-step-snow': './assets/audio/sfx/sfx-step-snow.wav',
+  'sfx-step-sand': './assets/audio/sfx/sfx-step-sand.wav',
+  'sfx-step-water': './assets/audio/sfx/sfx-step-water.wav',
+  'sfx-horse-gallop': './assets/audio/sfx/sfx-horse-gallop.wav',
+  'sfx-portal-warp': './assets/audio/sfx/sfx-portal-warp.wav',
+  'sfx-build-hammer': './assets/audio/sfx/sfx-build-hammer.wav',
+  'sfx-potion-drink': './assets/audio/sfx/sfx-potion-drink.wav',
+  'sfx-explosion-big': './assets/audio/sfx/sfx-explosion-big.wav',
+  'sfx-thunder': './assets/audio/sfx/sfx-thunder.wav',
+  'sfx-ice-shatter': './assets/audio/sfx/sfx-ice-shatter.wav',
+  'sfx-magic-cast': './assets/audio/sfx/sfx-magic-cast.wav',
+  'sfx-loot-sparkle': './assets/audio/sfx/sfx-loot-sparkle.wav',
+  'sfx-menu-open': './assets/audio/sfx/sfx-menu-open.wav',
+  'sfx-menu-close': './assets/audio/sfx/sfx-menu-close.wav'
 });
 
 const PRIORITY_PRELOAD = [
   'bgm-village',
   'amb-campfire',
   'sfx-click',
+  'sfx-menu-open',
+  'sfx-menu-close',
   'sfx-swing',
   'sfx-hit',
   'sfx-crit',
   'sfx-block',
   'sfx-parry',
   'sfx-dodge',
+  'sfx-explosion-big',
   'sfx-step-grass',
   'sfx-step-stone',
+  'sfx-wood-chop',
+  'sfx-mine-clink',
   'sfx-coin',
   'sfx-collect',
+  'sfx-loot-sparkle',
+  'sfx-potion-drink',
   'bgm-explore',
   'bgm-boss'
 ];
@@ -475,7 +510,11 @@ export class AudioManager {
       brejo: 240,
       antiga: 310,
       vale: 320,
-      caverna: 165
+      caverna: 165,
+      outono: 380,
+      canion: 580,
+      cristal: 480,
+      brumas: 460
     }[region] ?? 320;
     this._rampParam(amb.filter.frequency, wind, 0.5);
     amb.isNight = !!isNight;
@@ -512,6 +551,68 @@ export class AudioManager {
       gain.connect(this.ambGain);
       osc.start(t);
       osc.stop(t + 0.16);
+      return;
+    }
+
+    if (reg === 'cristal') {
+      // Ethereal crystalline glade shimmer chime
+      const chord = [1318.5, 1760, 2093, 2637];
+      const base = chord[Math.floor(Math.random() * chord.length)];
+      for (let i = 0; i < 2; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const t0 = t + i * 0.09;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base * (i === 0 ? 1 : 1.5), t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.014, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
+        osc.connect(gain);
+        gain.connect(this.ambGain);
+        osc.start(t0);
+        osc.stop(t0 + 0.45);
+      }
+      return;
+    }
+
+    if (reg === 'brumas') {
+      // Distant misty archipelago harbor bell resonance
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const base = 370 + Math.random() * 50;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(base, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.012, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      osc.connect(gain);
+      gain.connect(this.ambGain);
+      osc.start(t);
+      osc.stop(t + 0.9);
+      return;
+    }
+
+    if (reg === 'canion') {
+      // Distant crimson canyon hawk/wind glide whistle
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const base = 1550 + Math.random() * 320;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + 0.28);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.012, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
+      osc.connect(gain);
+      gain.connect(this.ambGain);
+      osc.start(t);
+      osc.stop(t + 0.34);
+      return;
+    }
+
+    if (reg === 'outono' && !amb.isNight && Math.random() < 0.45) {
+      // Soft autumn rustling leaf whisper
+      this._playNoiseBurst({ duration: 0.26, cutoff: 2100, q: 1.4, gain: 0.018 });
       return;
     }
 
@@ -961,9 +1062,12 @@ export class AudioManager {
   /** Passos suaves diferenciando terreno: 'grass' | 'stone' | 'wood' | 'sand' | 'snow' | 'water'. */
   playStep(surface = 'grass') {
     const key = String(surface ?? 'grass').toLowerCase();
-    const isHard = key === 'stone' || key === 'cobble' || key === 'road' || key === 'brick' || key === 'wood' || key === 'cave';
+    if (key === 'snow' || key === 'ice' || key === 'gelo') return this.playStepSnow();
+    if (key === 'sand' || key === 'areia' || key === 'desert') return this.playStepSand();
+    if (key === 'water' || key === 'shallow' || key === 'mud' || key === 'swamp' || key === 'brejo') return this.playStepWater();
+    const isHard = key === 'stone' || key === 'cobble' || key === 'road' || key === 'brick' || key === 'wood' || key === 'cave' || key === 'canion' || key === 'cristal';
     const assetId = isHard ? 'sfx-step-stone' : 'sfx-step-grass';
-    const pitch = key === 'wood' ? 0.84 : key === 'sand' || key === 'snow' ? 0.82 : key === 'water' ? 1.25 : 1.0;
+    const pitch = key === 'wood' ? 0.84 : key === 'cristal' ? 1.18 : 1.0;
     this._playSfxBuffer(assetId, {
       gain: isHard ? 0.24 : 0.22,
       pitch,
@@ -971,6 +1075,225 @@ export class AudioManager {
       minGapMs: 190,
       fallback: () => {
         this._playNoiseBurst({ duration: 0.065, cutoff: isHard ? 1900 : 1100, gain: 0.035 });
+      }
+    });
+  }
+
+  /** Passo na neve: estalo crocante de neve fofa. */
+  playStepSnow() {
+    this._playSfxBuffer('sfx-step-snow', {
+      gain: 0.24,
+      pitch: 1.0,
+      jitter: 0.08,
+      minGapMs: 190,
+      fallback: () => {
+        this._playNoiseBurst({ duration: 0.08, cutoff: 3100, gain: 0.04 });
+      }
+    });
+  }
+
+  /** Passo na areia: arrasto macio de grãos. */
+  playStepSand() {
+    this._playSfxBuffer('sfx-step-sand', {
+      gain: 0.23,
+      pitch: 1.0,
+      jitter: 0.08,
+      minGapMs: 190,
+      fallback: () => {
+        this._playNoiseBurst({ duration: 0.08, cutoff: 2300, gain: 0.035 });
+      }
+    });
+  }
+
+  /** Passo na água / brejo: respingo suave com bolha. */
+  playStepWater() {
+    this._playSfxBuffer('sfx-step-water', {
+      gain: 0.26,
+      pitch: 1.0,
+      jitter: 0.08,
+      minGapMs: 210,
+      fallback: () => {
+        this._playNoiseBurst({ duration: 0.1, cutoff: 1850, gain: 0.045 });
+      }
+    });
+  }
+
+  /** Galope de cavalo: cadência de cascos no solo. */
+  playHorseGallop() {
+    this._playSfxBuffer('sfx-horse-gallop', {
+      gain: 0.34,
+      pitch: 1.0,
+      jitter: 0.05,
+      minGapMs: 320,
+      fallback: () => {
+        this.playTone(260, 0.05, 'triangle', 0.04);
+        this.playTone(320, 0.05, 'triangle', 0.045, 0.11);
+      }
+    });
+  }
+
+  /** Corte de madeira / árvore: golpe seco de machado + lascas. */
+  playWoodChop() {
+    this._playSfxBuffer('sfx-wood-chop', {
+      gain: 0.56,
+      pitch: 1.0,
+      jitter: 0.06,
+      minGapMs: 65,
+      fallback: () => {
+        this.playTone(190, 0.08, 'triangle', 0.06);
+        this._playNoiseBurst({ duration: 0.09, cutoff: 1650, gain: 0.08 });
+      }
+    });
+  }
+
+  /** Mineração em pedra / minério: tinido brilhante de aço na rocha. */
+  playMineClink() {
+    this._playSfxBuffer('sfx-mine-clink', {
+      gain: 0.58,
+      pitch: 1.0,
+      jitter: 0.06,
+      minGapMs: 65,
+      fallback: () => {
+        this.playTone(1140, 0.06, 'sine', 0.045);
+        this.playTone(2080, 0.08, 'sine', 0.035, 0.01);
+      }
+    });
+  }
+
+  /** Construção / melhoria de prédio: martelada dupla em madeira firme. */
+  playBuildHammer() {
+    this._playSfxBuffer('sfx-build-hammer', {
+      gain: 0.60,
+      pitch: 1.0,
+      jitter: 0.04,
+      minGapMs: 120,
+      fallback: () => {
+        this.playTone(210, 0.08, 'triangle', 0.055);
+        this.playTone(240, 0.09, 'triangle', 0.06, 0.14);
+      }
+    });
+  }
+
+  /** Poção consumida: rolha + goles + brilho restaurador. */
+  playPotionDrink() {
+    this._playSfxBuffer('sfx-potion-drink', {
+      gain: 0.56,
+      pitch: 1.0,
+      jitter: 0.035,
+      minGapMs: 140,
+      fallback: () => {
+        this.playTone(340, 0.09, 'sine', 0.04);
+        this.playTone(520, 0.11, 'sine', 0.04, 0.11);
+        this.playTone(784, 0.14, 'sine', 0.035, 0.22);
+      }
+    });
+  }
+
+  /** Teleporte / Portal Rúnico: vórtice arcano ascendente. */
+  playPortalWarp() {
+    this._playSfxBuffer('sfx-portal-warp', {
+      gain: 0.66,
+      pitch: 1.0,
+      jitter: 0.02,
+      minGapMs: 220,
+      fallback: () => {
+        [294, 440, 587, 880].forEach((f, i) => this.playTone(f, 0.24, 'sine', 0.045, i * 0.07));
+      }
+    });
+  }
+
+  /** Explosão grande (chefes, meteoros, bombas, erupções). */
+  playExplosion(opts = {}) {
+    const heavy = !!opts?.heavy;
+    this._playSfxBuffer('sfx-explosion-big', {
+      gain: heavy ? 0.78 : 0.68,
+      pitch: heavy ? 0.86 : 1.0,
+      jitter: 0.05,
+      minGapMs: 90,
+      fallback: () => {
+        this.playTone(85, 0.35, 'triangle', 0.09);
+        this._playNoiseBurst({ duration: 0.32, cutoff: 480, q: 0.8, gain: 0.16 });
+      }
+    });
+  }
+
+  /** Trovão / raio elemental: estalo elétrico + ribombo no céu. */
+  playThunder() {
+    this._playSfxBuffer('sfx-thunder', {
+      gain: 0.72,
+      pitch: 1.0,
+      jitter: 0.04,
+      minGapMs: 180,
+      fallback: () => {
+        this._playNoiseBurst({ duration: 0.14, cutoff: 2400, gain: 0.14 });
+        this._playNoiseBurst({ duration: 0.55, cutoff: 260, type: 'lowpass', gain: 0.12 });
+      }
+    });
+  }
+
+  /** Estilhaço de gelo / congelamento: cristais quebrando. */
+  playIceShatter() {
+    this._playSfxBuffer('sfx-ice-shatter', {
+      gain: 0.62,
+      pitch: 1.0,
+      jitter: 0.05,
+      minGapMs: 80,
+      fallback: () => {
+        [1950, 2600, 3400].forEach((f, i) => this.playTone(f, 0.09, 'sine', 0.04, i * 0.025));
+      }
+    });
+  }
+
+  /** Conjuração mágica / feitiço elemental. */
+  playMagicCast() {
+    this._playSfxBuffer('sfx-magic-cast', {
+      gain: 0.60,
+      pitch: 1.0,
+      jitter: 0.04,
+      minGapMs: 75,
+      fallback: () => {
+        [440, 554, 659, 880].forEach((f, i) => this.playTone(f, 0.16, 'sine', 0.04, i * 0.035));
+      }
+    });
+  }
+
+  /** Brilho de saque / loot raro caindo ou coletado. */
+  playLootSparkle() {
+    this._playSfxBuffer('sfx-loot-sparkle', {
+      gain: 0.56,
+      pitch: 1.0,
+      jitter: 0.03,
+      minGapMs: 90,
+      fallback: () => {
+        [784, 988, 1175, 1568].forEach((f, i) => this.playTone(f, 0.14, 'sine', 0.038, i * 0.05));
+      }
+    });
+  }
+
+  /** Abertura de menu / mochila / mapa (pergaminho + acorde suave). */
+  playMenuOpen() {
+    this._playSfxBuffer('sfx-menu-open', {
+      gain: 0.44,
+      pitch: 1.0,
+      jitter: 0.03,
+      minGapMs: 60,
+      fallback: () => {
+        this.playTone(294, 0.08, 'triangle', 0.03);
+        this.playTone(440, 0.10, 'triangle', 0.035, 0.04);
+      }
+    });
+  }
+
+  /** Fechamento de menu / modal (pergaminho dobrando). */
+  playMenuClose() {
+    this._playSfxBuffer('sfx-menu-close', {
+      gain: 0.40,
+      pitch: 1.0,
+      jitter: 0.03,
+      minGapMs: 60,
+      fallback: () => {
+        this.playTone(392, 0.07, 'triangle', 0.03);
+        this.playTone(294, 0.09, 'triangle', 0.03, 0.035);
       }
     });
   }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T03:31:01.160Z",
+  "generatedAt": "2026-12-09T04:14:35.953Z",
   "bgm": {
     "bgm-village": {
       "file": "bgm-village.wav",
@@ -208,7 +208,103 @@
       "sr": 22050,
       "duration": 0.88,
       "bytes": 38852
+    },
+    "sfx-wood-chop": {
+      "file": "sfx/sfx-wood-chop.wav",
+      "sr": 22050,
+      "duration": 0.24,
+      "bytes": 10628
+    },
+    "sfx-mine-clink": {
+      "file": "sfx/sfx-mine-clink.wav",
+      "sr": 22050,
+      "duration": 0.28,
+      "bytes": 12392
+    },
+    "sfx-step-snow": {
+      "file": "sfx/sfx-step-snow.wav",
+      "sr": 22050,
+      "duration": 0.16,
+      "bytes": 7100
+    },
+    "sfx-step-sand": {
+      "file": "sfx/sfx-step-sand.wav",
+      "sr": 22050,
+      "duration": 0.15,
+      "bytes": 6660
+    },
+    "sfx-step-water": {
+      "file": "sfx/sfx-step-water.wav",
+      "sr": 22050,
+      "duration": 0.2,
+      "bytes": 8864
+    },
+    "sfx-horse-gallop": {
+      "file": "sfx/sfx-horse-gallop.wav",
+      "sr": 22050,
+      "duration": 0.42,
+      "bytes": 18566
+    },
+    "sfx-portal-warp": {
+      "file": "sfx/sfx-portal-warp.wav",
+      "sr": 22050,
+      "duration": 0.84,
+      "bytes": 37088
+    },
+    "sfx-build-hammer": {
+      "file": "sfx/sfx-build-hammer.wav",
+      "sr": 22050,
+      "duration": 0.34,
+      "bytes": 15038
+    },
+    "sfx-potion-drink": {
+      "file": "sfx/sfx-potion-drink.wav",
+      "sr": 22050,
+      "duration": 0.46,
+      "bytes": 20330
+    },
+    "sfx-explosion-big": {
+      "file": "sfx/sfx-explosion-big.wav",
+      "sr": 22050,
+      "duration": 0.78,
+      "bytes": 34442
+    },
+    "sfx-thunder": {
+      "file": "sfx/sfx-thunder.wav",
+      "sr": 22050,
+      "duration": 1.12,
+      "bytes": 49436
+    },
+    "sfx-ice-shatter": {
+      "file": "sfx/sfx-ice-shatter.wav",
+      "sr": 22050,
+      "duration": 0.45,
+      "bytes": 19890
+    },
+    "sfx-magic-cast": {
+      "file": "sfx/sfx-magic-cast.wav",
+      "sr": 22050,
+      "duration": 0.52,
+      "bytes": 22976
+    },
+    "sfx-loot-sparkle": {
+      "file": "sfx/sfx-loot-sparkle.wav",
+      "sr": 22050,
+      "duration": 0.5,
+      "bytes": 22094
+    },
+    "sfx-menu-open": {
+      "file": "sfx/sfx-menu-open.wav",
+      "sr": 22050,
+      "duration": 0.18,
+      "bytes": 7982
+    },
+    "sfx-menu-close": {
+      "file": "sfx/sfx-menu-close.wav",
+      "sr": 22050,
+      "duration": 0.15,
+      "bytes": 6660
     }
   },
-  "totalBytes": 1675384
+  "totalBytes": 1975530
 }

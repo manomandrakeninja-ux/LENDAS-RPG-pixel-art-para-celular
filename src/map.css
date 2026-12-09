@@ -42,12 +42,75 @@
   display: flex;
   gap: 6px;
   margin-left: auto;
+  flex: 0 0 auto;
 }
 
 .world-map__zoom button {
-  min-width: 48px;
-  width: 48px;
+  min-width: 44px;
+  width: 44px;
   font-size: 14px;
+}
+
+.world-map__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 2px 2px;
+}
+
+.world-map__filters button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 2px solid #5b4836;
+  border-radius: 6px;
+  background: rgba(20, 22, 30, 0.88);
+  color: #b9a57f;
+  font: 7px/1 var(--pixel-font);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.world-map__filters button.is-active {
+  border-color: #e8c779;
+  background: linear-gradient(#5a3e2a, #3b2819);
+  color: #ffe8a8;
+  box-shadow: 0 2px 0 #120c08;
+}
+
+@media (max-width: 560px) {
+  .world-map__header {
+    gap: 8px;
+    padding: 2px 0 8px;
+  }
+
+  .world-map__title {
+    font-size: clamp(11px, 3.2vw, 13px);
+    line-height: 1.3;
+  }
+
+  .world-map__close {
+    min-width: 0 !important;
+    width: auto;
+    padding: 4px 10px !important;
+    font-size: 7px !important;
+    white-space: nowrap;
+  }
+
+  .world-map__zoom {
+    gap: 4px;
+  }
+
+  .world-map__zoom button {
+    min-width: 42px;
+    width: 42px;
+  }
+
+  .world-map__filters button {
+    flex: 1 1 auto;
+    min-height: 40px;
+    font-size: 6px;
+    padding: 6px 6px;
+  }
 }
 
 .world-map__canvas {

@@ -188,18 +188,25 @@
           </div>
           <button id="world-map-close" class="world-map__close" type="button" aria-label="Fechar mapa">FECHAR</button>
         </header>
+        <div id="world-map-filters" class="world-map__filters" role="group" aria-label="Filtros do mapa">
+          <button type="button" data-map-filter="villages" class="is-active" aria-pressed="true">VILAS</button>
+          <button type="button" data-map-filter="structures" class="is-active" aria-pressed="true">ESTRUTURAS</button>
+          <button type="button" data-map-filter="dungeons" class="is-active" aria-pressed="true">MASMORRAS</button>
+          <button type="button" data-map-filter="quests" class="is-active" aria-pressed="true">MISSÕES</button>
+        </div>
         <div class="world-map__body">
           <canvas id="world-map-canvas" class="world-map__canvas" width="960" height="720" aria-label="Mapa completo com neblina de exploração"></canvas>
           <aside class="world-map__legend" aria-label="Legenda do mapa">
             <span><i class="world-map__legend-mark world-map__legend-mark--camp"></i>Acampamento</span>
-            <span><i class="world-map__legend-mark world-map__legend-mark--resource"></i>Estrutura descoberta</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--village"></i>Vila (12)</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--structure"></i>Estrutura / Marco</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--resource"></i>Recurso</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--chest"></i>Baú</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--enemy"></i>Inimigo forte</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--player"></i>Jogador</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--mine"></i>Mina</span>
-            <span><i class="world-map__legend-mark world-map__legend-mark--dungeon"></i>Masmorra do Dragão</span>
-            <span><i class="world-map__legend-mark world-map__legend-mark--quest"></i>Missão (dourado = rastreada)</span>
-            <span><i class="world-map__legend-mark world-map__legend-mark--npc"></i>Morador</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--dungeon"></i>Masmorra</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--quest"></i>Missão</span>
             <span class="world-map__legend-tip">Arraste para mover • + / −, roda ou pinça para zoom</span>
           </aside>
         </div>
@@ -264,6 +271,18 @@
           <span id="camera-compass-deg" class="camera-compass__deg">N</span>
         </button>
         <button id="camera-rotate-right" class="camera-compass__btn" type="button" aria-label="Girar câmera à direita" title="Girar câmera à direita (. ou ])">⟳</button>
+      </div>
+      <!-- Botão flutuante de Grito / Fúria (100%) e gaveta rápida de recursos no celular -->
+      <button id="touch-fury" class="touch-fury" type="button" aria-label="Lançar Grito de Fúria" hidden>⚡ GRITO!</button>
+      <div id="mobile-drawer" class="mobile-drawer" hidden>
+        <button id="mobile-drawer-toggle" class="mobile-drawer__toggle" type="button" aria-expanded="false" aria-label="Menu rápido">☰ MENU</button>
+        <div id="mobile-drawer-items" class="mobile-drawer__items" hidden>
+          <button type="button" data-drawer-action="equipment">⚔ EQUIP.</button>
+          <button type="button" data-drawer-action="bestiary">📖 BESTIÁRIO</button>
+          <button type="button" data-drawer-action="achievements">🏆 CONQUISTAS</button>
+          <button type="button" data-drawer-action="mount">🐎 MONTAR</button>
+          <button type="button" data-drawer-action="recall">🏠 VOLTAR</button>
+        </div>
       </div>
       <button id="store-all-action" class="store-all-action" type="button" hidden>GUARDAR TUDO</button>
       <button id="world-action" class="world-action" type="button">ATACAR</button>

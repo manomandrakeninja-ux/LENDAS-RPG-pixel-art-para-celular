@@ -63,6 +63,7 @@ export class TouchControls {
     this.worldAction = document.getElementById('world-action');
     this.dodgeButton = this.root?.querySelector('[data-touch="dodge"]') ?? null;
     this.specialButton = this.root?.querySelector('[data-touch="special"]') ?? null;
+    this.shoutButton = this.root?.querySelector('[data-touch="shout"]') ?? document.getElementById('touch-shout') ?? null;
     this.vector = { x: 0, y: 0 };
     this.stickPointer = null;
     this.pressedPointers = new Map();
@@ -74,6 +75,7 @@ export class TouchControls {
     this._lastCampText = null;
     this._lastDodgeState = null;
     this._lastSpecialState = null;
+    this._lastShoutReady = null;
 
     const mode = detectTouchMode();
     this.enabled = false;
@@ -223,6 +225,18 @@ export class TouchControls {
         this.scene.specialAttack();
       }
     }
+    else if (action === 'shout') this.scene.shout?.();
+    else if (action === 'equip') this.scene.toggleEquipment?.();
+    else if (action === 'bestiary') this.scene.toggleBestiary?.();
+    else if (action === 'achievements') this.scene.toggleAchievements?.();
+    else if (action === 'mount') {
+      if (this.scene.companions?.state?.mounted) this.scene.companions.action('mount');
+      else this.scene.companions?.summonMount?.();
+    } else if (action === 'recall') this.scene.recallToCamp?.();
+    else if (action?.startsWith('skill-')) {
+      const slot = Number(action.slice(6));
+      if (Number.isInteger(slot)) this.scene.activeSkills?.castSlot?.(slot);
+    }
     else if (action === 'map') this.scene.worldMap.toggle();
     else if (action === 'bag') this.scene.toggleBackpack();
     else if (action === 'journal') this.scene.toggleJournal();
@@ -342,6 +356,15 @@ export class TouchControls {
         stamina: player.stamina ?? 0,
         staminaCost: COMBAT_CONFIG.specialStaminaCost
       }), '_lastSpecialState');
+      // Botão de Fúria (Z) no celular: aparece brilhando quando a barra chega a 100%.
+      if (this.shoutButton) {
+        const shoutReady = (player.shoutCharge ?? 0) >= 100 && (player.shoutCooldown ?? 0) <= 0;
+        if (shoutReady !== this._lastShoutReady) {
+          this._lastShoutReady = shoutReady;
+          this.shoutButton.hidden = !shoutReady;
+          this.shoutButton.classList.toggle('is-ready', shoutReady);
+        }
+      }
     }
   }
 

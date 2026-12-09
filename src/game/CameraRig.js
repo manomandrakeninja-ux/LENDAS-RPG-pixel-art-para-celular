@@ -6,6 +6,31 @@ const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const SNAP_EPSILON = 0.0008;
 const GROUND_DEPTH_CUTOFF = -900;
+const DIORAMA_SCALE_STRENGTH = 0.055;
+const DIORAMA_MAX_LEAN_RAD = 0.032; // ~1.83° nas bordas da tela, 0° no centro
+const DIORAMA_MIN_HEIGHT = 48;
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * Escala suave de profundidade 2.5D (foreshortening): objetos perto do topo da tela
+ * ficam levemente menores (~0.945x) e no primeiro plano levemente maiores (~1.055x).
+ */
+export function dioramaScale(normY, strength = DIORAMA_SCALE_STRENGTH) {
+  if (!Number.isFinite(normY)) return 1;
+  return 1 + clamp(normY, -1.1, 1.1) * strength;
+}
+
+/**
+ * Inclinação sutil de paralaxe 2.5D ancorada nos pés (em radianos): estruturas altas
+ * (casas, castelos, torres, pinheiros) inclinam suavemente para fora do centro da tela
+ * proporcionalmente à sua altura, mantendo os pés 100% travados na sombra do chão.
+ */
+export function dioramaLeanRad(normX, heightPx, maxLeanRad = DIORAMA_MAX_LEAN_RAD) {
+  if (!Number.isFinite(normX) || !Number.isFinite(heightPx) || heightPx < DIORAMA_MIN_HEIGHT) return 0;
+  const hFactor = clamp((heightPx - 44) / 110, 0, 1);
+  return clamp(normX, -1, 1) * hFactor * maxLeanRad;
+}
 
 /** Normaliza ângulo em graus para [0, 360), evitando -0. */
 export function normalizeDeg(deg) {
@@ -423,7 +448,7 @@ export class CameraRig {
     }
 
     // 3. Billboard + ordenação de profundidade projetada + padding de culling dos tilemaps.
-    // Quando em 0° estável, evita percorrer os objetos estáticos da cena (custo zero).
+    // Quando em 0° estável, evita percorrer os objetos estáticos da cena para rotação/profundidade.
     const rotated = Math.abs(this.angle) > 1e-4;
     if (rotated || this.wasRotated) {
       if (rotated !== this.wasRotated) this.fitOverlayRects(rotated);
@@ -431,6 +456,99 @@ export class CameraRig {
       this.frameId += 1;
       this.syncWorldBillboards(this.angle);
       this.wasRotated = rotated;
+    }
+
+    // 4. Camada de profundidade 2.5D (foreshortening suave + paralaxe ancorada nos pés para estruturas altas).
+    // Executada apenas sobre objetos estáticos altos visíveis dentro da viewport (custo mínimo).
+    this.syncDioramaDepth(this.angle);
+  }
+
+  /**
+   * Aplica profundidade 2.5D leve (estilo diorama HD-2D) aos objetos altos visíveis na tela
+   * (prédios, castelos, torres, árvores, lampiões, portal), sem afetar física, hitboxes nem textos.
+   */
+  syncDioramaDepth(angle) {
+    const cam = this.camera;
+    const list = this.scene.children?.list;
+    if (!cam || !list || cam.visible === false) return;
+    const width = cam.width || 960;
+    const height = cam.height || 640;
+    const halfW = width * 0.5 || 1;
+    const halfH = height * 0.5 || 1;
+    const zoom = cam.zoom || 1;
+    const midX = cam.midPoint?.x ?? 0;
+    const midY = cam.midPoint?.y ?? 0;
+    const cullR = Math.hypot(width, height) / (2 * zoom) + 180;
+    const camId = cam.id;
+    const sinA = angle ? Math.sin(angle) : 0;
+    const cosA = angle ? Math.cos(angle) : 1;
+    const baseRot = angle ? -angle : 0;
+
+    for (let i = 0; i < list.length; i += 1) {
+      const obj = list[i];
+      if (!obj || !obj.active || obj.body) continue;
+      const type = obj.type;
+      if (type !== 'Image' && type !== 'Sprite') continue;
+      if ((obj.cameraFilter & camId) !== 0) continue;
+      if (obj.scrollFactorX === 0 && obj.scrollFactorY === 0) continue;
+      if (obj.skipBillboard || obj.skipDiorama) continue;
+      const depth = obj.depth;
+      if (depth <= GROUND_DEPTH_CUTOFF || depth >= OVERLAY_DEPTH) continue;
+      if ((obj.originY ?? 0.5) < 0.65) continue;
+
+      const rawH = obj.displayHeight ?? obj.height ?? 0;
+      if (rawH < DIORAMA_MIN_HEIGHT) continue;
+
+      const dx = obj.x - midX;
+      const dy = obj.y - midY;
+      const inView = obj.visible && Math.abs(dx) <= cullR && Math.abs(dy) <= cullR;
+
+      if (!inView) {
+        if (obj.__camDioramaActive) {
+          obj.__camDioramaActive = false;
+          if (obj.__camBaseScaleX !== undefined && obj.scaleX === obj.__camLastDioramaScaleX) {
+            obj.setScale?.(obj.__camBaseScaleX, obj.__camBaseScaleY);
+          }
+          if (obj.rotation !== baseRot) obj.setRotation(baseRot);
+          obj.__camLastDioramaScaleX = undefined;
+          obj.__camLastDioramaScaleY = undefined;
+          obj.__camLastDioramaRot = baseRot;
+        }
+        continue;
+      }
+
+      // Preserva a escala base real mesmo se o prédio evoluir de estágio ou mudar de escala externamente.
+      const prevMult = obj.__camLastDioramaMult || 1;
+      if (obj.__camBaseScaleX === undefined ||
+          (obj.__camLastDioramaScaleX !== undefined && Math.abs(obj.scaleX - obj.__camLastDioramaScaleX) > 1e-4)) {
+        obj.__camBaseScaleX = (obj.scaleX ?? 1) / prevMult;
+      }
+      if (obj.__camBaseScaleY === undefined ||
+          (obj.__camLastDioramaScaleY !== undefined && Math.abs(obj.scaleY - obj.__camLastDioramaScaleY) > 1e-4)) {
+        obj.__camBaseScaleY = (obj.scaleY ?? 1) / prevMult;
+      }
+
+      const sx = (dx * cosA - dy * sinA) * zoom;
+      const sy = (dx * sinA + dy * cosA) * zoom;
+      const normX = sx / halfW;
+      const normY = sy / halfH;
+
+      const mult = dioramaScale(normY);
+      const targetSX = obj.__camBaseScaleX * mult;
+      const targetSY = obj.__camBaseScaleY * mult;
+      const targetRot = baseRot + dioramaLeanRad(normX, rawH);
+
+      if (Math.abs((obj.scaleX ?? 1) - targetSX) > 0.0008 || Math.abs((obj.scaleY ?? 1) - targetSY) > 0.0008) {
+        obj.setScale?.(targetSX, targetSY);
+      }
+      if (Math.abs((obj.rotation ?? 0) - targetRot) > 0.0005) {
+        obj.setRotation(targetRot);
+      }
+      obj.__camDioramaActive = true;
+      obj.__camLastDioramaMult = mult;
+      obj.__camLastDioramaScaleX = obj.scaleX;
+      obj.__camLastDioramaScaleY = obj.scaleY;
+      obj.__camLastDioramaRot = targetRot;
     }
   }
 
@@ -546,14 +664,7 @@ export class CameraRig {
       }
     }
 
-    // 4. Dicas "E" dos recursos naturais, estruturas coletáveis e mochilas/baús.
-    if (scene.world) {
-      scene.world.forEachResource((entry) => {
-        if (entry.hint?.active && (entry.hint.visible || angle === 0)) {
-          this.anchorAttached(entry.hint, entry.x, entry.y, angle, sinA, cosA);
-        }
-      });
-    }
+    // 4. Dica "E" compartilhada dos recursos naturais + dicas de estruturas coletáveis e mochilas/baús.
     if (scene.harvestStructures?.entries) {
       const list = scene.harvestStructures.entries;
       for (let i = 0; i < list.length; i += 1) {
@@ -636,7 +747,9 @@ export class CameraRig {
       // Detecta na 1ª visita objetos com rotação intencional no mundo (flechas, cortes, telégrafos, cercas 90°).
       if (obj.__camSeen === undefined) {
         obj.__camSeen = true;
-        if (!obj.skipBillboard && type !== 'Text' && type !== 'Container' && Math.abs(obj.rotation || 0) > 0.01) {
+        const rotNow = obj.rotation || 0;
+        const isDioramaRot = obj.__camDioramaActive && Math.abs(rotNow - (obj.__camLastDioramaRot ?? 0)) < 0.002;
+        if (!obj.skipBillboard && !isDioramaRot && type !== 'Text' && type !== 'Container' && Math.abs(rotNow) > 0.01) {
           obj.skipBillboard = true;
         }
       }

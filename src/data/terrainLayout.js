@@ -27,7 +27,9 @@ export const decorName = (kind, n) => `decor-${kind}-${n}`;
 
 /** Quem invade quem na borda entre terrenos: o de prioridade maior desenha a franja sobre o vizinho. */
 export const FRINGE_PRIORITY = Object.freeze({
-  [T.SNOW]: 9, [T.VALLEY]: 8, [T.JUNGLE]: 7, [T.FOREST]: 6, [T.SWAMP]: 5, [T.BEACH]: 4, [T.SAND]: 3, [T.DUNE]: 2, [T.ASH]: 1
+  [T.SNOW]: 13, [T.VALLEY]: 12, [T.CRYSTAL]: 11, [T.MIST]: 10, [T.JUNGLE]: 9,
+  [T.AUTUMN]: 8, [T.FOREST]: 7, [T.SWAMP]: 6, [T.CANYON]: 5, [T.BEACH]: 4,
+  [T.SAND]: 3, [T.DUNE]: 2, [T.ASH]: 1
 });
 export const DECOR_VARIANTS = 6;
 const DECOR_DENSITY = 0.82;

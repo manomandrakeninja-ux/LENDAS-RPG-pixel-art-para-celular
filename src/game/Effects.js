@@ -2,20 +2,31 @@ import Phaser from 'phaser';
 import { ARC_FRAMES, ARC_SIZE, ARC_TONES, WAVE_FRAMES, WAVE_SIZE, WAVE_TONES, arcTonesFor, hexRgb, swingArcTone, waveTone } from '../art/light.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { worldTextFactor } from './worldText.js';
-import {
-  ensureVfxBurstAnims,
-  spawnArcaneVortex,
-  spawnElementalSlash,
-  spawnExplosion,
-  spawnFrostNova,
-  spawnFuryRing,
-  spawnHealBurst,
-  spawnLevelUpPillar,
-  spawnLightningStrike,
-  spawnParryBurst,
-  spawnPortalSwirl,
-  spawnPunchImpact
-} from './VfxBurst.js';
+import * as VfxBurst from './VfxBurst.js';
+
+const ELEMENT_TINTS = Object.freeze({
+  fire: 0xff8a3d,
+  frost: 0x8ae8ff,
+  poison: 0x62e06e,
+  void: 0xc270ff,
+  holy: 0xffe875,
+  lightning: 0x9cf0ff,
+  steel: 0xffe0a0
+});
+
+const BIOME_AMBIENT_TINTS = Object.freeze({
+  vale: [0x78964e, 0x9c8a4e, 0xb08043],
+  antiga: [0x4c7842, 0x6a904e, 0x8c7b48],
+  outono: [0xe08a2e, 0xd85d32, 0xf2b84b],
+  brejo: [0x6e8c54, 0x86a85c, 0x5c7246],
+  esmeralda: [0x5ab856, 0x8ad46e, 0x70b28c],
+  gelo: [0xdff4ff, 0xb8dcfa, 0xffffff],
+  areia: [0xe6c87a, 0xd4a95a, 0xf2dfa4],
+  canion: [0xd46f48, 0xb8583c, 0xe89c64],
+  cristal: [0x7ef0ff, 0xb68aff, 0xa8f8ff],
+  brasa: [0xff7838, 0xffb84a, 0xe0482c],
+  brumas: [0xa6bcc8, 0xc8d8e0, 0x8ca2b4]
+});
 
 const randomBetween = (min, max) => Math.random() * (max - min) + min;
 
@@ -90,7 +101,8 @@ export class PixelEffects {
     this.leafTimer = 0;
     this.fireflyTimer = 0;
     this.damageTexts = [];
-    ensureVfxBurstAnims(scene);
+    this._stepPuffCount = 0;
+    VfxBurst.ensureVfxBurstAnims?.(scene);
 
     const spark = ensureParticle(scene, 'fx-spark3', 7, 7, [
       '...2...',
@@ -201,26 +213,41 @@ export class PixelEffects {
     const rate = this.particleScale ?? 1;
     this.leafTimer -= delta * rate;
     this.fireflyTimer -= delta * rate;
+    const region = this.scene.regionWorld?.currentRegion?.() ?? 'vale';
 
-    if (this.leafTimer <= 0) {
-      this.leafTimer = randomBetween(420, 900);
+    if (this.leafTimer <= 0 && !this.scene.regionWorld?.underground) {
+      this.leafTimer = region === 'outono' || region === 'gelo' ? randomBetween(280, 620) : randomBetween(420, 900);
       const viewWidth = camera.width / camera.zoom;
       const x = camera.scrollX + randomBetween(-20, viewWidth + 20);
       const y = camera.scrollY - randomBetween(8, 26);
-      this.leafEmitter.setParticleTint(Phaser.Math.RND.pick([0x78964e, 0x9c8a4e, 0xb08043]));
+      const palette = BIOME_AMBIENT_TINTS[region] ?? BIOME_AMBIENT_TINTS.vale;
+      this.leafEmitter.setParticleTint(Phaser.Math.RND.pick(palette));
       this.leafEmitter.emitParticleAt(x, y, 1);
     }
 
-    if (isNight && this.fireflyTimer <= 0) {
+    const activeMotes = isNight || region === 'cristal' || region === 'brasa' || region === 'brejo';
+    if (activeMotes && this.fireflyTimer <= 0) {
       this.fireflyTimer = randomBetween(260, 620);
       const x = player.x + randomBetween(-150, 150);
       const y = player.y + randomBetween(-110, 110);
+      const moteTint = region === 'brasa'
+        ? 0xff9244
+        : region === 'cristal'
+          ? 0x8ef2ff
+          : region === 'brejo'
+            ? 0x98f06c
+            : 0xfff0a0;
+      this.fireflyEmitter.setParticleTint(moteTint);
       this.fireflyEmitter.emitParticleAt(x, y, 1);
     }
   }
 
-  /** Rastro fantasma da esquiva: brilho azul-claro que desaparece rápido. */
-  spawnDodgeGhost(x, y) {
+  /** Rastro fantasma da esquiva: brilho azul-claro, risco de vento e nuvem de poeira. */
+  spawnDodgeGhost(x, y, angle = null) {
+    if (angle !== null) {
+      VfxBurst.spawnDashStreak?.(this.scene, x, y - 6, angle, { scale: 0.95 });
+    }
+    VfxBurst.spawnDustPuff?.(this.scene, x, y + 6, { scale: 0.65 });
     const ghost = this.scene.add.ellipse(x, y - 8, 26, 34, 0xbfe8ff, 0.35)
       .setDepth(OVERLAY_DEPTH + 4100)
       .setBlendMode(Phaser.BlendModes.ADD);
@@ -273,7 +300,7 @@ export class PixelEffects {
     const enchant = this.scene.camp?.equipment?.activeEnchant;
     const slashEl = enchant === 'fire' ? 'fire' : enchant === 'ice' ? 'frost' : enchant === 'vampire' ? 'void' : (finisher ? 'steel' : null);
     if (slashEl) {
-      spawnElementalSlash(this.scene, x + Math.cos(angle) * 12, y - 10 + Math.sin(angle) * 8, angle, {
+      VfxBurst.spawnElementalSlash?.(this.scene, x + Math.cos(angle) * 12, y - 10 + Math.sin(angle) * 8, angle, {
         element: slashEl,
         scale: finisher ? 1.22 : 0.95,
         flipY: !finisher && step === 2
@@ -314,7 +341,7 @@ export class PixelEffects {
 
   /** Clarão de bloqueio ou Aparar perfeito (Parry) com anel metálico e faíscas radiais. */
   spawnParry(x, y, perfect = false) {
-    spawnParryBurst(this.scene, x, y, { perfect, scale: perfect ? 1.05 : 0.85 });
+    VfxBurst.spawnParryBurst?.(this.scene, x, y, { perfect, scale: perfect ? 1.05 : 0.85 });
     const tint = perfect ? 0xffe875 : 0xa9d8ff;
     const ring = this.scene.add.image(x, y, 'vfx', 'ring-1')
       .setDepth(OVERLAY_DEPTH + 4218)
@@ -371,7 +398,7 @@ export class PixelEffects {
 
   /** Impacto: anel de choque, faíscas e lascas. */
   spawnImpact(x, y, { tint = 0xffe0a0, strong = false, angle = null } = {}) {
-    spawnPunchImpact(this.scene, x, y, { strong, scale: strong ? 1.05 : 0.9, tint: strong ? tint : null });
+    VfxBurst.spawnPunchImpact?.(this.scene, x, y, { strong, scale: strong ? 1.05 : 0.9, tint: strong ? tint : null });
     const ring = this.scene.add.image(x, y, 'vfx', 'ring-1')
       .setDepth(OVERLAY_DEPTH + 4210)
       .setScale(0.3)
@@ -411,19 +438,55 @@ export class PixelEffects {
     this.dustEmitter.emitParticleAt(x, y + 6, strong ? 5 : 3);
   }
 
-  /** Golpe de picareta: faíscas laranja e lascas de pedra. */
+  /** Golpe de picareta: faíscas laranja, lascas de pedra e som metálico. */
   spawnMiningHit(x, y) {
+    VfxBurst.spawnMiningSparks?.(this.scene, x, y, { scale: 0.9 });
     this.sparkEmitter.setParticleTint(0xffb04a);
     this.sparkEmitter.emitParticleAt(x, y, 7);
     this.dustEmitter.setParticleTint(0x8d9496);
     this.dustEmitter.emitParticleAt(x, y + 4, 5);
+    this.scene.audio?.playMineClink?.();
+  }
+
+  /** Explosão/impacto elemental completo (fogo, gelo, veneno, vazio, luz, raio, aço). */
+  spawnElementalBurst(x, y, element = 'steel', { strong = false, angle = null } = {}) {
+    const tint = ELEMENT_TINTS[element] ?? ELEMENT_TINTS.steel;
+    const scale = strong ? 1.05 : 0.78;
+    if (element === 'fire') {
+      VfxBurst.spawnExplosion?.(this.scene, x, y, { scale });
+      if (strong) this.scene.audio?.playExplosion?.({ heavy: true });
+    } else if (element === 'frost') {
+      VfxBurst.spawnFrostNova?.(this.scene, x, y, { scale });
+      if (strong) this.scene.audio?.playIceShatter?.();
+    } else if (element === 'poison') {
+      VfxBurst.spawnPoisonSplash?.(this.scene, x, y, { scale });
+      if (strong) this.scene.audio?.playMagicCast?.();
+    } else if (element === 'void') {
+      if (VfxBurst.spawnVoidBurst) VfxBurst.spawnVoidBurst(this.scene, x, y, { scale });
+      else VfxBurst.spawnArcaneVortex?.(this.scene, x, y, { scale, duration: 420 });
+      if (strong) this.scene.audio?.playMagicCast?.();
+    } else if (element === 'holy') {
+      if (VfxBurst.spawnHolyNova) VfxBurst.spawnHolyNova(this.scene, x, y, { scale });
+      else VfxBurst.spawnParryBurst?.(this.scene, x, y, { perfect: true, scale });
+      if (strong) this.scene.audio?.playMagicCast?.();
+    } else if (element === 'lightning') {
+      VfxBurst.spawnLightningStrike?.(this.scene, x, y, { scale });
+      if (strong) this.scene.audio?.playThunder?.();
+    } else {
+      VfxBurst.spawnPunchImpact?.(this.scene, x, y, { strong, scale, tint });
+    }
+    if (angle !== null) {
+      this.spawnDirectionalHit(x, y, angle, { tint, count: strong ? 10 : 6, crit: strong });
+    } else {
+      this.spawnHit(x, y, tint, strong ? 10 : 6);
+    }
   }
 
   /** Grito (Z): anel roxo expansivo até o alcance + clarão violeta no centro. */
   spawnShout(x, y, radius = 300) {
     const scene = this.scene;
-    spawnArcaneVortex(scene, x, y, { scale: 1.35, duration: 540 });
-    spawnFuryRing(scene, x, y, { scale: 1.45 });
+    VfxBurst.spawnArcaneVortex?.(scene, x, y, { scale: 1.35, duration: 540 });
+    VfxBurst.spawnFuryRing?.(scene, x, y, { scale: 1.45 });
     const graphics = scene.add.graphics().setDepth(OVERLAY_DEPTH + 4195);
     graphics.skipBillboard = true;
     scene.hudCamera?.ignore(graphics);
@@ -454,7 +517,7 @@ export class PixelEffects {
   /** Especial: onda de choque de 3 tons que corre até o alcance, clarão no centro e faíscas para fora. */
   spawnSpecial(x, y) {
     const scene = this.scene;
-    spawnPunchImpact(scene, x, y - 4, { strong: true, scale: 1.3, tint: 0xffd76b });
+    VfxBurst.spawnPunchImpact?.(scene, x, y - 4, { strong: true, scale: 1.3, tint: 0xffd76b });
     const key = ensureWave(scene);
     const wave = scene.add.sprite(x, y + 2, key, 0)
       .setOrigin(0.5)
@@ -567,15 +630,22 @@ export class PixelEffects {
   }
 
   spawnHarvest(x, y, tint = 0xd7d77c) {
+    VfxBurst.spawnWoodChop?.(this.scene, x, y, { scale: 0.88 });
     this.dustEmitter.setParticleTint(tint);
     this.dustEmitter.emitParticleAt(x, y, 10);
     this.spawnHit(x, y, tint, 4);
+    this.scene.audio?.playWoodChop?.();
   }
 
-  spawnDeath(x, y, tint = 0xb4d27c) {
+  spawnDeath(x, y, tint = 0xb4d27c, element = 'fire') {
     this.dustEmitter.setParticleTint(tint);
     this.dustEmitter.emitParticleAt(x, y, 14);
-    spawnExplosion(this.scene, x, y - 6, { scale: 0.82 });
+    if (element && element !== 'fire') {
+      this.spawnElementalBurst(x, y - 6, element, { strong: true });
+    } else {
+      VfxBurst.spawnExplosion?.(this.scene, x, y - 6, { scale: 0.85 });
+    }
+    VfxBurst.spawnLootFountain?.(this.scene, x, y - 4, { scale: 0.78 });
     this.spawnImpact(x, y, { tint: 0xffe2a0, strong: true });
     // Brilhos subindo (a "alma" da criatura).
     this.fireflyEmitter.emitParticleAt(x, y - 6, 6);
@@ -584,7 +654,7 @@ export class PixelEffects {
   /** Redemoinho azul (só visual) no lugar onde um monstro vai nascer. */
   spawnSwirl(x, y, duration = 600) {
     const scene = this.scene;
-    spawnArcaneVortex(scene, x, y, { duration, scale: 0.92 });
+    VfxBurst.spawnArcaneVortex?.(scene, x, y, { duration, scale: 0.92 });
     const graphics = scene.add.graphics().setPosition(x, y).setDepth(y + 20);
     graphics.skipBillboard = true;
     scene.hudCamera?.ignore(graphics);
@@ -612,39 +682,62 @@ export class PixelEffects {
   }
 
   spawnHeal(x, y) {
-    spawnHealBurst(this.scene, x, y);
+    VfxBurst.spawnHealBurst?.(this.scene, x, y);
+    VfxBurst.spawnPotionBubbles?.(this.scene, x, y - 6, { scale: 0.9 });
+    VfxBurst.spawnHolyNova?.(this.scene, x, y - 4, { scale: 0.62 });
     this.dustEmitter.setParticleTint(0x9ed47a);
     this.dustEmitter.emitParticleAt(x, y, 8);
     this.spawnHit(x, y, 0xa9e28a, 5);
+    this.scene.audio?.playPotionDrink?.();
   }
 
   spawnExplosion(x, y, options = {}) {
-    return spawnExplosion(this.scene, x, y, options);
+    return VfxBurst.spawnExplosion?.(this.scene, x, y, options);
   }
 
   spawnFrostNova(x, y, options = {}) {
-    return spawnFrostNova(this.scene, x, y, options);
+    return VfxBurst.spawnFrostNova?.(this.scene, x, y, options);
   }
 
   spawnLightning(x, y, options = {}) {
-    return spawnLightningStrike(this.scene, x, y, options);
+    return VfxBurst.spawnLightningStrike?.(this.scene, x, y, options);
   }
 
   spawnLevelUp(x, y, options = {}) {
-    return spawnLevelUpPillar(this.scene, x, y, options);
+    return VfxBurst.spawnLevelUpPillar?.(this.scene, x, y, options);
   }
 
   spawnFuryRing(x, y, options = {}) {
-    return spawnFuryRing(this.scene, x, y, options);
+    return VfxBurst.spawnFuryRing?.(this.scene, x, y, options);
   }
 
   spawnPortal(x, y, options = {}) {
-    return spawnPortalSwirl(this.scene, x, y, options);
+    return VfxBurst.spawnPortalSwirl?.(this.scene, x, y, options);
   }
 
-  /** Poeira do passo ao andar/correr (montado levanta mais). */
-  spawnStepDust(x, y, mounted = false) {
-    this.dustEmitter.setParticleTint(mounted ? 0xd8c8a8 : 0xcbb89a);
+  spawnLootFountain(x, y, options = {}) {
+    return VfxBurst.spawnLootFountain?.(this.scene, x, y, options);
+  }
+
+  spawnQuestBurst(x, y, options = {}) {
+    return VfxBurst.spawnQuestBurst?.(this.scene, x, y, options);
+  }
+
+  spawnForgeSparks(x, y, options = {}) {
+    return VfxBurst.spawnForgeSparks?.(this.scene, x, y, options);
+  }
+
+  spawnDustPuff(x, y, options = {}) {
+    return VfxBurst.spawnDustPuff?.(this.scene, x, y, options);
+  }
+
+  /** Poeira do passo ao andar/correr (montado levanta mais e solta nuvens periódicas). */
+  spawnStepDust(x, y, mounted = false, tint = null) {
+    this.dustEmitter.setParticleTint(tint ?? (mounted ? 0xd8c8a8 : 0xcbb89a));
     this.dustEmitter.emitParticleAt(x + Phaser.Math.Between(-4, 4), y, mounted ? 3 : 2);
+    this._stepPuffCount = (this._stepPuffCount ?? 0) + 1;
+    if (mounted || this._stepPuffCount % 3 === 0) {
+      VfxBurst.spawnDustPuff?.(this.scene, x, y, { scale: mounted ? 0.62 : 0.44 });
+    }
   }
 }

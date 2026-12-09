@@ -1,32 +1,32 @@
 {
   "frames": {
-    "fire-dragon": {
+    "orc-chief": {
       "frame": {
         "x": 2,
         "y": 2,
-        "w": 144,
-        "h": 144
+        "w": 128,
+        "h": 128
       },
       "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 144,
-        "h": 144
+        "w": 128,
+        "h": 128
       },
       "sourceSize": {
-        "w": 144,
-        "h": 144
+        "w": 128,
+        "h": 128
       },
       "anchor": {
         "x": 0.5,
         "y": 0.95
       }
     },
-    "orc-chief": {
+    "hydra": {
       "frame": {
-        "x": 148,
+        "x": 132,
         "y": 2,
         "w": 128,
         "h": 128
@@ -48,9 +48,9 @@
         "y": 0.95
       }
     },
-    "ice-golem": {
+    "ghost-captain": {
       "frame": {
-        "x": 278,
+        "x": 262,
         "y": 2,
         "w": 128,
         "h": 128
@@ -72,9 +72,9 @@
         "y": 0.95
       }
     },
-    "flame-demon": {
+    "griffin": {
       "frame": {
-        "x": 408,
+        "x": 392,
         "y": 2,
         "w": 128,
         "h": 128
@@ -96,10 +96,82 @@
         "y": 0.95
       }
     },
-    "lich-king": {
+    "pharaoh": {
       "frame": {
-        "x": 538,
+        "x": 522,
         "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "frost-giant": {
+      "frame": {
+        "x": 652,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "lava-titan": {
+      "frame": {
+        "x": 782,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "fire-dragon": {
+      "frame": {
+        "x": 2,
+        "y": 132,
         "w": 128,
         "h": 128
       },
@@ -122,8 +194,8 @@
     },
     "ice-dragon": {
       "frame": {
-        "x": 668,
-        "y": 2,
+        "x": 132,
+        "y": 132,
         "w": 128,
         "h": 128
       },
@@ -144,10 +216,34 @@
         "y": 0.95
       }
     },
-    "golden-colossus": {
+    "abyss-lord": {
       "frame": {
-        "x": 798,
-        "y": 2,
+        "x": 262,
+        "y": 132,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "sun-titan": {
+      "frame": {
+        "x": 392,
+        "y": 132,
         "w": 128,
         "h": 128
       },
@@ -170,8 +266,8 @@
     },
     "dire-wolf": {
       "frame": {
-        "x": 2,
-        "y": 148,
+        "x": 522,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -192,10 +288,106 @@
         "y": 0.95
       }
     },
-    "troll": {
+    "bandit-boss": {
       "frame": {
-        "x": 116,
-        "y": 148,
+        "x": 636,
+        "y": 132,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "water-spirit": {
+      "frame": {
+        "x": 750,
+        "y": 132,
+        "w": 96,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 96,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 96,
+        "h": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "lich-king": {
+      "frame": {
+        "x": 848,
+        "y": 132,
+        "w": 96,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 96,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 96,
+        "h": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "crystal-wyrm": {
+      "frame": {
+        "x": 2,
+        "y": 262,
+        "w": 96,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 96,
+        "h": 96
+      },
+      "sourceSize": {
+        "w": 96,
+        "h": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "autumn-treant": {
+      "frame": {
+        "x": 100,
+        "y": 262,
         "w": 72,
         "h": 72
       },
@@ -218,8 +410,8 @@
     },
     "treant": {
       "frame": {
-        "x": 190,
-        "y": 148,
+        "x": 174,
+        "y": 262,
         "w": 72,
         "h": 72
       },
@@ -240,10 +432,106 @@
         "y": 0.95
       }
     },
+    "bear": {
+      "frame": {
+        "x": 248,
+        "y": 262,
+        "w": 68,
+        "h": 68
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 68,
+        "h": 68
+      },
+      "sourceSize": {
+        "w": 68,
+        "h": 68
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "troll": {
+      "frame": {
+        "x": 318,
+        "y": 262,
+        "w": 68,
+        "h": 68
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 68,
+        "h": 68
+      },
+      "sourceSize": {
+        "w": 68,
+        "h": 68
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "werewolf": {
+      "frame": {
+        "x": 388,
+        "y": 262,
+        "w": 68,
+        "h": 68
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 68,
+        "h": 68
+      },
+      "sourceSize": {
+        "w": 68,
+        "h": 68
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "sand-golem": {
+      "frame": {
+        "x": 458,
+        "y": 262,
+        "w": 68,
+        "h": 68
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 68,
+        "h": 68
+      },
+      "sourceSize": {
+        "w": 68,
+        "h": 68
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
     "wolf": {
       "frame": {
-        "x": 264,
-        "y": 148,
+        "x": 528,
+        "y": 262,
         "w": 64,
         "h": 64
       },
@@ -266,8 +554,32 @@
     },
     "boar": {
       "frame": {
-        "x": 330,
-        "y": 148,
+        "x": 594,
+        "y": 262,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "stag": {
+      "frame": {
+        "x": 660,
+        "y": 262,
         "w": 64,
         "h": 64
       },
@@ -290,8 +602,8 @@
     },
     "orc": {
       "frame": {
-        "x": 396,
-        "y": 148,
+        "x": 726,
+        "y": 262,
         "w": 64,
         "h": 64
       },
@@ -312,10 +624,10 @@
         "y": 0.95
       }
     },
-    "stone-golem": {
+    "orc-berserker": {
       "frame": {
-        "x": 462,
-        "y": 148,
+        "x": 792,
+        "y": 262,
         "w": 64,
         "h": 64
       },
@@ -338,8 +650,8 @@
     },
     "yeti": {
       "frame": {
-        "x": 528,
-        "y": 148,
+        "x": 858,
+        "y": 262,
         "w": 64,
         "h": 64
       },
@@ -360,10 +672,82 @@
         "y": 0.95
       }
     },
-    "obsidian-knight": {
+    "ice-golem": {
       "frame": {
-        "x": 594,
-        "y": 148,
+        "x": 924,
+        "y": 262,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "cinder-giant": {
+      "frame": {
+        "x": 2,
+        "y": 360,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "flame-demon": {
+      "frame": {
+        "x": 68,
+        "y": 360,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "ember-knight": {
+      "frame": {
+        "x": 134,
+        "y": 360,
         "w": 64,
         "h": 64
       },
@@ -386,8 +770,8 @@
     },
     "shadow-reaper": {
       "frame": {
-        "x": 660,
-        "y": 148,
+        "x": 200,
+        "y": 360,
         "w": 64,
         "h": 64
       },
@@ -402,6 +786,54 @@
       "sourceSize": {
         "w": 64,
         "h": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "alligator": {
+      "frame": {
+        "x": 266,
+        "y": 360,
+        "w": 60,
+        "h": 60
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 60,
+        "h": 60
+      },
+      "sourceSize": {
+        "w": 60,
+        "h": 60
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "obsidian-knight": {
+      "frame": {
+        "x": 328,
+        "y": 360,
+        "w": 60,
+        "h": 60
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 60,
+        "h": 60
+      },
+      "sourceSize": {
+        "w": 60,
+        "h": 60
       },
       "anchor": {
         "x": 0.5,
@@ -410,8 +842,8 @@
     },
     "gargoyle": {
       "frame": {
-        "x": 726,
-        "y": 148,
+        "x": 390,
+        "y": 360,
         "w": 60,
         "h": 60
       },
@@ -432,10 +864,10 @@
         "y": 0.95
       }
     },
-    "necromancer": {
+    "arcane-mage": {
       "frame": {
-        "x": 788,
-        "y": 148,
+        "x": 452,
+        "y": 360,
         "w": 60,
         "h": 60
       },
@@ -456,34 +888,34 @@
         "y": 0.95
       }
     },
-    "spider": {
+    "void-beholder": {
       "frame": {
-        "x": 850,
-        "y": 148,
-        "w": 56,
-        "h": 56
+        "x": 514,
+        "y": 360,
+        "w": 60,
+        "h": 60
       },
       "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 56,
-        "h": 56
+        "w": 60,
+        "h": 60
       },
       "sourceSize": {
-        "w": 56,
-        "h": 56
+        "w": 60,
+        "h": 60
       },
       "anchor": {
         "x": 0.5,
         "y": 0.95
       }
     },
-    "skeleton": {
+    "bandit-sword": {
       "frame": {
-        "x": 908,
-        "y": 148,
+        "x": 576,
+        "y": 360,
         "w": 56,
         "h": 56
       },
@@ -506,8 +938,8 @@
     },
     "bandit": {
       "frame": {
-        "x": 966,
-        "y": 148,
+        "x": 634,
+        "y": 360,
         "w": 56,
         "h": 56
       },
@@ -530,8 +962,8 @@
     },
     "shaman": {
       "frame": {
-        "x": 2,
-        "y": 262,
+        "x": 692,
+        "y": 360,
         "w": 56,
         "h": 56
       },
@@ -552,34 +984,10 @@
         "y": 0.95
       }
     },
-    "ice-slime": {
+    "spider": {
       "frame": {
-        "x": 60,
-        "y": 262,
-        "w": 56,
-        "h": 56
-      },
-      "rotated": false,
-      "trimmed": false,
-      "spriteSourceSize": {
-        "x": 0,
-        "y": 0,
-        "w": 56,
-        "h": 56
-      },
-      "sourceSize": {
-        "w": 56,
-        "h": 56
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.95
-      }
-    },
-    "scorpion": {
-      "frame": {
-        "x": 118,
-        "y": 262,
+        "x": 750,
+        "y": 360,
         "w": 56,
         "h": 56
       },
@@ -602,8 +1010,8 @@
     },
     "lizardman": {
       "frame": {
-        "x": 176,
-        "y": 262,
+        "x": 808,
+        "y": 360,
         "w": 56,
         "h": 56
       },
@@ -618,6 +1026,294 @@
       "sourceSize": {
         "w": 56,
         "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "skeleton": {
+      "frame": {
+        "x": 866,
+        "y": 360,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "skeleton-archer": {
+      "frame": {
+        "x": 924,
+        "y": 360,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "vampire-knight": {
+      "frame": {
+        "x": 2,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "pirate": {
+      "frame": {
+        "x": 60,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "frost-wolf": {
+      "frame": {
+        "x": 118,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "scorpion": {
+      "frame": {
+        "x": 176,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "mummy": {
+      "frame": {
+        "x": 234,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "raptor": {
+      "frame": {
+        "x": 292,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "ice-elemental": {
+      "frame": {
+        "x": 350,
+        "y": 426,
+        "w": 56,
+        "h": 56
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 56,
+        "h": 56
+      },
+      "sourceSize": {
+        "w": 56,
+        "h": 56
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "mushroom": {
+      "frame": {
+        "x": 408,
+        "y": 426,
+        "w": 52,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 52,
+        "h": 52
+      },
+      "sourceSize": {
+        "w": 52,
+        "h": 52
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "scarab": {
+      "frame": {
+        "x": 462,
+        "y": 426,
+        "w": 52,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 52,
+        "h": 52
+      },
+      "sourceSize": {
+        "w": 52,
+        "h": 52
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "zombie": {
+      "frame": {
+        "x": 516,
+        "y": 426,
+        "w": 52,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 52,
+        "h": 52
+      },
+      "sourceSize": {
+        "w": 52,
+        "h": 52
       },
       "anchor": {
         "x": 0.5,
@@ -626,22 +1322,70 @@
     },
     "ghost": {
       "frame": {
-        "x": 234,
-        "y": 262,
-        "w": 56,
-        "h": 56
+        "x": 570,
+        "y": 426,
+        "w": 52,
+        "h": 52
       },
       "rotated": false,
       "trimmed": false,
       "spriteSourceSize": {
         "x": 0,
         "y": 0,
-        "w": 56,
-        "h": 56
+        "w": 52,
+        "h": 52
       },
       "sourceSize": {
-        "w": 56,
-        "h": 56
+        "w": 52,
+        "h": 52
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "crab": {
+      "frame": {
+        "x": 624,
+        "y": 426,
+        "w": 52,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 52,
+        "h": 52
+      },
+      "sourceSize": {
+        "w": 52,
+        "h": 52
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "ice-slime": {
+      "frame": {
+        "x": 678,
+        "y": 426,
+        "w": 52,
+        "h": 52
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 52,
+        "h": 52
+      },
+      "sourceSize": {
+        "w": 52,
+        "h": 52
       },
       "anchor": {
         "x": 0.5,
@@ -650,8 +1394,32 @@
     },
     "slime": {
       "frame": {
-        "x": 292,
-        "y": 262,
+        "x": 732,
+        "y": 426,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "amber-slime": {
+      "frame": {
+        "x": 782,
+        "y": 426,
         "w": 48,
         "h": 48
       },
@@ -674,8 +1442,32 @@
     },
     "goblin": {
       "frame": {
-        "x": 342,
-        "y": 262,
+        "x": 832,
+        "y": 426,
+        "w": 48,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.95
+      }
+    },
+    "goblin-archer": {
+      "frame": {
+        "x": 882,
+        "y": 426,
         "w": 48,
         "h": 48
       },
@@ -698,8 +1490,8 @@
     },
     "bat": {
       "frame": {
-        "x": 392,
-        "y": 262,
+        "x": 932,
+        "y": 426,
         "w": 48,
         "h": 48
       },
@@ -720,10 +1512,10 @@
         "y": 0.95
       }
     },
-    "mushroom": {
+    "frog": {
       "frame": {
-        "x": 442,
-        "y": 262,
+        "x": 2,
+        "y": 484,
         "w": 48,
         "h": 48
       },
@@ -746,8 +1538,8 @@
     },
     "fire-imp": {
       "frame": {
-        "x": 492,
-        "y": 262,
+        "x": 52,
+        "y": 484,
         "w": 48,
         "h": 48
       },
@@ -770,13 +1562,13 @@
     }
   },
   "meta": {
-    "app": "LENDAS Nano Banana Monster Packer",
-    "version": "1.0",
+    "app": "LENDAS Nano Banana 64-Monster Packer v2",
+    "version": "2.0",
     "image": "monsters-atlas.png",
     "format": "RGBA8888",
     "size": {
       "w": 1024,
-      "h": 320
+      "h": 534
     },
     "scale": "1"
   }

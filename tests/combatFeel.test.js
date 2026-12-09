@@ -6,6 +6,8 @@ import {
   computeFlankOffset,
   computeObstacleAvoidance,
   computeSeparation,
+  footstepSurfaceFor,
+  inferElementForCombat,
   rotateScreenVector,
   shouldLeash,
   telegraphDurationFor
@@ -128,4 +130,25 @@ test('touchButtonReadiness informa pronto, em recarga ou sem vigor', () => {
   const low = touchButtonReadiness({ cooldownMs: 0, maxCooldownMs: 4800, stamina: 10, staminaCost: 35 });
   assert.equal(low.ready, false);
   assert.equal(low.lowStamina, true);
+});
+
+test('inferElementForCombat e footstepSurfaceFor cobrem encantamentos, espécies e todos os 11 biomas', () => {
+  assert.equal(inferElementForCombat({ enchant: 'fire' }), 'fire');
+  assert.equal(inferElementForCombat({ enchant: 'ice' }), 'frost');
+  assert.equal(inferElementForCombat({ enchant: 'vampire' }), 'void');
+  assert.equal(inferElementForCombat({ enemyKind: 'frostGiant' }), 'frost');
+  assert.equal(inferElementForCombat({ enemyKind: 'slime' }), 'poison');
+  assert.equal(inferElementForCombat({ enemyKind: 'griffin' }), 'lightning');
+  assert.equal(inferElementForCombat({ enemyKind: 'golem' }), 'holy');
+  assert.equal(inferElementForCombat({ region: 'cristal' }), 'lightning');
+  assert.equal(inferElementForCombat({ region: 'brumas' }), 'void');
+
+  assert.equal(footstepSurfaceFor({ region: 'vale', onRoad: false }).surface, 'grass');
+  assert.equal(footstepSurfaceFor({ region: 'vale', onRoad: true }).surface, 'stone');
+  assert.equal(footstepSurfaceFor({ region: 'gelo' }).surface, 'snow');
+  assert.equal(footstepSurfaceFor({ region: 'areia' }).surface, 'sand');
+  assert.equal(footstepSurfaceFor({ region: 'brejo' }).surface, 'water');
+  assert.equal(footstepSurfaceFor({ region: 'canion' }).surface, 'stone');
+  assert.equal(footstepSurfaceFor({ region: 'outono' }).dustTint, 0xc88a4b);
+  assert.equal(footstepSurfaceFor({ region: 'cristal' }).dustTint, 0x8adcf0);
 });

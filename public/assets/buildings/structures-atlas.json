@@ -1,0 +1,255 @@
+{
+  "frames": {
+    "castle-keep": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 192,
+        "h": 184
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 192,
+        "h": 184
+      },
+      "sourceSize": {
+        "w": 192,
+        "h": 184
+      }
+    },
+    "tavern": {
+      "frame": {
+        "x": 196,
+        "y": 2,
+        "w": 160,
+        "h": 156
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 160,
+        "h": 156
+      },
+      "sourceSize": {
+        "w": 160,
+        "h": 156
+      }
+    },
+    "town-hall": {
+      "frame": {
+        "x": 358,
+        "y": 2,
+        "w": 176,
+        "h": 168
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 176,
+        "h": 168
+      },
+      "sourceSize": {
+        "w": 176,
+        "h": 168
+      }
+    },
+    "bakery-herbalist": {
+      "frame": {
+        "x": 536,
+        "y": 2,
+        "w": 148,
+        "h": 140
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 148,
+        "h": 140
+      },
+      "sourceSize": {
+        "w": 148,
+        "h": 140
+      }
+    },
+    "nordic-lodge": {
+      "frame": {
+        "x": 686,
+        "y": 2,
+        "w": 156,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 156,
+        "h": 144
+      },
+      "sourceSize": {
+        "w": 156,
+        "h": 144
+      }
+    },
+    "oasis-bazaar": {
+      "frame": {
+        "x": 844,
+        "y": 2,
+        "w": 152,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 152,
+        "h": 144
+      },
+      "sourceSize": {
+        "w": 152,
+        "h": 144
+      }
+    },
+    "harbor-house": {
+      "frame": {
+        "x": 2,
+        "y": 188,
+        "w": 152,
+        "h": 148
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 152,
+        "h": 148
+      },
+      "sourceSize": {
+        "w": 152,
+        "h": 148
+      }
+    },
+    "volcanic-bastion": {
+      "frame": {
+        "x": 156,
+        "y": 188,
+        "w": 184,
+        "h": 172
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 184,
+        "h": 172
+      },
+      "sourceSize": {
+        "w": 184,
+        "h": 172
+      }
+    },
+    "arcane-spire": {
+      "frame": {
+        "x": 342,
+        "y": 188,
+        "w": 136,
+        "h": 200
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 136,
+        "h": 200
+      },
+      "sourceSize": {
+        "w": 136,
+        "h": 200
+      }
+    },
+    "desert-pyramid": {
+      "frame": {
+        "x": 480,
+        "y": 188,
+        "w": 200,
+        "h": 168
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 200,
+        "h": 168
+      },
+      "sourceSize": {
+        "w": 200,
+        "h": 168
+      }
+    },
+    "coastal-lighthouse": {
+      "frame": {
+        "x": 682,
+        "y": 188,
+        "w": 120,
+        "h": 196
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 120,
+        "h": 196
+      },
+      "sourceSize": {
+        "w": 120,
+        "h": 196
+      }
+    },
+    "ruin-arch": {
+      "frame": {
+        "x": 804,
+        "y": 188,
+        "w": 168,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 168,
+        "h": 144
+      },
+      "sourceSize": {
+        "w": 168,
+        "h": 144
+      }
+    }
+  },
+  "meta": {
+    "app": "LENDAS asset generator",
+    "version": "2.0",
+    "image": "structures-atlas.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 1024,
+      "h": 390
+    },
+    "scale": "1"
+  }
+}

@@ -25,13 +25,7 @@ import { DayNightCycle } from './DayNightCycle.js';
 import { DeathBackpackManager } from './DeathBackpack.js';
 import { EnemyDirector } from './EnemyDirector.js';
 import { PixelEffects } from './Effects.js';
-import {
-  ensureVfxBurstAnims,
-  spawnExplosion,
-  spawnFuryRing,
-  spawnLevelUpPillar,
-  spawnPortalSwirl
-} from './VfxBurst.js';
+import * as VfxBurst from './VfxBurst.js';
 import { Inventory } from './Inventory.js';
 import { LightingSystem } from './LightingSystem.js';
 import { Player } from './Player.js';
@@ -68,7 +62,7 @@ import { GearSystem } from './GearSystem.js';
 import { EquipmentPanel } from './EquipmentPanel.js';
 import { GEAR_ITEMS, RARITIES, blessingPrice, rollGearDrop } from '../data/gear.js';
 import { JEWELS, rollJewelDrop } from '../data/enhance.js';
-import { OVERWORLD_ROWS, REGION_INFO, TILE, WORLD_COLS, roadAt, T, terrainAt } from '../data/worldRegions.js';
+import { FULL_WORLD, OVERWORLD, OVERWORLD_ROWS, REGION_INFO, TILE, WORLD_COLS, roadAt, T, terrainAt } from '../data/worldRegions.js';
 import { ExperiencePickups } from './ExperiencePickups.js';
 import { LevelUpOverlay } from './LevelUpOverlay.js';
 import { EconomySystem } from './EconomySystem.js';
@@ -132,6 +126,7 @@ export class GameScene extends Phaser.Scene {
     this.load.json('vale-finish-index', 'assets/finish/vale-finish.json');
     this.load.json('terrain-index', 'assets/tiles/terrain-sheet.json');
     this.load.atlas('biome', 'assets/nature/biome-atlas.png', 'assets/nature/biome-atlas.json');
+    this.load.atlas('structures', 'assets/buildings/structures-atlas.png', 'assets/buildings/structures-atlas.json');
   }
 
   create() {
@@ -142,13 +137,14 @@ export class GameScene extends Phaser.Scene {
     this.gameOver = false;
     this.skipSave = false;
     this.wasUiPaused = false;
+    this.wasMapOpaque = false;
     this.hitstopActive = false;
     this.mining = null;
     this.dungeonMarker = null;
     document.getElementById('game-over').hidden = true;
     document.getElementById('epic-banner').hidden = true;
     createGameAnimations(this);
-    ensureVfxBurstAnims(this);
+    VfxBurst.ensureVfxBurstAnims?.(this);
     const saveResult = loadSaveDetailed();
     const saved = saveResult.data;
     // Avisa quando o save foi gravado pela última vez (só se havia save).
@@ -717,10 +713,14 @@ export class GameScene extends Phaser.Scene {
   dropMonsterChest(source, tier = 'elite') {
     const loot = rollMonsterChest(tier);
     const angle = Math.random() * Math.PI * 2;
-    const x = Phaser.Math.Clamp(source.x + Math.cos(angle) * 18, 40, this.worldBounds.width - 40);
-    const y = Phaser.Math.Clamp(source.y + Math.sin(angle) * 12 + 6, 40, this.worldBounds.height - 40);
+    const maxW = this.regionWorld?.underground ? FULL_WORLD.width : OVERWORLD.width;
+    const maxH = this.regionWorld?.underground ? FULL_WORLD.height : OVERWORLD.height;
+    const x = Phaser.Math.Clamp(source.x + Math.cos(angle) * 18, 40, maxW - 40);
+    const y = Phaser.Math.Clamp(source.y + Math.sin(angle) * 12 + 6, 40, maxH - 40);
     const chest = this.deathBackpacks.create(x, y, loot.items, null, { kind: 'chest', coins: loot.coins, name: source.name ?? '' });
     this.effects.spawnImpact(x, y - 8, { tint: 0xffd76b, strong: true });
+    VfxBurst.spawnLootFountain?.(this, x, y - 10);
+    this.audio?.playLootSparkle?.();
     this.campaign?.ui?.toast?.(`${source.name ?? 'O monstro'} deixou um baú!`, 'gold');
     return chest;
   }
@@ -758,7 +758,13 @@ export class GameScene extends Phaser.Scene {
       this.gear.addJewel(type);
       this.campaign?.ui?.toast?.(`${JEWELS[type].name} • Ferreiro`, 'gold');
     }
-    if (drops.length || jewels.length) window.dispatchEvent(new CustomEvent('lendas:gear'));
+    if (drops.length || jewels.length) {
+      if (jewels.length || drops.some((d) => d.rarity !== 'common')) {
+        VfxBurst.spawnLootFountain?.(this, enemy.x, enemy.y - 10);
+        this.audio?.playLootSparkle?.();
+      }
+      window.dispatchEvent(new CustomEvent('lendas:gear'));
+    }
   }
 
   /** Ferreiro: aprimora uma peça (+1 a +10) gastando ferro e moedas. */
@@ -829,7 +835,9 @@ export class GameScene extends Phaser.Scene {
       result = hunts.turnIn();
       if (result.ok) {
         this.economy.addCoins(result.coins);
+        this.audio.playQuestComplete?.();
         this.audio.playCollect();
+        VfxBurst.spawnQuestBurst?.(this, this.player.x, this.player.y - 12);
         this.grantExperience(result.xp, false);
       }
     } else if (action === 'abandon') {
@@ -917,7 +925,7 @@ export class GameScene extends Phaser.Scene {
     if (ratio <= 0.5 && !boss.enraged && boss.health > 0) {
       boss.enraged = true;
       boss.sprite?.setTint?.(0xff8a5a);
-      spawnFuryRing(this, boss.x, boss.y - 8, { scale: 1.5 });
+      VfxBurst.spawnFuryRing?.(this, boss.x, boss.y - 8, { scale: 1.5 });
       this.showEpic?.('O COLOSSO DESPERTA', `O ${BOSS_CONFIG.name} entra em fúria!`, 2600);
     }
   }
@@ -986,6 +994,14 @@ export class GameScene extends Phaser.Scene {
 
     // Pausa automática: escolha de nível, mapa, menus dos prédios, conversas, diário,
     // missão concluída, informações de item e configurações param o relógio, a física e os inimigos.
+    // Pausa o render das câmeras WebGL enquanto o Mapa do Mundo (opaco em tela cheia) está aberto.
+    const mapOpaque = Boolean(this.worldMap?.isOpen);
+    if (mapOpaque !== this.wasMapOpaque) {
+      this.wasMapOpaque = mapOpaque;
+      this.cameras.main.setVisible(!mapOpaque);
+      this.hudCamera?.setVisible(!mapOpaque && !this.photoMode);
+    }
+
     const paused = this.isUiPaused();
     if (paused !== this.wasUiPaused) {
       this.wasUiPaused = paused;
@@ -1121,18 +1137,17 @@ export class GameScene extends Phaser.Scene {
       ? Phaser.Math.Distance.Between(this.player.x, this.player.y, structureCandidate.x, structureCandidate.y)
       : Infinity;
     const nearestStructure = structureDistance <= resourceDistance ? structureCandidate : null;
-    this.world.forEachResource((entry) => {
-      const show = entry === resource && !nearestStructure;
-      if (entry.hint.visible !== show) entry.hint.setVisible(show);
-    });
+    this.world.updateHint(nearestStructure ? null : resource, this.cameras.main.rotation || 0);
     this.harvestStructures.updateHints(nearestStructure);
     if (this.harvestStructures.discoverNear(this.player.x, this.player.y)) this.save();
     if (this.worldMap.isOpen) {
+      this.touch.update({ hidden: true, nearCamp: false, campOpen: this.ui.campOpen });
       this.worldMapRefreshTimer = (this.worldMapRefreshTimer ?? 0) + delta;
       if (this.worldMapRefreshTimer >= 200) {
         this.worldMapRefreshTimer = 0;
         this.worldMap.render();
       }
+      return;
     }
     const backpack = this.deathBackpacks.nearest(this.player.x, this.player.y);
     this.deathBackpacks.updateHints(backpack);
@@ -1528,7 +1543,7 @@ export class GameScene extends Phaser.Scene {
     player.shoutCooldown = shout.cooldownMs;
     player.showAttack();
     this.effects.spawnShout(player.x, player.y, shout.range);
-    spawnFuryRing(this, player.x, player.y - 4, { scale: 1.45 });
+    VfxBurst.spawnFuryRing?.(this, player.x, player.y - 4, { scale: 1.45 });
     this.cameras.main.shake(shout ? COMBAT_CONFIG.screenShake.shout.duration : 420, COMBAT_CONFIG.screenShake.shout.intensity, true);
     this.hitstop(90);
     this.audio.playSpecial?.() ?? this.audio.playHit?.();
@@ -1702,6 +1717,8 @@ export class GameScene extends Phaser.Scene {
     }
     if (result.healed) {
       this.effects.spawnHeal(this.player.x, this.player.y - 8);
+      VfxBurst.spawnHealBurst?.(this, this.player.x, this.player.y);
+      this.audio.playPotionDrink?.();
       this.ui.showMessage(`${label} • +${result.healed} de vida`);
     } else if (result.stamina) {
       this.ui.showMessage(`${label} • vigor restaurado`);
@@ -1884,11 +1901,14 @@ export class GameScene extends Phaser.Scene {
       if (!this.inventory.add(resource.type, amount)) break;
       gained[resource.type] = (gained[resource.type] ?? 0) + amount;
       this.effects.spawnHarvest(resource.x, resource.y - 8, RESOURCE_TYPES[resource.type]?.accent ?? 0x9ed36e);
+      if (resource.type === 'wood') VfxBurst.spawnWoodChop?.(this, resource.x, resource.y - 8);
       this.campaign?.onGathered?.({ [resource.type]: amount });
       this.world.harvest(resource);
       got += 1;
     }
     if (got) {
+      if (gained.wood && !gained.herbs) this.audio.playWoodChop?.();
+      else if (gained.herbs) this.audio.playHerb?.();
       this.audio.playCollect();
       const parts = Object.entries(gained).map(([type, amount]) => `${amount} ${RESOURCE_TYPES[type]?.label.toLowerCase() ?? type}`);
       this.ui.showMessage(`🧺 Loot rápido: ${parts.join(', ')}!`);
@@ -2045,9 +2065,10 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.lastRecallAt = now;
-    spawnPortalSwirl(this, this.player.x, this.player.y);
+    VfxBurst.spawnPortalSwirl?.(this, this.player.x, this.player.y);
+    this.audio.playPortalWarp?.();
     this.regionWorld?.fastTravelTo({ type: 'camp', name: 'Acampamento', cost: 0 });
-    spawnPortalSwirl(this, this.player.x, this.player.y);
+    VfxBurst.spawnPortalSwirl?.(this, this.player.x, this.player.y);
   }
 
   /** Evento aleatório do overworld: moedas, XP, cura, vento a favor ou um presságio. */
@@ -2499,7 +2520,7 @@ export class GameScene extends Phaser.Scene {
     this.player.recalculateEquipment(this.camp.equipment);
     if (result.leveledUp) {
       this.audio.playLevelUp();
-      spawnLevelUpPillar(this, this.player.x, this.player.y);
+      VfxBurst.spawnLevelUpPillar?.(this, this.player.x, this.player.y);
     }
     if (result.leveledUp) this.achievements?.checkAchievements();
     if (result.leveledUp && shouldShowWardTip(levelBefore, this.progression.level)) {
@@ -2569,7 +2590,8 @@ export class GameScene extends Phaser.Scene {
     boss.body?.disableBody?.(true, true);
     boss.setVisible(false);
     this.effects.spawnDeath(boss.x, boss.y - 10, 0xe56a4c);
-    spawnExplosion(this, boss.x, boss.y - 12, { scale: 1.65 });
+    VfxBurst.spawnExplosion?.(this, boss.x, boss.y - 12, { scale: 1.65 });
+    this.audio.playExplosion?.({ heavy: true });
     const rareAccepted = this.inventory.add(BOSS_CONFIG.rareItem, BOSS_CONFIG.rareItemAmount);
     if (!rareAccepted) {
       this.deathBackpacks.create(boss.x, boss.y, {
@@ -2760,9 +2782,11 @@ export class GameScene extends Phaser.Scene {
           return;
         }
         this.effects.spawnHarvest(resource.x, resource.y - 8, RESOURCE_TYPES[resource.type]?.accent ?? 0x9ed36e);
+        if (resource.type === 'wood') VfxBurst.spawnWoodChop?.(this, resource.x, resource.y - 8);
         this.campaign?.onGathered({ [resource.type]: amount });
         this.world.harvest(resource);
         if (resource.type === 'herbs') this.audio.playHerb?.();
+        else if (resource.type === 'wood') this.audio.playWoodChop?.();
         else this.audio.playCollect();
         this.ui.showMessage(`Coletou ${amount} ${RESOURCE_TYPES[resource.type]?.label.toLowerCase() ?? resource.type}!`);
         this.save();
@@ -2797,7 +2821,11 @@ export class GameScene extends Phaser.Scene {
         ...(result.coins > 0 ? [`+${result.coins} moedas`] : [])
       ].join(', ');
       this.audio.playCollect();
-      if (isChest) this.effects.spawnHarvest(backpack.x, backpack.y - 10, 0xffd76b);
+      if (isChest) {
+        this.effects.spawnHarvest(backpack.x, backpack.y - 10, 0xffd76b);
+        VfxBurst.spawnLootFountain?.(this, backpack.x, backpack.y - 10);
+        this.audio.playLootSparkle?.();
+      }
       this.ui.showMessage(result.complete
         ? `${isChest ? 'Baú do monstro aberto' : 'Recuperou a mochila de morte'} • ${gained}`
         : `${INVENTORY_CONFIG.fullMessage}${gained ? ` • ${gained}` : ''}`);
@@ -2864,7 +2892,18 @@ export class GameScene extends Phaser.Scene {
         ? 0xe2b64d
         : RESOURCE_TYPES[reward.type]?.accent ?? 0x9ed36e;
       this.effects.spawnHarvest(structure.x, structure.y - 8, accent);
-      if (reward.loot) this.audio.playChest(); else this.audio.playCollect();
+      if (reward.loot) {
+        VfxBurst.spawnLootFountain?.(this, structure.x, structure.y - 10);
+        this.audio.playLootSparkle?.();
+        this.audio.playChest();
+      } else {
+        if (structure.type === 'tree') {
+          VfxBurst.spawnWoodChop?.(this, structure.x, structure.y - 8);
+          this.audio.playWoodChop?.();
+        } else {
+          this.audio.playCollect();
+        }
+      }
       const label = definition.label.toLowerCase();
       this.ui.showMessage(Object.keys(leftover).length > 0
         ? INVENTORY_CONFIG.fullMessage
@@ -2944,7 +2983,8 @@ export class GameScene extends Phaser.Scene {
       mining.strikeTimer += MINING_STRIKE_MS;
       const side = this.player.x <= mining.x ? -1 : 1;
       this.effects.spawnMiningHit(mining.x + side * 6, mining.y - 8);
-      this.audio.playPick?.();
+      VfxBurst.spawnMiningSparks?.(this, mining.x + side * 6, mining.y - 8);
+      this.audio.playMineClink?.() ?? this.audio.playPick?.();
       this.cameras.main.shake(60, 0.0016, true);
       if (mining.node) {
         mining.node.x = mining.baseX;
@@ -3025,8 +3065,11 @@ export class GameScene extends Phaser.Scene {
    */
   updateBuildingLabels() {
     const mode = this.settingsPanel?.labels ?? 'auto';
-    const labels = [...Object.values(this.camp.buildings).map((building) => building.label), this.camp.defense?.wallBuilding?.label]
-      .filter((label, index, list) => label?.active && list.indexOf(label) === index);
+    const labels = [
+      ...Object.values(this.camp.buildings).map((building) => building.label),
+      ...Object.values(this.camp.auxiliaryBuildings ?? {}).map((building) => building.label),
+      this.camp.defense?.wallBuilding?.label
+    ].filter((label, index, list) => label?.active && list.indexOf(label) === index);
     for (const label of labels) {
       let alpha = 1;
       if (mode !== 'always') {
@@ -3048,6 +3091,9 @@ export class GameScene extends Phaser.Scene {
       if (key === 'market') this.market.setLevel(this.camp.levels.market);
       if (key === 'campfire') this.travelers.refresh(this.timeState.dayCount, this.camp.levels.campfire);
       this.player.recalculateEquipment(this.camp.equipment);
+      const bSprite = this.camp.buildings?.[key]?.sprite ?? this.camp.auxiliaryBuildings?.[key]?.sprite;
+      if (bSprite) VfxBurst.spawnForgeSparks?.(this, bSprite.x, bSprite.y - 18);
+      this.audio.playBuildHammer?.();
       if (result.completed) this.completeCamp();
       this.save();
     }
@@ -3241,6 +3287,7 @@ export class GameScene extends Phaser.Scene {
         }
         this.campaign?.emit({ type: 'craft', target: arg });
         this.effects.spawnHarvest(this.player.x, this.player.y - 10, 0xf2c45c);
+        VfxBurst.spawnForgeSparks?.(this, this.player.x, this.player.y - 12);
         this.audio.playCraft();
         const gained = [formatGain(items), ...extras].filter(Boolean).join(', ');
         result = { ok: true, message: `${recipe.name}: ${gained}.` };
@@ -3319,6 +3366,7 @@ export class GameScene extends Phaser.Scene {
       const reward = this.travelers.claim(camp.paymentSources(), (cost) => camp.pay(cost));
       if (reward) {
         this.audio.playQuestComplete?.();
+        VfxBurst.spawnQuestBurst?.(this, this.player.x, this.player.y - 12);
         this.economy.addCoins(reward.coins);
         const { remaining } = camp.store(reward.items);
         if (Object.keys(remaining).length > 0) this.giveToBackpack(remaining);
@@ -3709,7 +3757,7 @@ export class GameScene extends Phaser.Scene {
     this.ambientBirdMs -= delta;
     if (this.ambientBirdMs <= 0) {
       this.ambientBirdMs = 90_000 + Math.random() * 120_000;
-      if (!isNight && ['vale', 'floresta', 'praia', 'areia', 'antiga'].includes(region)) this.spawnBirdFlock();
+      if (!isNight && ['vale', 'floresta', 'praia', 'areia', 'antiga', 'outono', 'canion', 'cristal', 'brumas'].includes(region)) this.spawnBirdFlock();
     }
     if (this.activeBirdFlock) {
       const flock = this.activeBirdFlock;

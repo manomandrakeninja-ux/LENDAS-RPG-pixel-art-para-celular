@@ -28,7 +28,12 @@ const RAMP = {
   [T.BEACH]: ['#ad7954', '#cba36f', '#f6ca9f', '#f9e6cf', '#ffffff', '#ffffff'],
   [T.ASH]: ['#0e071b', '#1c121c', '#272727', '#2d2e25', '#3d3d3d', '#5d5d5d'],
   [T.CAVE]: ['#1c121c', '#272727', '#3d3d3d', '#5d5d5d', '#775c5b', '#918275'],
-  [T.ROAD]: ['#391f21', '#5d2c28', '#8a4836', '#ad7954', '#cba36f', '#e69c69']
+  [T.ROAD]: ['#391f21', '#5d2c28', '#8a4836', '#ad7954', '#cba36f', '#e69c69'],
+  // 4 novos biomas do mega mapa 560×420 (100% em PALETTE):
+  [T.AUTUMN]: ['#5d2c28', '#8a4836', '#bf6f4a', '#edab50', '#ffc825', '#f6ca9f'],
+  [T.CANYON]: ['#391f21', '#5d2c28', '#8a4836', '#bf6f4a', '#e69c69', '#f6ca9f'],
+  [T.CRYSTAL]: ['#0c2e44', '#134c4c', '#1e6f50', '#33984b', '#00cdf9', '#94fdff'],
+  [T.MIST]: ['#1a1932', '#2a2f4e', '#424c6e', '#657392', '#92a1b9', '#c7cfdd']
 };
 
 // Terra quente medieval (ocre/terracota) e calçamento desgastado (100% em PALETTE).
@@ -39,8 +44,8 @@ const WARM_STONE = ['#391f21', '#5d2c28', '#775c5b', '#918275', '#cba36f'];
 const COBBLE = ['#391f21', '#5d5d5d', '#775c5b', '#918275', '#b4b4b4', '#cba36f'];
 const SNOW_STONE = ['#2a2f4e', '#424c6e', '#657392', '#92a1b9', '#ffffff'];
 
-const GRASSY = new Set([T.VALLEY, T.FOREST, T.JUNGLE]);
-const BLADED = new Set([T.VALLEY, T.FOREST, T.JUNGLE, T.SWAMP]);
+const GRASSY = new Set([T.VALLEY, T.FOREST, T.JUNGLE, T.AUTUMN, T.CRYSTAL, T.MIST]);
+const BLADED = new Set([T.VALLEY, T.FOREST, T.JUNGLE, T.SWAMP, T.AUTUMN, T.CRYSTAL, T.MIST]);
 
 const wrap = (value) => ((value % S) + S) % S;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -153,7 +158,10 @@ const GRASS_LEVELS = {
   [T.VALLEY]: [1, 2, 3],
   [T.JUNGLE]: [2, 3, 3],
   [T.FOREST]: [1, 2, 3],
-  [T.SWAMP]: [1, 2, 3]
+  [T.SWAMP]: [1, 2, 3],
+  [T.AUTUMN]: [2, 3, 4],
+  [T.CRYSTAL]: [1, 2, 3],
+  [T.MIST]: [2, 3, 4]
 };
 const GRASS_CUTS = {
   // No Vale: classe 0 fica no verde-prado rico (#33984b) com bolsas de sombra/musgo (#1e6f50);
@@ -161,7 +169,10 @@ const GRASS_CUTS = {
   [T.VALLEY]: [0.13, 0.52],
   [T.JUNGLE]: [0.36, 0.62],
   [T.FOREST]: [0.34, 0.66],
-  [T.SWAMP]: [0.22, 0.5]
+  [T.SWAMP]: [0.22, 0.5],
+  [T.AUTUMN]: [0.28, 0.64],
+  [T.CRYSTAL]: [0.3, 0.66],
+  [T.MIST]: [0.32, 0.68]
 };
 const grassLevel = (kind, t) => {
   const [low, high] = GRASS_CUTS[kind];
@@ -404,7 +415,8 @@ function softGround(canvas, kind, field, seed) {
     [T.DUNE]: [[0.45, r[2]], [2, r[3]]],
     [T.BEACH]: [[0.45, r[2]], [2, r[3]]],
     // Estrada de terra quente ocre/terracota: 3 tons naturais com transição suave.
-    [T.ROAD]: [[0.28, DIRT[2]], [0.68, DIRT[3]], [2, DIRT[4]]]
+    [T.ROAD]: [[0.28, DIRT[2]], [0.68, DIRT[3]], [2, DIRT[4]]],
+    [T.CANYON]: [[0.28, r[2]], [0.68, r[3]], [2, r[4]]]
   }[kind];
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
@@ -467,7 +479,10 @@ function base(canvas, kind, variant) {
       [T.VALLEY]: { density: 0.72, size: 1 },
       [T.FOREST]: { density: 0.7, size: 1 },
       [T.JUNGLE]: { density: 0.78, size: 2 },
-      [T.SWAMP]: { density: 0.64, size: 0 }
+      [T.SWAMP]: { density: 0.64, size: 0 },
+      [T.AUTUMN]: { density: 0.66, size: 1 },
+      [T.CRYSTAL]: { density: 0.68, size: 1 },
+      [T.MIST]: { density: 0.6, size: 1 }
     }[kind];
     calmTufts(canvas, kind, calm, core, options);
     if (kind === T.VALLEY) {
@@ -511,6 +526,33 @@ function base(canvas, kind, variant) {
         canvas.pixel(x - 1, y - 1, '#657392');
         canvas.pixel(x + 2, y, '#424c6e');
       }, 10);
+    } else if (kind === T.AUTUMN) {
+      // Folhas douradas e vermelhas de outono caídas no capim âmbar.
+      scatterInner(s + 3, 6 + core * 2, (x, y, i) => {
+        const leaf = ['#c64524', '#e07438', '#ffa214', '#ea323c'][(i + core) % 4];
+        canvas.pixel(x, y, leaf);
+        canvas.pixel(x + 1, y, leaf);
+        canvas.pixel(x, y + 1, '#5d2c28');
+      }, 6);
+    } else if (kind === T.CRYSTAL) {
+      // Fagulhas arcanas e lascas de cristal azul/violeta na clareira esmeralda.
+      scatterInner(s + 4, 5 + core * 2, (x, y, i) => {
+        const glow = i % 3 === 0 ? '#ca52c9' : i % 2 === 0 ? '#94fdff' : '#00cdf9';
+        canvas.pixel(x, y, glow);
+        if (i % 2 === 0) canvas.pixel(x, y - 1, '#ffffff');
+        canvas.pixel(x, y + 1, '#0c2e44');
+      }, 7);
+    } else if (kind === T.MIST) {
+      // Urze violeta e pedras de ardósia sob névoa das terras altas.
+      scatterInner(s + 5, 4 + core, (x, y, i) => {
+        if (i % 2 === 0) {
+          canvas.pixel(x, y, '#93388f');
+          canvas.pixel(x + 1, y - 1, '#ca52c9');
+          canvas.pixel(x, y + 1, '#2a2f4e');
+        } else {
+          pebble(canvas, x, y, 0, SNOW_STONE, '#2a2f4e');
+        }
+      }, 7);
     }
     return;
   }
@@ -535,9 +577,14 @@ function base(canvas, kind, variant) {
     scatterInner(s + 5, 2 + core, (x, y, i) => pebble(canvas, x, y, i % 2, WARM_STONE, DIRT[1]), 9);
     return;
   }
-  if (kind === T.SNOW || kind === T.SAND || kind === T.DUNE || kind === T.BEACH) {
+  if (kind === T.SNOW || kind === T.SAND || kind === T.DUNE || kind === T.BEACH || kind === T.CANYON) {
     softGround(canvas, kind, calmOf(kind, variant), s);
-    if (kind === T.SAND || kind === T.DUNE) ripples(canvas, kind, calmOf(kind, variant), kind * 3 + 1 + core * 17 + (variant & 15) * 5, variant);
+    if (kind === T.SAND || kind === T.DUNE || kind === T.CANYON) ripples(canvas, kind, calmOf(kind, variant), kind * 3 + 1 + core * 17 + (variant & 15) * 5, variant);
+    if (kind === T.CANYON) {
+      if (core > 0) crack(canvas, 10 + core * 5, 12 + core * 4, 11 + core * 2, s, '#391f21', '#e69c69');
+      scatterInner(s + 8, 2 + core, (x, y, i) => pebble(canvas, x, y, i % 2, WARM_STONE, '#5d2c28'), 8);
+      return;
+    }
     if (kind === T.SNOW) {
       scatterInner(s + 3, core === 1 ? 1 : 0, (x, y) => {
         for (let dx = -4; dx <= 4; dx += 1) {
@@ -849,7 +896,7 @@ export function drawEdgeTile(land, under, mask, core = 0) {
 // ---------- Decoração (camada própria, transparente) ----------
 
 export const DECOR_COUNT = 6;
-export const DECOR_KINDS = Object.freeze([T.VALLEY, T.FOREST, T.JUNGLE, T.SWAMP, T.SNOW, T.SAND, T.DUNE, T.BEACH, T.ASH, T.CAVE]);
+export const DECOR_KINDS = Object.freeze([T.VALLEY, T.FOREST, T.JUNGLE, T.SWAMP, T.SNOW, T.SAND, T.DUNE, T.BEACH, T.ASH, T.CAVE, T.AUTUMN, T.CANYON, T.CRYSTAL, T.MIST]);
 
 /** Tufos, trevos, pedras de calçamento, flores e marcas artesanais por cima do chão. */
 export function drawDecorTile(kind, n) {
@@ -960,6 +1007,33 @@ export function drawDecorTile(kind, n) {
       else if (n === 3) { canvas.ellipse(cx, cy, 5, 2.2, '#1a1932'); canvas.ellipse(cx, cy, 3.6, 1.4, '#2a2f4e'); canvas.pixel(cx - 2, cy - 1, '#657392'); }
       else if (n === 4) crack(canvas, cx - 5, cy - 3, 12, s, '#272727', '#918275');
       else { canvas.rect(cx - 3, cy, 7, 1, '#f9e6cf'); canvas.pixel(cx - 4, cy - 1, '#f9e6cf'); canvas.pixel(cx + 4, cy - 1, '#f9e6cf'); canvas.rect(cx - 3, cy + 1, 7, 1, '#918275'); }
+      break;
+    case T.AUTUMN:
+      if (n === 0) tufts(3, { count: 7, min: 3, max: 5, spread: 3 });
+      else if (n === 1 || n === 3) for (let i = 0; i < 8; i += 1) { const leaf = ['#c64524', '#e07438', '#ffa214', '#ea323c'][i % 4]; const x = cx - 9 + Math.floor(hash(i, 5, s) * 18); const y = cy - 6 + Math.floor(hash(i, 6, s) * 12); canvas.pixel(x, y, leaf); canvas.pixel(x + 1, y, leaf); canvas.pixel(x + 1, y + 1, '#5d2c28'); }
+      else if (n === 2) { cobbleStone(canvas, cx - 5, cy - 1, 6, 4, s + 1); pebble(canvas, cx + 4, cy + 3, 1, WARM_STONE, '#5d2c28'); }
+      else { flowers(3, 1); tufts(2, { count: 6, min: 3, max: 5, spread: 2 }); }
+      break;
+    case T.CANYON:
+      if (n === 0 || n === 3) crack(canvas, cx - 6, cy - 3, 13, s, '#391f21', '#e69c69');
+      else if (n === 1) { pebble(canvas, cx, cy, 2, WARM_STONE, '#5d2c28'); pebble(canvas, cx + 7, cy + 3, 1, WARM_STONE, '#5d2c28'); }
+      else if (n === 2) tufts(2, { count: 5, min: 2, max: 4, spread: 2 });
+      else { cobbleStone(canvas, cx - 4, cy - 1, 6, 4, s + 2); pebble(canvas, cx - 9, cy + 3, 0, WARM_STONE, '#5d2c28'); }
+      break;
+    case T.CRYSTAL:
+      if (n === 0 || n === 3) {
+        for (const [dx, dy, col] of [[0, 0, '#94fdff'], [3, 2, '#00cdf9'], [-4, 1, '#ca52c9']]) {
+          canvas.rect(cx + dx, cy + dy - 3, 2, 4, col);
+          canvas.pixel(cx + dx, cy + dy - 4, '#ffffff');
+          canvas.pixel(cx + dx, cy + dy + 1, '#0c2e44');
+        }
+      } else if (n === 1) { cobbleStone(canvas, cx - 5, cy - 1, 6, 4, s + 3); canvas.pixel(cx - 2, cy, '#94fdff'); }
+      else { tufts(3, { count: 6, min: 3, max: 5, spread: 3 }); canvas.pixel(cx, cy - 2, '#94fdff'); }
+      break;
+    case T.MIST:
+      if (n === 0 || n === 2) { pebble(canvas, cx, cy, 2, SNOW_STONE, '#1a1932'); tufts(2, { count: 6, min: 3, max: 5, spread: 2 }); }
+      else if (n === 1) for (let i = 0; i < 6; i += 1) { const x = cx - 8 + Math.floor(hash(i, 7, s) * 16); const y = cy - 5 + Math.floor(hash(i, 8, s) * 10); canvas.pixel(x, y, '#93388f'); canvas.pixel(x, y - 1, '#ca52c9'); canvas.pixel(x, y + 1, '#2a2f4e'); }
+      else { cobbleStone(canvas, cx - 5, cy - 1, 6, 4, s + 4, { mossy: true }); }
       break;
     default:
       break;

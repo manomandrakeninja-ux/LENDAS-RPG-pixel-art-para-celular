@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {
-  CAVES, DUNGEONS, CAVE_NODES, DOCKS, OVERWORLD, REGION_INFO, REGION_NODES, REGION_SPAWNS, ROADS, ROAD_SIGNS, ROOM_COLS, ROOM_ROWS, T, TERRAIN_NODES, TILE,
-  TOWERS, TREASURE_SPOTS, VALLEY, VILLAGES, VALLEY_EXTRA_SPAWNS, WORLD_COLS, OVERWORLD_ROWS, buildTerrainGrid, compass8, dockPosition, pointOnRoad, regionAt, roadAt, terrainAt
+  CAMP_POINT, CAVES, DUNGEONS, CAVE_NODES, DOCKS, OVERWORLD, REGION_INFO, REGION_NODES, REGION_SPAWNS, ROADS, ROAD_SIGNS, ROOM_COLS, ROOM_ROWS, T, TERRAIN_NODES, TILE,
+  TOWERS, TREASURE_SPOTS, VALLEY, VILLAGES, VALLEY_EXTRA_SPAWNS, WORLD_COLS, OVERWORLD_ROWS, WORLD_STRUCTURES, buildTerrainGrid, compass8, dockPosition, pointOnRoad, regionAt, roadAt, terrainAt
 } from '../src/data/worldRegions.js';
 import { layoutTiles } from '../src/data/terrainLayout.js';
 import { ENEMY_TYPES } from '../src/data/enemies.js';
@@ -13,17 +13,17 @@ import { sunShadow } from '../src/data/sunlight.js';
 
 const grid = buildTerrainGrid();
 
-test('mundo: 400x300 ladrilhos e o Vale continua inteiro (mesmas coordenadas)', () => {
-  assert.equal(WORLD_COLS, 400);
-  assert.equal(OVERWORLD_ROWS, 300);
-  assert.equal(OVERWORLD.width, 19200);
-  assert.equal(OVERWORLD.height, 14400);
+test('mundo: 560x420 ladrilhos, 11 biomas e o Vale continua inteiro (mesmas coordenadas)', () => {
+  assert.equal(WORLD_COLS, 560);
+  assert.equal(OVERWORLD_ROWS, 420);
+  assert.equal(OVERWORLD.width, 26880);
+  assert.equal(OVERWORLD.height, 20160);
   for (let x = 24; x < VALLEY.width; x += 240) {
     for (let y = 24; y < VALLEY.height; y += 240) assert.equal(regionAt(x, y), 'vale', `${x},${y}`);
   }
   const seen = new Set();
   for (let x = 24; x < grid.cols * TILE; x += 96) for (let y = 24; y < OVERWORLD.height; y += 96) seen.add(regionAt(x, y));
-  for (const key of ['vale', 'antiga', 'brejo', 'gelo', 'areia', 'esmeralda', 'brasa', 'mar']) assert.ok(seen.has(key), key);
+  for (const key of ['vale', 'antiga', 'outono', 'brejo', 'gelo', 'canion', 'areia', 'cristal', 'esmeralda', 'brumas', 'brasa', 'mar']) assert.ok(seen.has(key), key);
   // A grade é sempre a mesma (mapa determinístico).
   assert.deepEqual(buildTerrainGrid().terrain, grid.terrain);
 });
@@ -35,9 +35,10 @@ test('mundo: as ilhas só se alcançam de barco e cada porto fica na beira do ma
     assert.equal(terrainAt(position.x, position.boatY), T.SEA, `${dock.id} barco na água`);
     assert.equal(regionAt(position.x, position.y), dock.region, `${dock.id} região`);
   }
-  // Entre o continente e cada ilha há mar (costa em ~65% da altura, ilhas começam em ~73%).
-  assert.equal(terrainAt(Math.round(OVERWORLD.width * 0.25), Math.round(OVERWORLD.height * 0.72)), T.SEA);
-  assert.equal(terrainAt(Math.round(OVERWORLD.width * 0.764), Math.round(OVERWORLD.height * 0.72)), T.SEA);
+  // Entre o continente e cada uma das 3 ilhas há mar (costa em ~65% da altura, ilhas começam em ~74%).
+  assert.equal(terrainAt(Math.round(OVERWORLD.width * 0.18), Math.round(OVERWORLD.height * 0.72)), T.SEA);
+  assert.equal(terrainAt(Math.round(OVERWORLD.width * 0.50), Math.round(OVERWORLD.height * 0.72)), T.SEA);
+  assert.equal(terrainAt(Math.round(OVERWORLD.width * 0.825), Math.round(OVERWORLD.height * 0.72)), T.SEA);
 });
 
 test('POIs do mapa grande: toda entrada cai na região declarada e em terra firme', () => {
@@ -159,8 +160,8 @@ test('placas de estrada: existem, ficam em terra firme perto de estrada e aponta
   }
 });
 
-test('vilarejos: cada um cai na região certa, em terra firme, com casas andáveis e fala', () => {
-  assert.ok(VILLAGES.length >= 4);
+test('vilarejos e estruturas monumentais: cada um cai na região certa, em terra firme', () => {
+  assert.ok(VILLAGES.length >= 12);
   for (const village of VILLAGES) {
     assert.equal(regionAt(village.x, village.y), village.region, `${village.id} região`);
     assert.ok(![T.SEA, T.LAVA, T.WALL, T.VOID, T.MURK].includes(terrainAt(village.x, village.y)), `${village.id} centro`);
@@ -171,11 +172,17 @@ test('vilarejos: cada um cai na região certa, em terra firme, com casas andáve
     }
     assert.ok(village.lines.length >= 2 && village.name, `${village.id} sem fala`);
   }
+  assert.ok(WORLD_STRUCTURES.length >= 15);
+  for (const structure of WORLD_STRUCTURES) {
+    assert.equal(regionAt(structure.x, structure.y), structure.region, `${structure.id} região`);
+    assert.ok(![T.SEA, T.LAVA, T.WALL, T.VOID, T.MURK].includes(terrainAt(structure.x, structure.y)), `${structure.id} terreno`);
+    assert.ok(structure.spriteKey && structure.name && structure.kind, `${structure.id} metadados`);
+  }
 });
 
 test('baús de tesouro: espalhados longe do acampamento e dos POIs, só em terra firme', () => {
   assert.ok(TREASURE_SPOTS.length >= 12, `poucos baús (${TREASURE_SPOTS.length})`);
-  const camp = { x: Math.round(OVERWORLD.width * 0.075), y: Math.round(OVERWORLD.height * 0.075) };
+  const camp = CAMP_POINT;
   for (const spot of TREASURE_SPOTS) {
     assert.ok(![T.SEA, T.LAVA, T.WALL, T.VOID, T.MURK, T.ICE].includes(terrainAt(spot.x, spot.y)), `baú em ${terrainAt(spot.x, spot.y)}`);
     assert.ok(Math.hypot(spot.x - camp.x, spot.y - camp.y) >= 1400, 'baú perto demais do acampamento');

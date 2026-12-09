@@ -6,6 +6,36 @@ import { RESOURCE_NODES } from '../data/resources.js';
 
 const rand = (min, max) => Math.random() * (max - min) + min;
 
+/** Mantém livres os 4 corredores cardinais de entrada da vila (N/S/L/O). */
+function inVillageAvenue(x, y, camp) {
+  const dx = Math.abs(x - camp.x);
+  const dy = Math.abs(y - camp.y);
+  return (dx < 110 && dy < 680) || (dy < 98 && dx < 680);
+}
+
+// Moldura simétrica de árvores e arbustos em volta da vila (fora dos 4 portões/avenidas).
+const VILLAGE_BORDER_TREES = Object.freeze([
+  // Pares que emolduram as 4 entradas cardinais
+  [-130, 466, 'oak-tree'], [130, 466, 'oak-tree'],
+  [-130, -458, 'oak-tree'], [130, -458, 'oak-tree'],
+  [478, -114, 'fruit-tree'], [478, 114, 'fruit-tree'],
+  [-478, -114, 'oak-tree'], [-478, 114, 'autumn-tree'],
+  // Bosques equilibrados nos 4 cantos externos da vila
+  [-375, -335, 'pine'], [-438, -242, 'oak-tree'], [-275, -412, 'pine-b'],
+  [375, -335, 'fruit-tree'], [438, -242, 'oak-tree'], [275, -412, 'autumn-tree'],
+  [-375, 335, 'fruit-tree'], [-438, 242, 'pine'], [-275, 414, 'oak-tree'],
+  [375, 335, 'oak-tree'], [438, 242, 'fruit-tree'], [275, 414, 'pine-b']
+]);
+
+const VILLAGE_BORDER_BUSHES = Object.freeze([
+  [-108, 438], [108, 438],
+  [-108, -432], [108, -432],
+  [448, -92], [448, 92],
+  [-448, -92], [-448, 92],
+  [-335, -365], [335, -365],
+  [-335, 365], [335, 365]
+]);
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -15,6 +45,8 @@ export class World {
     this.trees = [];
     this.treeSprites = [];
     this.bushes = [];
+    this.discovered = new Set();
+    this.sharedHint = null;
     this.revealedCells = new Set();
     this.revealedPoints = [];
     this.fogTexture = null;
@@ -40,13 +72,40 @@ export class World {
     return Phaser.Math.Between(6, 7);
   }
 
+  drawVillageBorder(camp, width, height) {
+    for (const [dx, dy, kind] of VILLAGE_BORDER_TREES) {
+      const x = camp.x + dx;
+      const y = camp.y + dy;
+      if (x < 40 || x > width - 40 || y < 40 || y > height - 40) continue;
+      const isPine = kind === 'pine' || kind === 'pine-b';
+      const frame = kind === 'pine-b' ? 'pine-b-0' : kind === 'pine' ? 'pine-0' : kind;
+      const tree = this.scene.add.sprite(x, y, 'nature', frame)
+        .setOrigin(0.5, 0.88)
+        .setDepth(y + 10);
+      if (isPine) tree.play(kind === 'pine-b' ? 'pine-sway-b' : 'pine-sway');
+      this.scene.obstacles?.add(x, y - 2, 10, 7);
+      this.trees.push({ x, y, kind: isPine ? 'pine' : kind });
+      this.treeSprites.push(tree);
+    }
+    for (const [dx, dy] of VILLAGE_BORDER_BUSHES) {
+      const x = camp.x + dx;
+      const y = camp.y + dy;
+      if (x < 32 || x > width - 32 || y < 32 || y > height - 32) continue;
+      this.bushes.push({ x, y });
+      this.scene.add.image(x, y, 'nature', 'bush')
+        .setOrigin(0.5, 0.9)
+        .setDepth(y + 2);
+    }
+  }
+
   drawForest() {
     const { width, height } = VALLEY;
     const { camp } = WORLD;
+    this.drawVillageBorder(camp, width, height);
     for (let i = 0; i < 155; i += 1) {
       const x = rand(40, width - 40);
       const y = rand(40, height - 40);
-      if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 470) continue;
+      if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 515 || inVillageAvenue(x, y, camp)) continue;
       // Duas variantes de pinheiro (assimetrias diferentes), alternadas.
       const variantB = i % 2 === 1;
       const tree = this.scene.add.sprite(x, y, 'nature', variantB ? 'pine-b-0' : 'pine-0')
@@ -70,7 +129,7 @@ export class World {
     for (let i = 0; i < 48; i += 1) {
       const x = rand(32, width - 32);
       const y = rand(32, height - 32);
-      if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 450) continue;
+      if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 490 || inVillageAvenue(x, y, camp)) continue;
       this.bushes.push({ x, y });
       this.scene.add.image(x, y, 'nature', 'bush')
         .setOrigin(0.5, 0.9)
@@ -87,7 +146,7 @@ export class World {
         do {
           x = rand(90, VALLEY.width - 90);
           y = rand(90, VALLEY.height - 90);
-        } while (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 460);
+        } while (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 485 || inVillageAvenue(x, y, camp));
         this.resources.push(this.makeResource(type, x, y));
       }
     }
@@ -102,7 +161,7 @@ export class World {
         for (let attempt = 0; attempt < 40 && !valid; attempt += 1) {
           x = rand(90, VALLEY.width - 90);
           y = rand(90, VALLEY.height - 90);
-          valid = Phaser.Math.Distance.Between(x, y, camp.x, camp.y) > 470;
+          valid = Phaser.Math.Distance.Between(x, y, camp.x, camp.y) > 495 && !inVillageAvenue(x, y, camp);
         }
         if (!valid) continue;
         this.nightResources.push(this.makeResource(type, x, y, true));
@@ -137,15 +196,38 @@ export class World {
       ease: 'Sine.easeInOut'
     });
     if (this.scene.gfx?.backgroundAnimations === false) bob.pause();
-    const hint = this.scene.add.text(x, y - 25, 'E', {
-      fontFamily: 'Press Start 2P', fontSize: '8px', color: '#fff3cf',
-      backgroundColor: '#26392dcc', padding: { x: 4, y: 3 }
-    }).setOrigin(0.5).setDepth(y + 30).setVisible(false);
+    // Dica "E" compartilhada em World.sharedHint (evita ~500+ Text invisíveis na cena).
+    const hint = { cameraFilter: 0, visible: false, active: false, setVisible() { return this; }, destroy() {} };
     const amountConfig = options.definition ?? (nightOnly ? NIGHT_RESOURCES[type] : RESOURCE_NODES[type]);
     const amount = amountConfig
       ? Phaser.Math.Between(amountConfig.amount[0], amountConfig.amount[1])
       : 1;
     return { type, x, y, amount, definition: amountConfig, node, glow, bob, hint };
+  }
+
+  /** Atualiza a única dica "E" compartilhada acima do recurso selecionado (alinhada à câmera). */
+  updateHint(selected, cameraRot = 0) {
+    if (!selected || !selected.node?.visible) {
+      if (this.sharedHint?.visible) this.sharedHint.setVisible(false);
+      return;
+    }
+    if (!this.sharedHint || !this.sharedHint.active) {
+      this.sharedHint = this.scene.add.text(selected.x, selected.y - 25, 'E', {
+        fontFamily: 'Press Start 2P', fontSize: '8px', color: '#fff3cf',
+        backgroundColor: '#26392dcc', padding: { x: 4, y: 3 }
+      }).setOrigin(0.5).setDepth(selected.y + 30);
+      this.scene.hudCamera?.ignore(this.sharedHint);
+    }
+    const upX = cameraRot ? Math.sin(cameraRot) * 25 : 0;
+    const upY = cameraRot ? -Math.cos(cameraRot) * 25 : -25;
+    const depth = this.scene.cameraRig
+      ? this.scene.cameraRig.projectDepth(selected.x, selected.y, 30)
+      : selected.y + 30;
+    this.sharedHint
+      .setPosition(selected.x + upX, selected.y + upY)
+      .setRotation(-cameraRot)
+      .setDepth(depth)
+      .setVisible(true);
   }
 
   /** Percorre todos os recursos (dia e noite) sem alocar array temporário por quadro. */
@@ -238,7 +320,8 @@ export class World {
     resource.bob.stop();
     resource.node.destroy();
     resource.glow.destroy();
-    resource.hint.destroy();
+    resource.hint?.destroy?.();
+    if (this.sharedHint?.visible) this.sharedHint.setVisible(false);
     this.resources = this.resources.filter((entry) => entry !== resource);
     this.nightResources = this.nightResources.filter((entry) => entry !== resource);
   }

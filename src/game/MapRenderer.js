@@ -1,5 +1,5 @@
 import { WORLD } from './config.js';
-import { FULL_WORLD, REGION_CENTERS as WORLD_REGION_LABELS, REGION_INFO, T, TILE } from '../data/worldRegions.js';
+import { DOCKS, FULL_WORLD, REGION_CENTERS as WORLD_REGION_LABELS, REGION_INFO, T, TILE } from '../data/worldRegions.js';
 import { DUNGEON_CONFIG } from '../data/buildings.js';
 import { REGIONS } from '../data/campaign.js';
 import { paintParchment, paintClouds, drawTreeSymbol } from './mapParchment.js';
@@ -81,6 +81,38 @@ export class MapRenderer {
     context.beginPath();
     context.ellipse(DUNGEON_CONFIG.x / MAP_SCALE, DUNGEON_CONFIG.y / MAP_SCALE, 9, 7, 0, 0, Math.PI * 2);
     context.fill();
+
+    // Rotas marítimas tracejadas entre os portos (estilo carta náutica medieval).
+    const docks = DOCKS ?? [];
+    if (docks.length >= 2) {
+      const mainland = docks.filter((d) => d.region !== 'esmeralda' && d.region !== 'brasa' && d.region !== 'brumas');
+      const islands = docks.filter((d) => d.region === 'esmeralda' || d.region === 'brasa' || d.region === 'brumas');
+      context.save();
+      context.strokeStyle = 'rgba(244, 232, 198, 0.48)';
+      context.lineWidth = 1.5;
+      context.setLineDash([4, 5]);
+      for (const isl of islands) {
+        let best = mainland[0];
+        let bestD = Infinity;
+        for (const m of mainland) {
+          const dist = Math.hypot(m.x - isl.x, m.y - isl.y);
+          if (dist < bestD) { bestD = dist; best = m; }
+        }
+        if (!best) continue;
+        const x1 = best.x / MAP_SCALE;
+        const y1 = best.y / MAP_SCALE;
+        const x2 = isl.x / MAP_SCALE;
+        const y2 = isl.y / MAP_SCALE;
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2 + 18;
+        context.beginPath();
+        context.moveTo(x1, y1);
+        context.quadraticCurveTo(mx, my, x2, y2);
+        context.stroke();
+      }
+      context.setLineDash([]);
+      context.restore();
+    }
 
     // Entradas das cavernas e portos do mundo grande.
     for (const feature of this.scene.regionWorld?.features ?? []) {
@@ -316,15 +348,24 @@ export class MapRenderer {
     context.restore();
   }
 
-  /** Nome das regiões já exploradas (no mapa grande). */
+  /** Nome das regiões (descobertas em destaque; demais em tinta suave no atlas de 11 biomas). */
   regionLabels() {
     const labels = Object.entries(REGIONS)
       .filter(([, region]) => region.radius && this.isExplored(region.x, region.y))
-      .map(([key, region]) => ({ key, name: region.name, x: region.x, y: region.y }));
-    // Regiões do mundo grande (aparecem depois de visitadas).
+      .map(([key, region]) => ({ key, name: region.name, levels: '', x: region.x, y: region.y, discovered: true, sub: true }));
     const discovered = this.scene.regionWorld?.discovered ?? new Set();
     for (const [key, point] of Object.entries(WORLD_REGION_LABELS)) {
-      if (discovered.has(key)) labels.push({ key, name: REGION_INFO[key].name, x: point.x, y: point.y });
+      const info = REGION_INFO[key];
+      if (!info) continue;
+      labels.push({
+        key,
+        name: info.name,
+        levels: info.levels && info.levels !== '-' ? `NV ${info.levels}` : '',
+        color: info.color,
+        x: point.x,
+        y: point.y,
+        discovered: key === 'vale' || discovered.has(key) || this.isExplored(point.x, point.y)
+      });
     }
     return labels;
   }

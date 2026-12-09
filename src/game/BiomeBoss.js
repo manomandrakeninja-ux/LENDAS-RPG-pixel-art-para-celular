@@ -4,7 +4,7 @@ import { MONSTER_SIZES, drawMonsterFrame } from '../art/monsters.js';
 import { BOSS_CONFIG } from '../data/boss.js';
 import { quantizePixels } from '../art/palette.js';
 import { COMBAT_FEEL_CONFIG, cameraPunch, impactRecoil } from './CombatFeel.js';
-import { spawnExplosion, spawnFuryRing, spawnPunchImpact } from './VfxBurst.js';
+import * as VfxBurst from './VfxBurst.js';
 
 const BOSS_TEXTURE = 'boss-biome-titan';
 
@@ -50,6 +50,7 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.volleyAngle = 0;
     this.chargeTrailMs = 0;
     this.patternHit = false;
+    this.introduced = false;
 
     this.ensureTexture();
     this.ensureProjectileTexture();
@@ -110,6 +111,14 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       return;
     }
     const distance = Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y);
+    // Rugido dramático de entrada com onda de choque quando o herói se aproxima pela primeira vez.
+    if (!this.introduced && distance <= BOSS_CONFIG.detectionRange * 0.85) {
+      this.introduced = true;
+      VfxBurst.spawnFuryRing?.(this.scene, this.x, this.y, { scale: 1.8 });
+      VfxBurst.spawnPunchImpact?.(this.scene, this.x, this.y - 8, { strong: true, scale: 1.5, tint: 0xff8a3d });
+      this.scene.cameras?.main?.shake?.(260, 0.008, true);
+      this.scene.audio?.playRoar?.();
+    }
     if (this.state === 'idle') {
       this.patternCooldown = Math.max(0, this.patternCooldown - delta);
       if (distance <= BOSS_CONFIG.detectionRange) {
@@ -287,7 +296,10 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
   executePattern(player) {
     this.clearTelegraph();
     this.effectsCreated.push(this.pattern);
-    if (this.pattern === 'slam') {
+    if (this.pattern === 'charge') {
+      VfxBurst.spawnDashStreak?.(this.scene, this.x, this.y - 6, this.chargeAngle, { scale: 1.45 });
+      VfxBurst.spawnDustPuff?.(this.scene, this.x, this.y + 12, { scale: 1.35 });
+    } else if (this.pattern === 'slam') {
       const ring = this.scene.add.circle(this.x, this.y, 28, 0xffb060, 0.36)
         .setStrokeStyle(4, 0xffe1a0)
         .setDepth(this.y + 29);
@@ -300,14 +312,17 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
         duration: 420,
         onComplete: () => ring.destroy()
       });
-      spawnExplosion(this.scene, this.x, this.y, { scale: 1.6 });
-      spawnPunchImpact(this.scene, this.x, this.y, { strong: true, scale: 1.55, tint: 0xff9a4a });
+      VfxBurst.spawnMagmaEruption?.(this.scene, this.x, this.y, { scale: 1.55 });
+      VfxBurst.spawnExplosion?.(this.scene, this.x, this.y, { scale: 1.6 });
+      VfxBurst.spawnPunchImpact?.(this.scene, this.x, this.y, { strong: true, scale: 1.55, tint: 0xff9a4a });
       this.scene.effects?.spawnImpact?.(this.x, this.y, { tint: 0xff9a4a, strong: true });
+      this.scene.audio?.playExplosion?.({ heavy: true });
       if (Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y) < 155) {
         player.damage(this.damage, this, { fullDamage: true });
       }
       this.scene.cameras.main.shake(240, 0.008, true);
     } else if (this.pattern === 'volley') {
+      this.scene.audio?.playMagicCast?.();
       const baseAngle = this.volleyAngle || Phaser.Math.Angle.Between(this.x, this.y, player.x, player.y);
       const span = this.enraged ? 2 : 1;
       for (let index = -span; index <= span; index += 1) {
@@ -336,7 +351,7 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       projectile.image.y += projectile.velocityY * seconds;
       if (Phaser.Math.Distance.Between(projectile.image.x, projectile.image.y, player.x, player.y) < 27) {
         player.damage(this.damage, this, { fullDamage: true });
-        spawnExplosion(this.scene, projectile.image.x, projectile.image.y, { scale: 0.72 });
+        VfxBurst.spawnExplosion?.(this.scene, projectile.image.x, projectile.image.y, { scale: 0.72 });
         projectile.image.destroy();
         this.projectiles = this.projectiles.filter((entry) => entry !== projectile);
       } else if (projectile.age > 1400) {
@@ -378,16 +393,21 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       this.enraged = true;
       this.speed = Math.round(BOSS_CONFIG.speed * 1.18);
       this.aura?.setTint(0xff9636);
-      spawnFuryRing(this.scene, this.x, this.y, { scale: 1.65 });
-      spawnExplosion(this.scene, this.x, this.y - 10, { scale: 1.25 });
+      VfxBurst.spawnFuryRing?.(this.scene, this.x, this.y, { scale: 1.65 });
+      VfxBurst.spawnMagmaEruption?.(this.scene, this.x, this.y - 6, { scale: 1.35 });
+      VfxBurst.spawnExplosion?.(this.scene, this.x, this.y - 10, { scale: 1.25 });
       this.scene.effects?.spawnImpact?.(this.x, this.y - 10, { tint: 0xff9636, strong: true });
       this.scene.cameras?.main?.shake?.(260, 0.009, true);
       this.scene.audio?.playRoar?.();
+      this.scene.audio?.playExplosion?.({ heavy: true });
       this.scene.ui?.showMessage?.('🔥 Golem de Fogo entrou em FÚRIA!');
     }
     if (this.health <= 0) {
       this.clearTelegraph();
-      spawnExplosion(this.scene, this.x, this.y - 12, { scale: 1.85 });
+      VfxBurst.spawnExplosion?.(this.scene, this.x, this.y - 12, { scale: 1.85 });
+      VfxBurst.spawnLootFountain?.(this.scene, this.x, this.y - 6, { scale: 1.4 });
+      this.scene.audio?.playExplosion?.({ heavy: true });
+      this.scene.audio?.playLootSparkle?.();
       this.scene.audio?.playEnemyDefeat?.();
       this.dead = true;
       this.body.setVelocity(0, 0);

@@ -8,7 +8,7 @@ import { MAP_SCALE, MapRenderer } from './MapRenderer.js';
 import { HOTKEY_ITEMS } from '../data/consumables.js';
 import { quantizePixels } from '../art/palette.js';
 import { OVERLAY_DEPTH } from './depths.js';
-import { REGION_INFO, ROAD_SIGNS, roadAt, compass8 } from '../data/worldRegions.js';
+import { REGION_INFO, ROAD_SIGNS, VILLAGES, WORLD_STRUCTURES, roadAt, compass8 } from '../data/worldRegions.js';
 import { WEATHER_ICONS } from '../data/weather.js';
 
 const TEXT_STYLE = {
@@ -83,6 +83,7 @@ export class GameUI {
       for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, release);
     });
     this.setupCameraCompass();
+    this.setupMobileExtras();
     this.ensureResourceIconTextures();
     this.ensureCoinIconTexture();
     this.makeHud();
@@ -170,6 +171,70 @@ export class GameUI {
         this.cameraCompass?.removeEventListener(type, stop);
       }
       window.removeEventListener('lendas:camera-angle', this.handleCameraAngle);
+    });
+  }
+
+  /** Botão de Fúria (Z) no celular quando pronta + gaveta rápida (Equip, Bestiário, Conquistas, Montar, Recall). */
+  setupMobileExtras() {
+    this.touchFury = document.getElementById('touch-fury');
+    this.mobileDrawer = document.getElementById('mobile-drawer');
+    this.mobileDrawerToggle = document.getElementById('mobile-drawer-toggle');
+    this.mobileDrawerItems = document.getElementById('mobile-drawer-items');
+    this.drawerOpen = false;
+    const stop = (event) => event.stopPropagation();
+
+    const onFury = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.scene.audio?.unlock?.();
+      if (!this.scene.overlayBlocked()) this.scene.shout?.();
+    };
+    const onToggle = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.scene.audio?.playClick?.();
+      this.drawerOpen = !this.drawerOpen;
+      if (this.mobileDrawerItems) this.mobileDrawerItems.hidden = !this.drawerOpen;
+      this.mobileDrawerToggle?.setAttribute('aria-expanded', String(this.drawerOpen));
+    };
+    const onDrawerClick = (event) => {
+      const btn = event.target.closest('button[data-drawer-action]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.scene.audio?.playClick?.();
+      const action = btn.dataset.drawerAction;
+      this.drawerOpen = false;
+      if (this.mobileDrawerItems) this.mobileDrawerItems.hidden = true;
+      this.mobileDrawerToggle?.setAttribute('aria-expanded', 'false');
+      if (action === 'equipment') this.scene.equipmentPanel?.toggle?.();
+      else if (action === 'bestiary') this.scene.bestiaryPanel?.toggle?.();
+      else if (action === 'achievements') this.scene.achievements?.toggle?.();
+      else if (action === 'mount') this.scene.companions?.summonMount?.();
+      else if (action === 'recall') this.scene.recallCamp?.();
+    };
+
+    if (this.touchFury) {
+      this.touchFury.addEventListener('pointerdown', onFury);
+      for (const type of ['mousedown', 'touchstart']) this.touchFury.addEventListener(type, stop);
+    }
+    if (this.mobileDrawer) {
+      this.mobileDrawerToggle?.addEventListener('pointerdown', onToggle);
+      this.mobileDrawerItems?.addEventListener('click', onDrawerClick);
+      for (const type of ['pointerdown', 'mousedown', 'touchstart']) this.mobileDrawer.addEventListener(type, stop);
+    }
+    this.scene.events.once('shutdown', () => {
+      if (this.touchFury) {
+        this.touchFury.removeEventListener('pointerdown', onFury);
+        for (const type of ['mousedown', 'touchstart']) this.touchFury.removeEventListener(type, stop);
+        this.touchFury.hidden = true;
+      }
+      if (this.mobileDrawer) {
+        this.mobileDrawerToggle?.removeEventListener('pointerdown', onToggle);
+        this.mobileDrawerItems?.removeEventListener('click', onDrawerClick);
+        for (const type of ['pointerdown', 'mousedown', 'touchstart']) this.mobileDrawer.removeEventListener(type, stop);
+        this.mobileDrawer.hidden = true;
+      }
     });
   }
 
@@ -400,10 +465,10 @@ export class GameUI {
     this.warning.setDepth(OVERLAY_DEPTH + 5150);
   }
 
-  /** Posição vertical dos avisos (longe da barra rápida e bússola da câmera no celular). */
+  /** Posição vertical dos avisos (longe da barra rápida, bússola da câmera e menu rápido no celular). */
   messageY() {
-    if (this.metrics?.portraitPhone) return 248;
-    if (this.metrics?.phone) return 148;
+    if (this.metrics?.portraitPhone) return 290;
+    if (this.metrics?.phone) return 152;
     return 120;
   }
 
@@ -666,6 +731,20 @@ export class GameUI {
       const hideCompass = this.buildingMenuOpen || Boolean(this.scene.worldMap?.isOpen);
       setDomProp('compassHidden', this.cameraCompass, 'hidden', hideCompass);
     }
+    const touchOn = Boolean(this.scene.touch?.enabled);
+    const modalOpen = this.buildingMenuOpen || Boolean(this.scene.worldMap?.isOpen);
+    if (this.touchFury) {
+      const furyReady = touchOn && !modalOpen && (player.shoutCharge ?? 0) >= 100 && (player.shoutCooldown ?? 0) <= 0;
+      setDomProp('touchFuryHidden', this.touchFury, 'hidden', !furyReady);
+    }
+    if (this.mobileDrawer) {
+      setDomProp('mobileDrawerHidden', this.mobileDrawer, 'hidden', !touchOn || modalOpen);
+      if (modalOpen && this.drawerOpen) {
+        this.drawerOpen = false;
+        if (this.mobileDrawerItems) this.mobileDrawerItems.hidden = true;
+        this.mobileDrawerToggle?.setAttribute('aria-expanded', 'false');
+      }
+    }
     this.storeAllAvailable = storeAllAvailable;
     const hideStoreAll = !storeAllAvailable || this.buildingMenuOpen ||
       (Boolean(this.scene.touch?.enabled) && inventory.total === 0);
@@ -762,10 +841,10 @@ export class GameUI {
     const charge = this.scene.player?.shoutCharge ?? 0;
     const cooldown = this.scene.player?.shoutCooldown ?? 0;
     const { width } = this.scene.scale;
-    // Em celulares muito estreitos (em pé), esconde a barra se estiver vazia para não apertar o topo.
+    // Em celular em pé / tela estreita com toque, o botão dedicado #touch-fury ("⚡ GRITO!") substitui a barra do topo.
     const bossOpen = this.bossHealth && !this.bossHealth.hidden;
-    const hideEmptyPortrait = this.metrics.portraitPhone && charge <= 0 && !bossOpen;
-    if (hideEmptyPortrait) {
+    const hideOnMobile = this.metrics.portraitPhone || (Boolean(this.scene.touch?.enabled) && width < 560);
+    if (hideOnMobile) {
       if (this.lastShoutKey !== 'hidden') {
         g.clear();
         this.shoutLabel.setVisible(false);
@@ -790,7 +869,9 @@ export class GameUI {
     g.lineStyle(1, ready ? 0xffd76b : 0x7c5a9e, 1);
     g.strokeRect(x + 0.5, y + 0.5, w - 1, 6);
     this.shoutLabel.setVisible(true);
-    this.shoutLabel.setText(ready ? 'Z • GRITO PRONTO!' : `FÚRIA ${pct}%`);
+    this.shoutLabel.setText(ready
+      ? (this.scene.touch?.enabled ? 'GRITO PRONTO!' : 'Z • GRITO PRONTO!')
+      : `FÚRIA ${pct}%`);
     this.shoutLabel.setPosition(width / 2, y + 15);
     this.shoutLabel.setColor(ready ? '#ffd76b' : '#dec0ea');
   }
@@ -1075,44 +1156,98 @@ export class GameUI {
       context.fillText('💀', toX(death.x), toY(death.y) + 3);
     }
 
+    // Vilas e Estruturas Monumentais próximas no minimapa (ícones nítidos coloridos).
+    for (const village of VILLAGES ?? []) {
+      const vx = toX(village.x);
+      const vy = toY(village.y);
+      if (!inside(vx, vy, 4)) continue;
+      context.fillStyle = '#14100d';
+      context.fillRect(Math.round(vx) - 4, Math.round(vy) - 4, 8, 8);
+      context.fillStyle = '#7ef7a0';
+      context.fillRect(Math.round(vx) - 3, Math.round(vy) - 3, 6, 6);
+      context.fillStyle = '#d98a3c';
+      context.fillRect(Math.round(vx) - 3, Math.round(vy) - 4, 6, 2);
+      kinds.push('village');
+    }
+    for (const s of WORLD_STRUCTURES ?? []) {
+      const sx = toX(s.x);
+      const sy = toY(s.y);
+      if (!inside(sx, sy, 4)) continue;
+      context.save();
+      context.translate(Math.round(sx), Math.round(sy));
+      context.rotate(Math.PI / 4);
+      context.fillStyle = s.kind === 'spire' || s.kind === 'ruin' ? '#7ce8ff' : '#ffd76b';
+      context.strokeStyle = '#14100d';
+      context.lineWidth = 1.5;
+      context.fillRect(-3.5, -3.5, 7, 7);
+      context.strokeRect(-3.5, -3.5, 7, 7);
+      context.restore();
+      kinds.push('structure');
+    }
+
     // Indicador sutil da direção "para cima" da câmera quando girada (minimapa permanece Norte para cima).
     const camRot = this.scene.cameras.main.rotation || 0;
     if (Math.abs(camRot) > 0.02) {
       const heading = -Math.PI / 2 - camRot;
       context.save();
       context.translate(size / 2, size / 2);
-      context.fillStyle = 'rgba(255, 224, 138, 0.24)';
+      context.fillStyle = 'rgba(255, 224, 138, 0.28)';
       context.beginPath();
       context.moveTo(0, 0);
-      context.arc(0, 0, 18, heading - 0.36, heading + 0.36);
+      context.arc(0, 0, 22, heading - 0.38, heading + 0.38);
       context.closePath();
       context.fill();
+      context.strokeStyle = 'rgba(255, 224, 138, 0.65)';
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.lineTo(Math.cos(heading) * 22, Math.sin(heading) * 22);
+      context.stroke();
       context.restore();
     }
     renderer.drawPlayer(context, size / 2, size / 2, 5);
-    // Vinheta e borda interna.
-    const vignette = context.createRadialGradient(size / 2, size / 2, size * 0.32, size / 2, size / 2, size * 0.72);
+    // Vinheta, moldura interna ornamentada e cantoneiras de latão.
+    const vignette = context.createRadialGradient(size / 2, size / 2, size * 0.34, size / 2, size / 2, size * 0.72);
     vignette.addColorStop(0, 'rgba(0,0,0,0)');
-    vignette.addColorStop(1, 'rgba(10,6,4,0.55)');
+    vignette.addColorStop(1, 'rgba(10,6,4,0.48)');
     context.fillStyle = vignette;
     context.fillRect(0, 0, size, size);
-    context.strokeStyle = '#2a1d14';
+    context.strokeStyle = '#6b5236';
     context.lineWidth = 2;
     context.strokeRect(1, 1, size - 2, size - 2);
+    context.fillStyle = '#e6c074';
+    for (const [cx, cy] of [[1, 1], [size - 5, 1], [1, size - 5], [size - 5, size - 5]]) {
+      context.fillRect(cx, cy, 4, 4);
+    }
+    // Selo Norte no topo do minimapa.
+    context.fillStyle = 'rgba(16, 15, 22, 0.85)';
+    context.fillRect(Math.round(size / 2) - 8, 2, 16, 11);
+    context.strokeStyle = '#c9a76b';
+    context.lineWidth = 1;
+    context.strokeRect(Math.round(size / 2) - 7.5, 2.5, 15, 10);
     context.fillStyle = '#ffe08a';
-    context.font = '8px "Press Start 2P", monospace';
+    context.font = '7px "Press Start 2P", monospace';
     context.textAlign = 'center';
-    context.fillText('N', size / 2, 11);
-    // Nome da região atual embaixo do minimapa (ajuda a saber onde se está no mapa grande).
+    context.fillText('N', size / 2, 10);
+    // Placa escura da região atual + nível embaixo do minimapa.
     const regionKey = this.scene.regionWorld?.currentRegion?.();
-    const regionName = regionKey ? REGION_INFO[regionKey]?.name?.toUpperCase() : '';
+    const regionInfo = regionKey ? REGION_INFO[regionKey] : null;
+    const regionName = regionInfo?.name?.toUpperCase() ?? '';
     if (regionName) {
-      context.font = '7px "Press Start 2P", monospace';
-      context.lineWidth = 3;
-      context.strokeStyle = 'rgba(10,6,4,0.85)';
-      context.strokeText(regionName, size / 2, size - 6);
-      context.fillStyle = REGION_INFO[regionKey]?.color ?? '#ffe08a';
-      context.fillText(regionName, size / 2, size - 6);
+      const compact = size < 110;
+      const label = !compact && regionInfo?.levels && regionInfo.levels !== '-'
+        ? `${regionName} • ${regionInfo.levels}`
+        : regionName;
+      const fontSize = compact ? 6 : 6.5;
+      context.font = `${fontSize}px "Press Start 2P", monospace`;
+      const bannerH = compact ? 13 : 15;
+      context.fillStyle = 'rgba(14, 15, 22, 0.86)';
+      context.fillRect(2, size - bannerH - 2, size - 4, bannerH);
+      context.strokeStyle = 'rgba(201, 167, 107, 0.65)';
+      context.lineWidth = 1;
+      context.strokeRect(2.5, size - bannerH - 1.5, size - 5, bannerH - 1);
+      context.fillStyle = '#ffe8a8';
+      context.fillText(label, size / 2, size - 6, size - 10);
     }
     context.restore();
     this.minimapTexture.refresh();

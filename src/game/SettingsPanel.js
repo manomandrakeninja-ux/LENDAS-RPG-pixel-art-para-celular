@@ -191,11 +191,13 @@ export class SettingsPanel {
 
   open() {
     this.root.hidden = false;
+    this.scene.audio?.playMenuOpen?.();
     this.render();
     this.root.querySelector('.panel-close')?.focus({ preventScroll: true });
   }
 
   close() {
+    if (this.isOpen) this.scene.audio?.playMenuClose?.();
     this.root.hidden = true;
     this.confirmRestart = false;
   }

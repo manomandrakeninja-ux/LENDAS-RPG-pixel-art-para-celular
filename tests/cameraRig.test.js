@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CameraRig,
+  dioramaLeanRad,
+  dioramaScale,
   normalizeDeg,
   normalizeRad,
   projectDepth,
@@ -222,6 +224,64 @@ test('cameraRig: rotação, eventos, billboard, âncoras e restauração em 0°'
     globalThis.window = prevWindow;
     globalThis.CustomEvent = prevCustomEvent;
     globalThis.performance = prevPerf;
+  }
+});
+
+test('cameraRig 2.5D diorama: foreshortening vertical e inclinação ancorada nos pés sem drift', () => {
+  // Topo (horizonte) levemente menor, centro neutro (1.0), base (primeiro plano) levemente maior.
+  assert.ok(dioramaScale(-1) < 1 && dioramaScale(-1) > 0.9);
+  assert.equal(dioramaScale(0), 1);
+  assert.ok(dioramaScale(1) > 1 && dioramaScale(1) < 1.1);
+
+  // Objetos baixos ou no centro não inclinam; estruturas altas inclinam suavemente para fora.
+  assert.equal(dioramaLeanRad(1, 32), 0);
+  assert.equal(dioramaLeanRad(0, 140), 0);
+  assert.ok(dioramaLeanRad(-1, 150) < 0);
+  assert.ok(dioramaLeanRad(1, 150) > 0);
+  assert.ok(Math.abs(dioramaLeanRad(1, 150)) <= 0.04);
+
+  const prevWindow = globalThis.window;
+  const prevCustomEvent = globalThis.CustomEvent;
+  globalThis.CustomEvent = class MockCustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
+
+  try {
+    const makeTall = (x, y) => ({
+      active: true, visible: true, cameraFilter: 0, scrollFactorX: 1, scrollFactorY: 1,
+      x, y, depth: y + 10, type: 'Image', originY: 0.9, displayHeight: 140,
+      scaleX: 1, scaleY: 1, rotation: 0,
+      setScale(sx, sy = sx) { this.scaleX = sx; this.scaleY = sy; return this; },
+      setRotation(r) { this.rotation = r; return this; },
+      setDepth(d) { this.depth = d; return this; }
+    });
+    const topLeft = makeTall(120, 120);
+    const center = makeTall(250, 200);
+    const bottomRight = makeTall(380, 280);
+    const camera = {
+      id: 1, visible: true, rotation: 0, zoom: 2, width: 800, height: 600,
+      midPoint: { x: 250, y: 200 }, setRotation(r) { this.rotation = r; }, setFollowOffset() {}
+    };
+    const scene = {
+      cameras: { main: camera },
+      scale: { width: 800, height: 600 },
+      game: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      children: { list: [topLeft, center, bottomRight] },
+      isUiPaused: () => false
+    };
+    const rig = new CameraRig(scene);
+    // Executa vários quadros seguidos para garantir estabilidade (zero scale drift).
+    for (let i = 0; i < 5; i += 1) rig.update(16);
+    assert.ok(topLeft.scaleX < 1 && topLeft.rotation < 0);
+    approx(center.scaleX, 1);
+    approx(center.rotation, 0);
+    assert.ok(bottomRight.scaleX > 1 && bottomRight.rotation > 0);
+    const stableScale = bottomRight.scaleX;
+    rig.update(16);
+    approx(bottomRight.scaleX, stableScale, 1e-6);
+    rig.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.CustomEvent = prevCustomEvent;
   }
 });
 

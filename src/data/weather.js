@@ -25,9 +25,10 @@ export function weatherAt(region, { dayCount, isNight }) {
   const rainy = isRainyDay(dayCount);
   switch (region) {
     case 'gelo': return rainy ? 'snow' : 'clear';
-    case 'areia': return rainy ? 'dust' : 'clear';
+    case 'areia':
+    case 'canion': return rainy ? 'dust' : 'clear';
     case 'brasa': return rainy ? 'ash' : 'clear';
     case 'caverna': return 'clear';
-    default: return rainy ? 'rain' : 'clear'; // vale, antiga, brejo, esmeralda, mar
+    default: return rainy ? 'rain' : 'clear'; // vale, antiga, outono, brejo, cristal, esmeralda, brumas, mar
   }
 }

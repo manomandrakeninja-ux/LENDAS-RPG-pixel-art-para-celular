@@ -111,11 +111,13 @@ export class BackpackPanel {
 
   open() {
     this.root.hidden = false;
+    this.scene.audio?.playMenuOpen?.();
     this.lastKey = '';
     this.refresh();
   }
 
   close() {
+    if (this.isOpen) this.scene.audio?.playMenuClose?.();
     this.root.hidden = true;
   }
 

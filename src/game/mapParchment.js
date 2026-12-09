@@ -3,24 +3,35 @@
 import { T } from '../data/worldRegions.js';
 import { hash } from '../art/pixel.js';
 
-// Cor da aguada de cada terreno, força da aguada e altura (para a sombra de encosta).
+const T_ROAD = T.ROAD ?? 16;
+const T_AUTUMN = T.AUTUMN ?? 17;
+const T_CANYON = T.CANYON ?? 18;
+const T_CRYSTAL = T.CRYSTAL ?? 19;
+const T_MIST = T.MIST ?? 20;
+
+// Cor da aguada de cada terreno (11 biomas + estradas), força da aguada e altura (para a sombra de encosta).
 export const PARCHMENT = {
-  [T.VALLEY]: { color: [112, 158, 74], wash: 0.46, lift: 0.18 },
-  [T.FOREST]: { color: [48, 104, 62], wash: 0.58, lift: 0.3 },
-  [T.JUNGLE]: { color: [62, 132, 58], wash: 0.54, lift: 0.26 },
-  [T.SWAMP]: { color: [92, 112, 64], wash: 0.52, lift: 0.08 },
-  [T.MURK]: { color: [86, 96, 70], wash: 0.56, lift: 0.06 },
-  [T.SNOW]: { color: [228, 242, 246], wash: 0.64, lift: 0.95 },
-  [T.ICE]: { color: [138, 190, 218], wash: 0.54, lift: 0.7 },
-  [T.SAND]: { color: [226, 164, 82], wash: 0.52, lift: 0.22 },
-  [T.DUNE]: { color: [194, 126, 68], wash: 0.54, lift: 0.34 },
-  [T.BEACH]: { color: [236, 212, 156], wash: 0.36, lift: 0.04 },
-  [T.ASH]: { color: [96, 76, 72], wash: 0.58, lift: 0.6 },
-  [T.LAVA]: { color: [238, 82, 28], wash: 0.74, lift: 0.5 },
-  [T.SEA]: { color: [56, 126, 158], wash: 0.56, lift: 0 },
+  [T.VALLEY]: { color: [110, 166, 76], wash: 0.5, lift: 0.18 },
+  [T.FOREST]: { color: [46, 108, 62], wash: 0.6, lift: 0.32 },
+  [T.JUNGLE]: { color: [58, 140, 62], wash: 0.56, lift: 0.28 },
+  [T.SWAMP]: { color: [90, 116, 66], wash: 0.54, lift: 0.08 },
+  [T.MURK]: { color: [80, 96, 70], wash: 0.58, lift: 0.06 },
+  [T.SNOW]: { color: [232, 245, 250], wash: 0.68, lift: 0.95 },
+  [T.ICE]: { color: [134, 194, 224], wash: 0.58, lift: 0.72 },
+  [T.SAND]: { color: [230, 168, 84], wash: 0.56, lift: 0.22 },
+  [T.DUNE]: { color: [198, 128, 68], wash: 0.58, lift: 0.36 },
+  [T.BEACH]: { color: [238, 214, 158], wash: 0.38, lift: 0.04 },
+  [T.ASH]: { color: [96, 74, 72], wash: 0.62, lift: 0.62 },
+  [T.LAVA]: { color: [242, 82, 28], wash: 0.78, lift: 0.52 },
+  [T.SEA]: { color: [50, 122, 160], wash: 0.62, lift: 0 },
   [T.CAVE]: { color: [146, 124, 104], wash: 0.42, lift: 0.3 },
   [T.WALL]: { color: [84, 68, 60], wash: 0.6, lift: 0.5 },
-  [T.VOID]: { color: [168, 140, 104], wash: 0.4, lift: 0 }
+  [T.VOID]: { color: [168, 140, 104], wash: 0.4, lift: 0 },
+  [T_ROAD]: { color: [184, 138, 80], wash: 0.68, lift: 0.1 },
+  [T_AUTUMN]: { color: [212, 130, 48], wash: 0.58, lift: 0.34 },
+  [T_CANYON]: { color: [182, 82, 54], wash: 0.62, lift: 0.62 },
+  [T_CRYSTAL]: { color: [76, 174, 208], wash: 0.58, lift: 0.44 },
+  [T_MIST]: { color: [96, 118, 134], wash: 0.6, lift: 0.38 }
 };
 export const INK = '#4a3424';
 
@@ -93,9 +104,15 @@ export function paintParchment(context, W, H, kindOf) {
       const edge = right !== kind || down !== kind || left !== kind || up !== kind;
       const sea = kind === T.SEA;
       const touchesSea = right === T.SEA || down === T.SEA || left === T.SEA || up === T.SEA;
-      if (edge && !sea && touchesSea) { r = 86; g = 62; b = 44; }
-      else if (edge && !sea && kind !== T.VOID) { r *= 0.8; g *= 0.78; b *= 0.76; }
-      else if (sea && (coast[at] === 3 || coast[at] === 6) && hash(x >> 1, y, 41) > 0.3) { r -= 22; g -= 16; b -= 8; }
+      if (edge && !sea && touchesSea) { r = 74; g = 50; b = 34; }
+      else if (kind === T_ROAD) { r = Math.min(255, r + 14); g = Math.min(255, g + 8); }
+      else if (edge && !sea && kind !== T.VOID && right !== T_ROAD && down !== T_ROAD && left !== T_ROAD && up !== T_ROAD) {
+        r *= 0.82; g *= 0.8; b *= 0.78;
+      }
+      else if (sea && (coast[at] === 2 || coast[at] === 5 || coast[at] === 7) && hash(x >> 1, y, 41) > 0.28) {
+        const dip = coast[at] === 2 ? 26 : coast[at] === 5 ? 18 : 11;
+        r -= dip; g -= Math.round(dip * 0.72); b -= Math.round(dip * 0.35);
+      }
       const index = at * 4;
       data[index] = Math.max(0, Math.min(255, r));
       data[index + 1] = Math.max(0, Math.min(255, g));
@@ -121,12 +138,16 @@ function drawSymbols(context, W, H, kindAt) {
       if (!roomy) continue;
       const roll = hash(gx, gy, 53);
       if (kind === T.FOREST) { drawTreeSymbol(context, x - 3, y, 'pine'); drawTreeSymbol(context, x + 3, y + 2, roll > 0.5 ? 'pine' : 'oak'); }
+      else if (kind === T_AUTUMN) { drawTreeSymbol(context, x - 2, y, 'autumn'); if (roll > 0.42) drawTreeSymbol(context, x + 3, y + 2, 'autumn'); }
+      else if (kind === T_CANYON && roll > 0.35) drawMesa(context, x, y, roll > 0.72 ? 10 : 7);
+      else if (kind === T_CRYSTAL && roll > 0.35) drawCrystal(context, x, y);
+      else if (kind === T_MIST && roll > 0.35) { if (roll > 0.72) drawMonolith(context, x, y); else drawTreeSymbol(context, x, y, 'pine'); }
       else if (kind === T.JUNGLE && roll > 0.25) drawTreeSymbol(context, x, y, 'palm');
       else if ((kind === T.SNOW || kind === T.ICE) && roll > 0.3) drawMountain(context, x, y, roll > 0.75 ? 11 : 8, true);
       else if ((kind === T.SAND || kind === T.DUNE) && roll > 0.4) drawDune(context, x, y);
       else if (kind === T.ASH && roll > 0.35) { if (roll > 0.86) drawVolcano(context, x, y); else drawMountain(context, x, y, 8, false); }
       else if ((kind === T.SWAMP || kind === T.MURK) && roll > 0.4) drawReeds(context, x, y);
-      else if (kind === T.SEA && roll > 0.8) drawWave(context, x, y);
+      else if (kind === T.SEA && roll > 0.78) drawWave(context, x, y);
     }
   }
 }
@@ -249,11 +270,80 @@ function drawReeds(context, x, y) {
 }
 
 function drawWave(context, x, y) {
-  context.strokeStyle = 'rgba(54, 92, 104, 0.7)';
+  context.strokeStyle = 'rgba(42, 82, 102, 0.72)';
   context.lineWidth = 1;
   context.beginPath();
   context.moveTo(x - 4, y); context.quadraticCurveTo(x - 2, y - 2, x, y); context.quadraticCurveTo(x + 2, y + 2, x + 4, y);
   context.stroke();
+}
+
+/** Chapada/mesa avermelhada do Cânion Carmesim. */
+function drawMesa(context, x, y, size) {
+  const half = size;
+  const topW = Math.max(3, Math.round(size * 0.55));
+  context.fillStyle = INK;
+  context.beginPath();
+  context.moveTo(x - half - 1, y + 1);
+  context.lineTo(x - topW - 1, y - size * 0.75 - 1);
+  context.lineTo(x + topW + 1, y - size * 0.75 - 1);
+  context.lineTo(x + half + 1, y + 1);
+  context.closePath();
+  context.fill();
+  context.fillStyle = '#d47448';
+  context.beginPath();
+  context.moveTo(x - half, y);
+  context.lineTo(x - topW, y - size * 0.75);
+  context.lineTo(x, y - size * 0.75);
+  context.lineTo(x, y);
+  context.closePath();
+  context.fill();
+  context.fillStyle = '#8e3a28';
+  context.beginPath();
+  context.moveTo(x, y - size * 0.75);
+  context.lineTo(x + topW, y - size * 0.75);
+  context.lineTo(x + half, y);
+  context.lineTo(x, y);
+  context.closePath();
+  context.fill();
+}
+
+/** Cristal facetado do Bosque Cristalino. */
+function drawCrystal(context, x, y) {
+  context.fillStyle = INK;
+  context.beginPath();
+  context.moveTo(x, y - 10);
+  context.lineTo(x + 4, y - 4);
+  context.lineTo(x + 3, y + 1);
+  context.lineTo(x - 3, y + 1);
+  context.lineTo(x - 4, y - 4);
+  context.closePath();
+  context.fill();
+  context.fillStyle = '#7ce8ff';
+  context.beginPath();
+  context.moveTo(x, y - 9);
+  context.lineTo(x, y);
+  context.lineTo(x - 3, y - 4);
+  context.closePath();
+  context.fill();
+  context.fillStyle = '#3b9cc6';
+  context.beginPath();
+  context.moveTo(x, y - 9);
+  context.lineTo(x + 3, y - 4);
+  context.lineTo(x, y);
+  context.closePath();
+  context.fill();
+}
+
+/** Monólito antigo do Arquipélago das Brumas. */
+function drawMonolith(context, x, y) {
+  context.fillStyle = INK;
+  context.fillRect(x - 3, y - 8, 6, 9);
+  context.fillStyle = '#8b9ba8';
+  context.fillRect(x - 2, y - 7, 2, 7);
+  context.fillStyle = '#5c6b78';
+  context.fillRect(x, y - 7, 2, 7);
+  context.fillStyle = '#9fe8ff';
+  context.fillRect(x - 1, y - 5, 1, 3);
 }
 
 /**

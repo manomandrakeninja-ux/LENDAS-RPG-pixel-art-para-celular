@@ -5,6 +5,7 @@ import {
   COMBAT_FEEL_CONFIG,
   InputBuffer,
   cameraPunch,
+  footstepSurfaceFor,
   impactRecoil,
   microHitstop,
   rotateScreenVector
@@ -88,11 +89,15 @@ export class Player extends Phaser.GameObjects.Container {
     // Fase 22: a arma equipada fica nas costas; o HeroAnimator saca, golpeia, segura 5 s e guarda.
     this.animator = new HeroAnimator(scene, this, this.sprite, {
       onStep: () => {
-        this.scene.effects?.spawnDust(this.x - this.facing.x * 4 + (Math.random() - 0.5) * 4, this.y + 6, 2, 0x9a9a72);
         const region = this.scene.regionWorld?.currentRegion?.() ?? 'vale';
-        const surface = this.scene.regionWorld?.underground || roadAt(this.x, this.y)
-          ? 'stone'
-          : region === 'areia' ? 'sand' : region === 'gelo' ? 'snow' : 'grass';
+        const slowMud = (this.scene.regionWorld?.speedFactorAt?.(this.x, this.y) ?? 1) < 0.85;
+        const { surface, dustTint } = footstepSurfaceFor({
+          region,
+          underground: Boolean(this.scene.regionWorld?.underground),
+          onRoad: roadAt(this.x, this.y),
+          slowMud
+        });
+        this.scene.effects?.spawnDust(this.x - this.facing.x * 4 + (Math.random() - 0.5) * 4, this.y + 6, 2, dustTint);
         this.scene.audio?.playStep?.(surface);
       }
     });
@@ -133,6 +138,7 @@ export class Player extends Phaser.GameObjects.Container {
         this.lungeTimer = COMBAT_FEEL_CONFIG.attackLunge.durationMs;
         this.lungeX = Math.cos(angle) * COMBAT_FEEL_CONFIG.attackLunge.speed;
         this.lungeY = Math.sin(angle) * COMBAT_FEEL_CONFIG.attackLunge.speed;
+        this.scene.effects?.spawnDustPuff?.(this.x - Math.cos(angle) * 6, this.y + 8, { scale: 0.45 });
       }
     }
     this.refreshGear();
@@ -281,13 +287,19 @@ export class Player extends Phaser.GameObjects.Container {
     if (this.moveSpeedRatio > 0.04 && this.knockbackTimer === 0) {
       this.movePhase += (delta / 1000) * (7 + this.moveSpeedRatio * 8);
     }
-    // Poeira do passo ao andar/correr (montado levanta mais poeira).
+    // Poeira do passo ao andar/correr (montado levanta mais poeira e respeita a cor do bioma).
     if (movement.lengthSq() > 0 && this.knockbackTimer === 0) {
       const mounted = this.scene.companions?.state?.mounted;
       this.stepDustMs = (this.stepDustMs ?? 0) - delta;
       if (this.stepDustMs <= 0) {
         this.stepDustMs = mounted ? 110 : 240;
-        this.scene.effects?.spawnStepDust(this.x, this.y + 10, mounted);
+        const region = this.scene.regionWorld?.currentRegion?.() ?? 'vale';
+        const { dustTint } = footstepSurfaceFor({
+          region,
+          underground: Boolean(this.scene.regionWorld?.underground),
+          onRoad: roadAt(this.x, this.y)
+        });
+        this.scene.effects?.spawnStepDust(this.x, this.y + 10, mounted, dustTint);
       }
     }
     this.poseGear(delta, this.moveSpeedRatio > 0.08 && this.knockbackTimer === 0);
@@ -342,10 +354,11 @@ export class Player extends Phaser.GameObjects.Container {
       this.shieldBlocker ??= new ShieldBlocker();
       this.shieldBlocker.openParryWindow(now + COMBAT_CONFIG.dodgeDurationMs, SHIELD_BLOCK.parryWindowMs);
     }
-    // Rastro visual da esquiva (2 fantasmas defasados) + compressão elástica breve.
+    // Rastro visual da esquiva (2 fantasmas defasados + risco de vento) + compressão elástica breve.
+    const dodgeAngle = Math.atan2(this.dodgeY, this.dodgeX);
     impactRecoil(this.scene, this.sprite, { scaleX: 1.12, scaleY: 0.9, durationMs: 110 });
-    this.scene.effects?.spawnDodgeGhost?.(this.x, this.y);
-    this.scene.time.delayedCall(85, () => this.scene.effects?.spawnDodgeGhost?.(this.x, this.y));
+    this.scene.effects?.spawnDodgeGhost?.(this.x, this.y, dodgeAngle);
+    this.scene.time.delayedCall(85, () => this.scene.effects?.spawnDodgeGhost?.(this.x, this.y, dodgeAngle));
     this.knockbackTimer = 0;
     this.body.setVelocity(this.dodgeX, this.dodgeY);
     this.moveVelocity.set(this.dodgeX, this.dodgeY);
@@ -469,7 +482,14 @@ export class Player extends Phaser.GameObjects.Container {
   }
 
   heal(amount) {
+    const before = this.health;
     this.health = Math.min(this.maxHealth, this.health + amount);
+    const gained = this.health - before;
+    const now = this.scene?.time?.now ?? 0;
+    if (gained >= 8 && now - (this._lastHealFxAt ?? -Infinity) > 260) {
+      this._lastHealFxAt = now;
+      this.scene.effects?.spawnHeal?.(this.x, this.y - 6);
+    }
   }
 
   /** Nível do herói (poções fortes e equipamentos pedem nível mínimo). */

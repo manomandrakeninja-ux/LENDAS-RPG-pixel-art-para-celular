@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAVES, DOCKS, OASES, OVERWORLD, REGION_INFO, REGION_SPAWNS, ROADS, ROAD_SIGNS, T, TOWERS, TREASURE_SPOTS, VILLAGES, WORLD_COLS, OVERWORLD_ROWS, TILE,
+  CAMP_POINT, CAVES, DOCKS, OASES, OVERWORLD, REGION_INFO, REGION_SPAWNS, ROADS, ROAD_SIGNS, T, TOWERS, TOTAL_ROWS, TREASURE_SPOTS, VILLAGES, WORLD_COLS, OVERWORLD_ROWS, WORLD_STRUCTURES, TILE,
   buildTerrainGrid, buildTerrainGridUncached, dockPosition, pointOnRoad, regionAt, terrainAt, TERRAIN_NODES, VALLEY_EXTRA_SPAWNS
 } from '../src/data/worldRegions.js';
 globalThis.__buildTerrainGridUncached = buildTerrainGridUncached;
@@ -99,7 +99,7 @@ function reachableFromCamp(grid, camp) {
 
 test('simulação: todo POI é alcançável a pé do acampamento ou de barco (ilha com porto perto)', () => {
   const grid = buildTerrainGrid();
-  const camp = { x: Math.round(OVERWORLD.width * 0.075), y: Math.round(OVERWORLD.height * 0.075) };
+  const camp = CAMP_POINT;
   const seen = reachableFromCamp(grid, camp);
   const at = (x, y) => seen[Math.floor(y / TILE) * grid.cols + Math.floor(x / TILE)] === 1;
   // De barco: basta existir porto na mesma ilha/região (a travessia é entre portos; depois anda-se na ilha).
@@ -114,10 +114,11 @@ test('simulação: todo POI é alcançável a pé do acampamento ou de barco (il
     reachable(village.x, village.y, `vilarejo ${village.id}`);
     for (const [dx, dy] of village.houses) reachable(village.x + dx, village.y + dy, `casa de ${village.id}`);
   }
+  for (const structure of WORLD_STRUCTURES) reachable(structure.x, structure.y, `estrutura ${structure.id}`);
   for (const spot of TREASURE_SPOTS) reachable(spot.x, spot.y, `baú ${spot.id}`);
-  // Sanidade: só as cavernas das ilhas (esmeralda/brasa) exigem barco; o resto é a pé.
+  // Sanidade: só as cavernas das 3 ilhas (esmeralda/brasa/brumas) exigem barco; o resto é a pé.
   const walkOnly = CAVES.filter((cave) => at(cave.entrance.x, cave.entrance.y));
-  assert.ok(walkOnly.length >= CAVES.length - 3, `muitas cavernas exigiriam barco (${walkOnly.length}/${CAVES.length})`);
+  assert.ok(walkOnly.length >= CAVES.length - 4, `muitas cavernas exigiriam barco (${walkOnly.length}/${CAVES.length})`);
 });
 
 test('simulação: 30 dias de clima — cada região produz o clima esperado e há dias de cada tipo', () => {
@@ -161,9 +162,9 @@ test('simulação: performance — build fria do grid < 2 s e cache < 5 ms', asy
   const t1 = process.hrtime.bigint();
   const cached = buildTerrainGrid();
   const warmMs = Number(process.hrtime.bigint() - t1) / 1e6;
-  assert.equal(fresh.rows, 736, 'grid com 736 linhas (overworld 300 + subterrâneo)');
-  assert.equal(fresh.cols, WORLD_COLS, 'grid com 400 colunas');
-  assert.equal(fresh.terrain.length, 736 * WORLD_COLS, 'terrain achatado completo');
+  assert.equal(fresh.rows, TOTAL_ROWS, `grid com ${TOTAL_ROWS} linhas (overworld ${OVERWORLD_ROWS} + subterrâneo)`);
+  assert.equal(fresh.cols, WORLD_COLS, `grid com ${WORLD_COLS} colunas`);
+  assert.equal(fresh.terrain.length, TOTAL_ROWS * WORLD_COLS, 'terrain achatado completo');
   assert.ok(coldMs < 2000, `build fria lenta demais: ${coldMs.toFixed(1)} ms`);
   assert.ok(warmMs < 5, `cache deveria ser instantâneo: ${warmMs.toFixed(3)} ms`);
   assert.equal(cached, buildTerrainGrid(), 'cache retorna a mesma instância');
@@ -202,7 +203,7 @@ test('simulação: conteúdo por bioma — todo terreno de overworld aparece no 
     for (let col = 0; col < WORLD_COLS; col += 1) present.add(grid.terrain[row * WORLD_COLS + col]);
   }
   // Terrenos de gameplay do overworld que devem existir no mapa.
-  for (const kind of [T.FOREST, T.SWAMP, T.SNOW, T.SAND, T.DUNE, T.BEACH, T.JUNGLE, T.ASH, T.ROAD, T.SEA]) {
+  for (const kind of [T.FOREST, T.AUTUMN, T.SWAMP, T.SNOW, T.CANYON, T.SAND, T.DUNE, T.CRYSTAL, T.BEACH, T.JUNGLE, T.ASH, T.MIST, T.ROAD, T.SEA]) {
     assert.ok(present.has(kind), `terreno ${kind} não aparece no mapa`);
   }
   // Todo terreno com recursos possíveis tem tabela de nós; os de recurso têm nome no REGION_NODES.
@@ -508,14 +509,13 @@ test('simulação: estradas têm nome e pelo menos 2 pontos dentro do mundo', ()
   }
 });
 
-test('simulação: invariantes de save compat — acampamento fixo em (1440,1080) e mundo 400x300', () => {
-  // Mudar essas coordenadas quebra saves antigos: não podem mudar.
-  assert.equal(WORLD_COLS, 400);
-  assert.equal(OVERWORLD_ROWS, 300);
+test('simulação: invariantes de save compat — acampamento fixo em (1440,1080) e mundo 560x420', () => {
+  // Mudar as coordenadas do acampamento quebra saves antigos: não podem mudar.
+  assert.equal(WORLD_COLS, 560);
+  assert.equal(OVERWORLD_ROWS, 420);
   assert.equal(TILE, 48);
-  // Acampamento: W(0.075), H(0.075) de 400x300 tiles = 1440, 1080 px.
-  assert.equal(Math.round(WORLD_COLS * TILE * 0.075), 1440);
-  assert.equal(Math.round(OVERWORLD_ROWS * TILE * 0.075), 1080);
+  assert.equal(CAMP_POINT.x, 1440);
+  assert.equal(CAMP_POINT.y, 1080);
 });
 
 test('simulação: mapa grande cabe na tela (canvas <= 1280x960) e escala é inteira', async () => {
@@ -523,8 +523,8 @@ test('simulação: mapa grande cabe na tela (canvas <= 1280x960) e escala é int
   // MapRenderer importa Phaser — se não puder importar em node, validamos só as constantes puras.
   if (MAP_SCALE) {
     assert.ok(MAP_SCALE >= 8 && MAP_SCALE <= 32, `MAP_SCALE desarrazoado: ${MAP_SCALE}`);
-    assert.equal((WORLD_COLS * TILE) / MAP_SCALE, 1200, 'mapa grande 1200 px de largura');
-    assert.equal((OVERWORLD_ROWS * TILE) / MAP_SCALE, 900, 'mapa grande 900 px de altura');
+    assert.ok((WORLD_COLS * TILE) / MAP_SCALE <= 1280, 'mapa grande cabe em 1280 px de largura');
+    assert.ok((OVERWORLD_ROWS * TILE) / MAP_SCALE <= 960, 'mapa grande cabe em 960 px de altura');
   }
 });
 
@@ -800,7 +800,8 @@ test('simulação: POIs do mapa — placas apontam para POIs reais e alcance ≤
     ...CAVES.map((c) => c.entrance),
     ...Object.values(TOWERS).map((t) => t.entrance ?? { x: t.x, y: t.y }),
     ...DOCKS.map((d) => ({ x: d.x, y: dockPosition(d).y })),
-    ...VILLAGES.map((v) => ({ x: v.x, y: v.y }))
+    ...VILLAGES.map((v) => ({ x: v.x, y: v.y })),
+    ...WORLD_STRUCTURES.map((s) => ({ x: s.x, y: s.y }))
   ];
   for (const sign of ROAD_SIGNS) {
     assert.ok(sign.label && sign.label.length > 2, 'placa sem label');
@@ -1324,18 +1325,18 @@ test('simulação: consumíveis — useConsumable(type, inventory, player) funci
   assert.ok(!r2.ok && r2.reason, 'sem item deve falhar com motivo');
 });
 
-test('simulação: mapa mundi — MAP_SCALE produz imagem dentro de limites (1200×900)', () => {
-  // regra do ciclo 49: escala 16 → 400×300 tiles × 16 = 6400×4800 / fator → 1200×900
-  const w = Math.round(WORLD_COLS * TILE / 16);
-  const h = Math.round(OVERWORLD_ROWS * TILE / 16);
-  assert.equal(w, 1200, 'largura do minimapa');
-  assert.equal(h, 900, 'altura do minimapa');
+test('simulação: mapa mundi — MAP_SCALE produz imagem dentro de limites (<= 1200×900)', () => {
+  const scale = Math.max(4, Math.ceil((WORLD_COLS * TILE) / 1200));
+  const w = Math.ceil((WORLD_COLS * TILE) / scale);
+  const h = Math.ceil((OVERWORLD_ROWS * TILE) / scale);
+  assert.ok(w <= 1200 && w >= 900, `largura do minimapa (${w})`);
+  assert.ok(h <= 900 && h >= 650, `altura do minimapa (${h})`);
 });
 
 test('simulação: TILE sadio para gameplay (48 px invariante)', () => {
   assert.equal(TILE, 48, 'TILE=48 invariante');
-  assert.equal(WORLD_COLS, 400, 'WORLD_COLS=400 invariante');
-  assert.equal(OVERWORLD_ROWS, 300, 'OVERWORLD_ROWS=300 invariante');
+  assert.equal(WORLD_COLS, 560, 'WORLD_COLS=560 invariante');
+  assert.equal(OVERWORLD_ROWS, 420, 'OVERWORLD_ROWS=420 invariante');
 });
 
 test('simulação: oásis — têm água por perto, não bloqueantes e dentro do mapa', () => {
@@ -1382,8 +1383,8 @@ test('simulação: regiões (REGION_INFO) — têm nome, bioma válido e spawn c
 
 test('simulação: grid do mundo — linhas/colunas consistentes e terreno dentro do enum T', () => {
   const grid = buildTerrainGrid();
-  assert.equal(grid.cols, WORLD_COLS, 'cols=400');
-  assert.equal(grid.rows, 736, 'rows=736 (300 overworld + 436 subterrâneo)');
+  assert.equal(grid.cols, WORLD_COLS, `cols=${WORLD_COLS}`);
+  assert.equal(grid.rows, TOTAL_ROWS, `rows=${TOTAL_ROWS} (${OVERWORLD_ROWS} overworld + subterrâneo)`);
   assert.equal(grid.terrain.length, grid.rows * grid.cols, 'terrain.length consistente');
   const valid = new Set(Object.values(T));
   for (let i = 0; i < grid.terrain.length; i += 101) {

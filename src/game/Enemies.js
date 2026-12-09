@@ -13,6 +13,7 @@ import {
   computeObstacleAvoidance,
   computeSeparation,
   impactRecoil,
+  inferElementForCombat,
   microHitstop,
   shouldLeash,
   telegraphDurationFor
@@ -371,6 +372,7 @@ export class Enemy extends Phaser.GameObjects.Container {
         this.cancelTelegraph();
         if (kind === 'ranged' && this.scene.enemyProjectiles) {
           this.scene.enemyProjectiles.fire(this, player);
+          this.scene.audio?.playMagicCast?.();
           this.cooldown = this.definition.attackCooldown;
           this.showAttackPose();
         } else if (kind === 'melee') {
@@ -551,13 +553,24 @@ export class Enemy extends Phaser.GameObjects.Container {
         this.sprite.clearTint();
       }
     });
+    const element = inferElementForCombat({
+      enchant: this.scene?.camp?.equipment?.activeEnchant ?? null,
+      enemyKind: this.kind,
+      enemyDef: this.definition,
+      jewelPoison: this.scene?.player?.jewelPoison ?? 0,
+      region: this.scene?.regionWorld?.currentRegion?.() ?? null
+    });
     if (angle !== null) {
       this.applyKnockback(angle);
-      this.scene.effects?.spawnDirectionalHit?.(this.x, this.y - 10, angle, {
-        tint: heavy ? 0xffd76b : 0xffe0a0,
-        count: heavy ? 9 : 5,
-        crit: heavy
-      });
+      if (heavy && element !== 'steel') {
+        this.scene.effects?.spawnElementalBurst?.(this.x, this.y - 10, element, { strong: this.health <= 0, angle });
+      } else {
+        this.scene.effects?.spawnDirectionalHit?.(this.x, this.y - 10, angle, {
+          tint: heavy ? 0xffd76b : 0xffe0a0,
+          count: heavy ? 9 : 5,
+          crit: heavy
+        });
+      }
       cameraPunch(
         this.scene,
         angle,
@@ -568,6 +581,13 @@ export class Enemy extends Phaser.GameObjects.Container {
     }
     if (this.health <= 0) {
       this.cancelTelegraph();
+      if (element !== 'steel') {
+        this.scene.effects?.spawnElementalBurst?.(this.x, this.y - 8, element, { strong: true });
+      }
+      if (this.isElite || this.definition.boss) {
+        this.scene.effects?.spawnLootFountain?.(this.x, this.y - 4, { scale: 1.05 });
+        this.scene.audio?.playLootSparkle?.();
+      }
       this.scene.audio?.playEnemyDefeat?.();
     }
     return this.health <= 0;

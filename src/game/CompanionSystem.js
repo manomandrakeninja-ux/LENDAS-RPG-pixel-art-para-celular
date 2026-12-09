@@ -8,6 +8,7 @@ import { Companions, PETS, petAbility, mountUnlocked, MOUNT_LEVEL } from '../dat
 import { quantizePixels } from '../art/palette.js';
 import { riderLegs } from '../art/riderLegs.js';
 import { ensureNpcAnims, hasNpcSheet, npcOriginY, npcSheetKey } from './npcArt.js';
+import * as VfxBurst from './VfxBurst.js';
 
 // Parte da cena dos mascotes e da montaria: desenho em pixel, seguir o herói e os efeitos.
 
@@ -318,7 +319,12 @@ export class CompanionSystem {
     }
     if (frame !== this.mountFrame) {
       this.mountFrame = frame;
-      for (const [hx, hy] of horseHits(dir, frame)) this.scene.effects?.spawnDust(left + hx, top + hy, 2, 0x9a9a72);
+      const hits = horseHits(dir, frame);
+      for (const [hx, hy] of hits) this.scene.effects?.spawnDust(left + hx, top + hy, 2, 0x9a9a72);
+      if (hits.length > 0 && moving) {
+        this.scene.audio?.playHorseGallop?.();
+        VfxBurst.spawnDustPuff?.(this.scene, player.x, player.y + 8, { scale: 0.55 });
+      }
     }
   }
 
@@ -400,7 +406,12 @@ export class CompanionSystem {
       }
       if (!best) return;
       this.attackTimer = 0;
-      scene.effects?.spawnHit(best.x, best.y - 8, 0xffd56b, 4);
+      if (this.petId === 'dragonling') {
+        scene.effects?.spawnElementalBurst?.(best.x, best.y - 8, 'fire', { strong: false });
+      } else {
+        VfxBurst.spawnPunchImpact?.(scene, best.x, best.y - 8, { strong: false, scale: 0.72, tint: 0xffd56b });
+        scene.effects?.spawnHit(best.x, best.y - 8, 0xffd56b, 4);
+      }
       scene.damageEnemy(best, Math.max(1, Math.round(player.attack * ability.power)), { color: '#ffd56b' });
     } else if (role === 'heal') {
       this.healTimer += delta;
@@ -409,9 +420,13 @@ export class CompanionSystem {
       this.healTimer = 0;
       const amount = Math.max(1, Math.round(player.maxHealth * ability.power));
       player.health = Math.min(player.maxHealth, player.health + amount);
+      VfxBurst.spawnHealBurst?.(scene, player.x, player.y);
       scene.effects?.spawnDamage(player.x, player.y - 26, amount, '#8affc0');
     } else if (role === 'coins') {
-      scene.coinPickups.update(delta, { x: this.px, y: this.py }, (amount) => scene.collectCoins(amount), false);
+      scene.coinPickups.update(delta, { x: this.px, y: this.py }, (amount) => {
+        VfxBurst.spawnLootFountain?.(scene, this.px, this.py - 4, { scale: 0.55 });
+        scene.collectCoins(amount);
+      }, false);
     }
   }
 }

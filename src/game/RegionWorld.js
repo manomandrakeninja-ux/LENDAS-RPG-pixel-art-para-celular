@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   BLOCKING, BOAT_FARE, DUNGEONS, CAVES_BY_ID, CAVE_NODES, DOCKS, FAST_TRAVEL_COST, FULL_WORLD, NODE_REGROW_DAYS, OASES, OVERWORLD,
-  REGION_INFO, REGION_NODES, ROADS, ROAD_SIGNS, ROOM_COLS, T, TERRAIN_NODES, TILE, TREASURE_SPOTS, VILLAGES, buildTerrainGrid, compass8, dungeonLevelRange, dockPosition, pointOnRoad, regionAt, roadAt, roomAt
+  REGION_INFO, REGION_NODES, ROADS, ROOM_COLS, T, TERRAIN_NODES, TILE, TREASURE_SPOTS, VILLAGES, WORLD_STRUCTURES, buildTerrainGrid, compass8, dungeonLevelRange, dockPosition, pointOnRoad, regionAt, roadAt, roomAt
 } from '../data/worldRegions.js';
 import { VILLAGERS } from '../data/villagers.js';
 import { drawVillager } from '../art/person.js';
@@ -15,6 +15,8 @@ import { drawNpc } from '../art/person.js';
 import { ensureNpcAnims, ensureNpcPortrait, hasNpcSheet, npcOriginY, npcSheetKey } from './npcArt.js';
 import { SPEAKERS } from '../data/story.js';
 import { quantizePixels } from '../art/palette.js';
+import { PixelCanvas } from '../art/pixel.js';
+import { renderQuantizedLightPool } from '../art/light.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { bakedBuilding } from '../art/bakedBuildings.js';
 
@@ -51,7 +53,25 @@ const PROPS = {
   [T.BEACH]: { density: 0.06, list: [['palm-0', 1.5, [8, 6]], ['palm-1', 1.5, [8, 6]], ['sea-rock', 1, [28, 10]], ['big-flower', 0.3], ['flower-tuft-0', 1.5], ['grass-tuft-0', 2], ['beach-flower-0', 0.7], ['beach-flower-1', 0.7], ['shell-0', 0.6], ['shell-1', 0.6], ['sand-ripple-0', 0.8], ['sand-ripple-1', 0.8], ['starfish-0', 0.4], ['starfish-1', 0.4], ['tide-puddle-0', 0.4], ['tide-puddle-1', 0.4], ['broken-anchor', 0.25, [12, 10]], ['spiral-shell', 0.4], ['beach-boulder-0', 0.3, [14, 8]], ['beach-boulder-1', 0.3, [14, 8]], ['sea-foam-0', 0.5], ['sea-foam-1', 0.5], ['pale-stone-0', 0.5], ['pale-stone-1', 0.5], ['tide-rock-0', 0.5, [10, 6]], ['tide-rock-1', 0.5, [10, 6]], ['pink-shell', 0.4], ['driftwood', 0.4], ['beach-gravel', 0.6], ['pale-bark', 0.4], ['wreck-log', 0.3, [30, 9]], ['wet-stone-0', 0.5, [10, 6]], ['wet-stone-1', 0.5, [10, 6]], ['pink-pebble', 0.5], ['sea-grass-0', 0.6], ['sea-grass-1', 0.6], ['shipwreck', 0.2, [30, 12]], ['blue-gray-stone', 0.5, [10, 6]], ['green-beach-stone', 0.5, [10, 6]], ['dry-sea-bush-0', 0.5], ['dry-sea-bush-1', 0.5], ['yellow-beach-stone', 0.5, [10, 6]], ['light-beach-bark', 0.4], ['pale-green-stone', 0.5, [10, 6]], ['rose-beach-stone', 0.5, [10, 6]], ['white-beach-pebble', 0.6], ['pink-sea-bush-0', 0.5], ['pink-sea-bush-1', 0.5], ['long-beach-log', 0.25, [34, 8]], ['colorful-beach-gravel', 0.6], ['lilac-beach-stone', 0.5, [10, 6]], ['green-beach-pebble', 0.6], ['big-shell', 0.35, [10, 8]], ['blue-beach-pebble', 0.6], ['dark-beach-log', 0.25, [30, 9]], ['dark-green-beach-stone', 0.5, [10, 6]], ['coral-beach-flower-0', 0.5], ['coral-beach-flower-1', 0.5], ['gold-beach-pebble', 0.6], ['teal-beach-stone', 0.5, [10, 6]], ['coral-beach-stone', 0.5, [10, 6]], ['coral-beach-pebble', 0.6], ['green-beach-gravel', 0.6], ['turquoise-beach-pebble', 0.6], ['dark-lilac-beach-stone', 0.5, [10, 6]], ['light-lilac-beach-pebble', 0.6], ['light-green-beach-pebble', 0.6], ['muddy-beach-log', 0.25, [30, 9]], ['lilac-beach-flower-0', 0.5], ['lilac-beach-flower-1', 0.5], ['green-beach-flower-0', 0.5], ['green-beach-flower-1', 0.5], ['light-green-beach-stone', 0.5, [10, 6]], ['sea-green-beach-stone', 0.5, [10, 6]], ['sea-green-beach-flower-0', 0.5], ['sea-green-beach-flower-1', 0.5], ['dark-sea-green-beach-stone', 0.5, [10, 6]], ['light-green-beach-flower-0', 0.5], ['light-green-beach-flower-1', 0.5], ['pale-green-beach-flower-0', 0.5], ['pale-green-beach-flower-1', 0.5], ['pale-green-beach-stone', 0.5, [10, 6]], ['pale-lilac-beach-pebble', 0.6], ['pale-coral-beach-stone', 0.5, [10, 6]], ['pale-turquoise-beach-pebble', 0.6], ['pale-sea-green-beach-stone', 0.5, [10, 6]], ['pale-gold-beach-stone', 0.5, [10, 6]], ['pale-pink-beach-pebble', 0.6], ['pale-orange-beach-stone', 0.5, [10, 6]], ['pale-blue-beach-pebble', 0.6], ['pale-lime-beach-stone', 0.5, [10, 6]], ['pale-mint-beach-pebble', 0.6], ['pale-gray-beach-pebble', 0.6], ['pale-lavender-beach-pebble', 0.6], ['pale-ivory-beach-pebble', 0.6], ['pale-peach-beach-pebble', 0.6], ['light-sea-green-beach-pebble', 0.6]] },
   [T.JUNGLE]: { density: 0.17, list: [['palm-0', 1.5, [8, 6]], ['palm-1', 1.5, [8, 6]], ['tropical-bush', 3], ['big-flower', 2], ['sea-rock', 0.4, [28, 10]], ['grass-tuft-0', 3], ['grass-tuft-1', 3], ['flower-tuft-1', 2], ['jungle-flower-0', 0.8], ['jungle-flower-1', 0.8], ['vine-0', 0.7], ['vine-1', 0.7], ['jungle-root-0', 0.5], ['jungle-root-1', 0.5], ['purple-flower-0', 0.6], ['purple-flower-1', 0.6], ['jungle-log', 0.4, [32, 9]], ['purple-shroom-0', 0.4], ['purple-shroom-1', 0.4], ['jungle-bush-0', 0.6], ['jungle-bush-1', 0.6], ['orange-jungle-flower-0', 0.5], ['orange-jungle-flower-1', 0.5], ['yellow-jungle-flower-0', 0.5], ['yellow-jungle-flower-1', 0.5], ['pink-jungle-flower-0', 0.5], ['pink-jungle-flower-1', 0.5], ['coral-jungle-flower-0', 0.5], ['coral-jungle-flower-1', 0.5], ['gold-jungle-flower-0', 0.5], ['gold-jungle-flower-1', 0.5], ['turquoise-jungle-flower-0', 0.5], ['turquoise-jungle-flower-1', 0.5], ['mossy-jungle-log', 0.3, [30, 9]], ['sea-green-jungle-flower-0', 0.5], ['sea-green-jungle-flower-1', 0.5], ['light-green-jungle-flower-0', 0.5], ['light-green-jungle-flower-1', 0.5], ['pale-green-jungle-flower-0', 0.5], ['pale-green-jungle-flower-1', 0.5], ['dark-jungle-pebble', 0.6], ['mossy-jungle-stone', 0.5, [10, 6]]] },
   [T.ASH]: { density: 0.11, list: [['charred-tree', 2, [10, 7]], ['obsidian', 2, [28, 12]], ['lava-vent', 1], ['fire-crystal', 0.8, [14, 8]], ['ash-bush', 2], ['grass-tuft-1', 0.8], ['ash-flower-0', 0.5], ['ash-flower-1', 0.5], ['pebbles-0', 0.5], ['pebbles-1', 0.5], ['ember-0', 0.8], ['ember-1', 0.8], ['obsidian-shard-0', 0.5, [5, 8]], ['obsidian-shard-1', 0.5, [5, 8]], ['ember-flower-0', 0.5], ['ember-flower-1', 0.5], ['lava-rock-0', 0.5, [12, 6]], ['lava-rock-1', 0.5, [12, 6]], ['granite-0', 0.5, [12, 6]], ['granite-1', 0.5, [12, 6]], ['orange-flower-0', 0.5], ['orange-flower-1', 0.5], ['ash-spike-0', 0.5, [5, 10]], ['ash-spike-1', 0.5, [5, 10]], ['red-stone-0', 0.5, [10, 6]], ['red-stone-1', 0.5, [10, 6]], ['hot-ash-0', 0.6], ['hot-ash-1', 0.6], ['ash-crystal-0', 0.4, [5, 8]], ['ash-crystal-1', 0.4, [5, 8]], ['pale-ash-rock', 0.4, [12, 7]], ['small-lava-rock-0', 0.5], ['small-lava-rock-1', 0.5], ['light-ash-gravel', 0.6], ['white-ash-flower-0', 0.5], ['white-ash-flower-1', 0.5], ['ash-log', 0.35, [28, 8]], ['ash-bark', 0.5], ['red-ash-rock', 0.4, [12, 7]], ['orange-ash-flower-0', 0.5], ['orange-ash-flower-1', 0.5], ['dry-ash-bush-0', 0.5], ['dry-ash-bush-1', 0.5], ['pink-ash-flower-0', 0.5], ['pink-ash-flower-1', 0.5], ['flowered-ash-bush-0', 0.4], ['flowered-ash-bush-1', 0.4], ['pale-ash-log', 0.3, [30, 9]], ['yellow-ash-flower-0', 0.5], ['yellow-ash-flower-1', 0.5], ['teal-ash-flower-0', 0.5], ['teal-ash-flower-1', 0.5], ['coral-ash-flower-0', 0.5], ['coral-ash-flower-1', 0.5], ['green-ash-flower-0', 0.5], ['green-ash-flower-1', 0.5], ['sea-green-ash-flower-0', 0.5], ['sea-green-ash-flower-1', 0.5], ['light-green-ash-flower-0', 0.5], ['light-green-ash-flower-1', 0.5], ['light-sea-green-ash-flower-0', 0.5], ['light-sea-green-ash-flower-1', 0.5], ['pale-green-ash-flower-0', 0.5], ['pale-green-ash-flower-1', 0.5]] },
+  [T.AUTUMN]: { density: 0.18, list: [['autumn-tree', 2.6, [14, 9], 'nature'], ['oak-tree', 1.2, [14, 9], 'nature'], ['bush', 1.4, null, 'nature'], ['fallen-log', 0.6, [36, 10]], ['mossy-rock', 0.9, [22, 10]], ['giant-mushroom', 0.7, [10, 6]], ['yellow-flower-0', 1.2], ['yellow-flower-1', 1.2], ['orange-ash-flower-0', 1.0], ['pebbles-0', 0.8]] },
+  [T.CANYON]: { density: 0.09, list: [['desert-rock', 2.0, [36, 12]], ['ruin-pillar', 0.6, [18, 8]], ['ruin-pillar-broken', 0.7, [18, 8]], ['cactus-small', 1.1, [10, 6]], ['dry-bush', 1.8], ['skull', 0.6], ['pebbles-0', 1.2], ['pebbles-1', 1.2]] },
+  [T.CRYSTAL]: { density: 0.14, list: [['ice-crystal', 1.8, [16, 8]], ['cave-crystal', 1.6, [14, 8]], ['mossy-pine-0', 1.2, [10, 7]], ['mossy-rock', 1.0, [22, 10]], ['swamp-shroom', 0.9], ['blue-forest-flower-0', 1.3], ['turquoise-forest-flower-0', 1.1], ['lilac-forest-flower-0', 1.1]] },
+  [T.MIST]: { density: 0.15, list: [['willow', 1.3, [14, 9]], ['mossy-pine-1', 1.5, [10, 7]], ['dead-tree', 0.9, [10, 7]], ['mossy-rock', 1.5, [22, 10]], ['ruin-pillar-broken', 0.6, [18, 8]], ['fern', 2.0], ['lilac-flower-0', 1.2], ['pebbles-0', 1.0]] }
 };
+const VILLAGE_THEME_HOUSE = Object.freeze({
+  vale: ['bakery-herbalist', 'tavern', 'bakery-herbalist'],
+  outono: ['tavern', 'bakery-herbalist', 'tavern'],
+  antiga: ['town-hall', 'bakery-herbalist', 'tavern'],
+  brejo: ['harbor-house', 'harbor-house', 'bakery-herbalist'],
+  gelo: ['nordic-lodge', 'nordic-lodge', 'nordic-lodge'],
+  canion: ['oasis-bazaar', 'bakery-herbalist', 'oasis-bazaar'],
+  areia: ['oasis-bazaar', 'oasis-bazaar', 'oasis-bazaar'],
+  cristal: ['town-hall', 'bakery-herbalist', 'town-hall'],
+  esmeralda: ['harbor-house', 'harbor-house', 'oasis-bazaar'],
+  brasa: ['volcanic-bastion', 'bakery-herbalist', 'volcanic-bastion'],
+  brumas: ['nordic-lodge', 'harbor-house', 'nordic-lodge']
+});
+const LIT_STRUCTURES = new Set(['arcane-spire', 'coastal-lighthouse', 'volcanic-bastion', 'tavern', 'bakery-herbalist', 'nordic-lodge', 'town-hall']);
 const NODE_DENSITY = 0.011;
 // Objetos que brilham no escuro (iluminam a noite e as cavernas).
 const GLOWING_PROPS = new Set(['cave-crystal', 'lava-vent', 'fire-crystal', 'ice-crystal', 'swamp-shroom']);
@@ -229,10 +249,13 @@ export class RegionWorld {
     this.buildValeFinish(pathCells, cols, rows);
   }
 
-  /** Remove o fundo verde opaco de vale-paths para eliminar a emenda quadrada sobre a grama Wang nova. */
+  /**
+   * Remove o fundo verde opaco de vale-paths (elimina a emenda quadrada sobre a grama Wang nova)
+   * e suaviza a moldura de 1 px nas bordas de terra de cada quadro 48×48 para acabar com a grade marrom.
+   */
   buildAlphaValePaths() {
     const scene = this.scene;
-    const outKey = 'vale-paths-alpha';
+    const outKey = 'vale-paths-alpha-v2';
     if (scene.textures.exists(outKey)) return outKey;
     const source = scene.textures.get('vale-paths').getSourceImage();
     const w = source.width;
@@ -246,14 +269,41 @@ export class RegionWorld {
     const dirt = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i += 1) {
       const o = i * 4;
-      // Pixels de terra têm canal vermelho nitidamente acima do verde e azul (mesmo critério dos testes).
       if (d[o + 3] > 0 && d[o] > d[o + 1] + 12 && d[o] > d[o + 2] + 25) {
         dirt[i] = 1;
       } else {
         d[o + 3] = 0;
       }
     }
-    // Sombra fina de barranco (1 px dentro da terra encostado na grama transparente) dentro de cada quadro 48×48.
+    // 1. Cura a borda de 1 px de cada ladrilho 48×48 onde há terra contínua: copia a cor do vizinho interno
+    //    para eliminar completamente as linhas de grade 48×48 nos caminhos largos de terra.
+    const cols = Math.floor(w / TILE);
+    const rows = Math.floor(h / TILE);
+    for (let ty = 0; ty < rows; ty += 1) {
+      const y0 = ty * TILE;
+      for (let tx = 0; tx < cols; tx += 1) {
+        const x0 = tx * TILE;
+        const copyFrom = (dx, dy, sx, sy) => {
+          const di = (dy * w + dx);
+          const si = (sy * w + sx);
+          if (!dirt[di] || !dirt[si]) return;
+          d[di * 4] = d[si * 4];
+          d[di * 4 + 1] = d[si * 4 + 1];
+          d[di * 4 + 2] = d[si * 4 + 2];
+        };
+        for (let k = 1; k < TILE - 1; k += 1) {
+          copyFrom(x0 + k, y0, x0 + k, y0 + 1);
+          copyFrom(x0 + k, y0 + TILE - 1, x0 + k, y0 + TILE - 2);
+          copyFrom(x0, y0 + k, x0 + 1, y0 + k);
+          copyFrom(x0 + TILE - 1, y0 + k, x0 + TILE - 2, y0 + k);
+        }
+        copyFrom(x0, y0, x0 + 1, y0 + 1);
+        copyFrom(x0 + TILE - 1, y0, x0 + TILE - 2, y0 + 1);
+        copyFrom(x0, y0 + TILE - 1, x0 + 1, y0 + TILE - 2);
+        copyFrom(x0 + TILE - 1, y0 + TILE - 1, x0 + TILE - 2, y0 + TILE - 2);
+      }
+    }
+    // 2. Sombra fina de barranco (1 px dentro da terra encostado na grama transparente) dentro de cada quadro 48×48.
     for (let y = 0; y < h; y += 1) {
       const ly = y % TILE;
       for (let x = 0; x < w; x += 1) {
@@ -390,16 +440,31 @@ export class RegionWorld {
       this.addHint(captain, position.x - 30, position.y - (painted ? 64 : 40), dock.name);
       scene.hudCamera?.ignore([pier, boat, captain]);
     }
-    // Placas de sinalização ao longo das estradas (indicam o destino e a distância).
-    for (const sign of ROAD_SIGNS) {
-      if (!scene.textures.exists('biome')) continue;
-      const sprite = scene.add.image(sign.x, sign.y, 'biome', 'signpost').setOrigin(0.5, 0.9).setDepth(sign.y);
-      scene.hudCamera?.ignore(sprite);
-      this.features.push({ type: 'sign', sign, x: sign.x, y: sign.y + 4, sprite, label: `LER PLACA • ${sign.label}` });
-      this.addHint(sprite, sign.x, sign.y - Math.round(sprite.displayHeight * 0.9) - 10, sign.label);
-    }
-    // Moradores dos vilarejos nomeados: ficam parados perto das casas e conversam com E.
+    // Placas de direção ('signpost') removidas do mundo visual a pedido do usuário (mantém caminhos limpos e legíveis).
+    // Estruturas monumentais dos 11 biomas (Castelo, Pirâmide, Espiral Arcana, Faróis, Bastião, Pontes...).
+    this.createMonumentalStructures();
+    // Moradores e praças pavimentadas dos 12 vilarejos nomeados: ficam parados na praça e conversam com E.
+    const villagePadKey = this.ensureStonePadTexture('village-plaza-pad', 196, 138);
+    const villagePoolKey = this.ensureStructurePoolTexture();
     VILLAGES.forEach((village, index) => {
+      const plazaPad = scene.add.image(village.x, village.y + 4, villagePadKey)
+        .setOrigin(0.5, 0.5)
+        .setDepth(-998.5);
+      plazaPad.skipBillboard = true;
+      const plazaGlow = scene.add.image(village.x - 42, village.y + 18, villagePoolKey)
+        .setOrigin(0.5, 0.5)
+        .setScale(0.85, 0.85)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(-998.2)
+        .setAlpha(0.24);
+      plazaGlow.skipBillboard = true;
+      scene.hudCamera?.ignore([plazaPad, plazaGlow]);
+      if (scene.textures.exists('biome') && scene.textures.get('biome').has('village-lantern-lit')) {
+        const lantern = scene.add.image(village.x - 42, village.y + 22, 'biome', 'village-lantern-lit')
+          .setOrigin(0.5, 0.94)
+          .setDepth(village.y + 24);
+        scene.hudCamera?.ignore(lantern);
+      }
       const def = VILLAGERS[index % VILLAGERS.length];
       for (const frame of [0, 1]) {
         const key = `villager-${village.id}-${frame}`;
@@ -559,7 +624,118 @@ export class RegionWorld {
     else if (feature.type === 'traveler') this.talkToTraveler(feature.traveler);
     else if (feature.type === 'bed') this.scene.sleepAtBed(feature.village);
     else if (feature.type === 'rune') this.scene.touchRuneStone(feature.village);
+    else if (feature.type === 'structure') this.inspectStructure(feature.structure);
     return true;
+  }
+
+  /** Textura circular de praça/fundação de pedra encaixada (sem blur, 100% na paleta) para vilas e monumentos. */
+  ensureStonePadTexture(key, width, height) {
+    const scene = this.scene;
+    if (scene.textures.exists(key)) return key;
+    const c = new PixelCanvas(width, height);
+    const cx = width / 2;
+    const cy = height / 2;
+    const rx = width / 2 - 4;
+    const ry = height / 2 - 4;
+    for (let y = 2; y < height - 2; y += 1) {
+      for (let x = 2; x < width - 2; x += 1) {
+        const nx = (x - cx) / rx;
+        const ny = (y - cy) / ry;
+        const r = Math.hypot(nx, ny);
+        if (r > 1.03) continue;
+        if (r > 0.97) { c.pixel(x, y, '#391f21', 210); continue; }
+        const onCurb = r > 0.85;
+        const brickX = Math.floor(x / 10);
+        const brickY = Math.floor(y / 7);
+        const mortar = (y % 7 === 0) || ((x + (brickY % 2) * 5) % 10 === 0);
+        if (mortar) { c.pixel(x, y, '#391f21', 235); continue; }
+        const roll = hash(brickX, brickY, 611);
+        let col = onCurb ? '#918275' : roll > 0.55 ? '#918275' : roll > 0.25 ? '#775c5b' : '#ad7954';
+        if (y % 7 === 1) col = onCurb ? '#b4b4b4' : '#cba36f';
+        c.pixel(x, y, col, 245);
+      }
+    }
+    const tex = scene.textures.createCanvas(key, width, height);
+    tex.getContext().putImageData(new ImageData(c.data, width, height), 0, 0);
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    tex.refresh();
+    return key;
+  }
+
+  ensureStructurePoolTexture() {
+    const scene = this.scene;
+    const key = 'structure-warm-pool';
+    if (scene.textures.exists(key)) return key;
+    const data = renderQuantizedLightPool(140, 96, 'lantern', { steps: 5, maxAlpha: 135 });
+    const tex = scene.textures.createCanvas(key, 140, 96);
+    tex.getContext().putImageData(new ImageData(data, 140, 96), 0, 0);
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    tex.refresh();
+    return key;
+  }
+
+  /** Monta as 16 estruturas monumentais (Castelo, Pirâmide, Espiral Arcana, Faróis, Bastião, Pontes). */
+  createMonumentalStructures() {
+    const scene = this.scene;
+    const hasStructures = scene.textures.exists('structures');
+    const structTex = hasStructures ? scene.textures.get('structures') : null;
+    const padKey = this.ensureStonePadTexture('monument-stone-pad', 180, 122);
+    const poolKey = this.ensureStructurePoolTexture();
+    this.structureSprites = [];
+    for (const structure of WORLD_STRUCTURES) {
+      const { x, y, spriteKey, radius, solid } = structure;
+      const padScale = Math.max(0.78, Math.min(1.35, (radius || 84) / 88));
+      const pad = scene.add.image(x, y - 4, padKey)
+        .setOrigin(0.5, 0.5)
+        .setScale(padScale)
+        .setDepth(-998.4);
+      pad.skipBillboard = true;
+      // Sombra de oclusão 2.5D na base do monumento para ancorar o prédio no terreno.
+      const aoShadow = scene.add.ellipse(x, y - 2, Math.round((radius || 84) * 1.45), Math.round((radius || 84) * 0.56), 0x1a1932, 0.34)
+        .setDepth(-997.4);
+      aoShadow.skipBillboard = true;
+      const ignoreList = [pad, aoShadow];
+      let sprite = null;
+      if (structTex?.has(spriteKey)) {
+        sprite = scene.add.image(x, y, 'structures', spriteKey)
+          .setOrigin(0.5, 0.88)
+          .setDepth(y + 12);
+        this.structureSprites.push(sprite);
+        ignoreList.push(sprite);
+      }
+      if (LIT_STRUCTURES.has(spriteKey)) {
+        const pool = scene.add.image(x, y - 6, poolKey)
+          .setOrigin(0.5, 0.5)
+          .setScale(padScale * 1.1, padScale)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(-998.2)
+          .setAlpha(0.24);
+        pool.skipBillboard = true;
+        ignoreList.push(pool);
+      }
+      if (solid) {
+        const bw = Math.max(44, Math.round((radius || 80) * 0.86));
+        const bh = Math.max(24, Math.round((radius || 80) * 0.42));
+        scene.obstacles?.add(x, y - Math.round(bh * 0.5), bw, bh);
+      }
+      scene.hudCamera?.ignore(ignoreList);
+      const interactY = y + Math.round((radius || 80) * 0.45);
+      this.features.push({ type: 'structure', structure, x, y: interactY, sprite, label: `OBSERVAR • ${structure.name}` });
+      if (sprite) this.addHint(sprite, x, y - Math.round(sprite.displayHeight * 0.9) - 10, structure.name);
+    }
+  }
+
+  inspectStructure(structure) {
+    const scene = this.scene;
+    const discKey = `estrutura:${structure.id}`;
+    if (!this.discovered.has(discKey)) {
+      this.discovered.add(discKey);
+      scene.campaign?.ui?.toast?.(`Marco descoberto: ${structure.name}`, 'gold');
+      scene.grantExperience?.(25, true);
+      scene.save?.();
+    }
+    scene.ui?.showMessage(`🏛️ ${structure.name}: ${structure.banner}`);
+    scene.audio?.playPick?.();
   }
 
   /** Viajante na estrada: 1 presente grátis por dia; depois abre a lojinha itinerante. */
@@ -1049,7 +1225,11 @@ export class RegionWorld {
     const { under } = this.layout;
     const props = [];
     const nodes = [];
-    const avoid = this.features.map((feature) => ({ x: feature.x, y: feature.y }));
+    const avoid = [
+      ...this.features.map((feature) => ({ x: feature.x, y: feature.y })),
+      ...WORLD_STRUCTURES.map((structure) => ({ x: structure.x, y: structure.y })),
+      ...VILLAGES.map((village) => ({ x: village.x, y: village.y }))
+    ];
     const nearAvoid = (x, y, range) => avoid.some((point) => Math.abs(point.x - x) < range && Math.abs(point.y - y) < range);
     for (let row = cy * CHUNK; row < Math.min(rows, (cy + 1) * CHUNK); row += 1) {
       for (let col = cx * CHUNK; col < Math.min(cols, (cx + 1) * CHUNK); col += 1) {
@@ -1095,7 +1275,7 @@ export class RegionWorld {
           let entry = pick(table.list, hash(col, row, 202));
           // Coqueiros em volta dos oásis.
           if (kind === T.SAND && OASES.some((oasis) => Math.hypot(x - oasis.x, y - oasis.y) < oasis.r + 120)) entry = ['palm-0', 1, [8, 6]];
-          props.push({ frame: entry[0], x, y, solid: entry[2] ?? null });
+          props.push({ frame: entry[0], x, y, solid: entry[2] ?? null, atlas: entry[3] ?? 'biome' });
           continue;
         }
         const nodeTable = TERRAIN_NODES[kind];
@@ -1104,18 +1284,28 @@ export class RegionWorld {
         }
       }
     }
-    // Casas dos vilarejos nomeados (sólidas): entram no bloco onde ficam.
+    // Casas temáticas dos 12 vilarejos nomeados (usa arquitetura Nano Banana de 'structures' com fallback seguro).
     const chunkLeft = cx * CHUNK * TILE;
     const chunkTop = cy * CHUNK * TILE;
     const chunkRight = chunkLeft + CHUNK * TILE;
     const chunkBottom = chunkTop + CHUNK * TILE;
+    const hasStructures = this.scene.textures.exists('structures');
     for (const village of VILLAGES) {
-      for (const [dx, dy] of village.houses) {
+      const paletteFrames = VILLAGE_THEME_HOUSE[village.theme ?? village.region] ?? VILLAGE_THEME_HOUSE.vale;
+      village.houses.forEach(([dx, dy], hIdx) => {
         const x = village.x + dx;
         const y = village.y + dy;
-        if (x < chunkLeft - 60 || x > chunkRight + 60 || y < chunkTop - 60 || y > chunkBottom + 60) continue;
-        props.push({ frame: 'village-house', x, y, solid: [36, 14] });
-      }
+        if (x < chunkLeft - 80 || x > chunkRight + 80 || y < chunkTop - 80 || y > chunkBottom + 80) return;
+        const frame = hasStructures ? paletteFrames[hIdx % paletteFrames.length] : 'village-house';
+        props.push({
+          frame,
+          atlas: hasStructures ? 'structures' : 'biome',
+          scale: hasStructures ? 0.62 : 1,
+          x,
+          y,
+          solid: hasStructures ? [62, 26] : [36, 14]
+        });
+      });
     }
     // As transições entre regiões são franjas na camada de cima do chão (buildTilemap).
     return { props, nodes };
@@ -1172,7 +1362,11 @@ export class RegionWorld {
     const created = [];
     for (const prop of chunk.plan.props) {
       if (prop.decor && this.decorBlocked(prop.x, prop.y)) continue;
-      const image = scene.add.image(prop.x, prop.y, prop.atlas ?? 'biome', prop.frame).setOrigin(0.5, 0.92).setDepth(prop.flat ? -997 : prop.y);
+      const image = scene.add.image(prop.x, prop.y, prop.atlas ?? 'biome', prop.frame)
+        .setOrigin(0.5, 0.92)
+        .setScale(prop.scale ?? 1)
+        .setDepth(prop.flat ? -997 : prop.y);
+      if (prop.flat) image.skipBillboard = true;
       image.castsShadow = Boolean(prop.solid);
       created.push(image);
       if (prop.solid) chunk.bodies.push(scene.obstacles.add(prop.x, prop.y - prop.solid[1] / 2, prop.solid[0], prop.solid[1]));

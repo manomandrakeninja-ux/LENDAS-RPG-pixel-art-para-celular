@@ -87,8 +87,8 @@ test('pickDef respeita nível mínimo e nearestRoad acha a estrada do acampament
 
 // ---------- curiosidades ----------
 
-test('curiosidades: 21 pontos em terreno andável, descoberta, rumores e marcos', () => {
-  assert.equal(CURIOSITIES.length, 21);
+test('curiosidades: 33 pontos (11 biomas x 3) em terreno andável, descoberta, rumores e marcos', () => {
+  assert.equal(CURIOSITIES.length, 33);
   for (const c of CURIOSITIES) {
     assert.ok(!BLOCKING.has(terrainAt(c.x, c.y)), `${c.id} fora de terreno bloqueante`);
     assert.ok(CURIOSITIES_BY_ID[c.id] === c);
@@ -118,8 +118,8 @@ test('curiosidades: 21 pontos em terreno andável, descoberta, rumores e marcos'
 
 // ---------- faróis (waylights) ----------
 
-test('waylights: um por região de superfície, bônus de XP e save', () => {
-  assert.equal(WAYLIGHTS.length, 7);
+test('waylights: um por região de superfície (11 biomas), bônus de XP e save', () => {
+  assert.equal(WAYLIGHTS.length, 11);
   for (const w of WAYLIGHTS) {
     assert.ok(WAYLIGHTS_BY_REGION[w.region] === w);
     assert.ok(!BLOCKING.has(terrainAt(w.x, w.y)), `${w.region} em terreno andável`);
@@ -133,7 +133,7 @@ test('waylights: um por região de superfície, bônus de XP e save', () => {
   assert.ok(Math.abs(t.xpMultiplier('vale') - (1 + WAYLIGHT_BONUS_XP)) < 1e-9);
   assert.equal(t.encounterMultiplier('vale'), 0.5);
   assert.equal(t.count, 1);
-  assert.equal(t.total, 7);
+  assert.equal(t.total, 11);
   const restored = new WaylightTracker(t.serialize());
   assert.equal(restored.isLit('vale'), true);
   assert.equal(new WaylightTracker({ lit: ['mar'] }).count, 0); // região inválida ignorada

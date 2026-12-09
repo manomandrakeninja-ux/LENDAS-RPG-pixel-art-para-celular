@@ -9,9 +9,10 @@ import { VillageAtmosphere } from '../art/villageAtmosphere.js';
 
 // Roxo-azulado da paleta-mestre (#1a1932): a sombra longa nunca fica cinza lavada.
 const SHADOW_COLOR = 0x1a1932;
-// A sombra longa reforça a direção do sol; quem ancora o objeto no chão é a sombra de contato.
-const LONG_LENGTH = 0.82;
-const LONG_ALPHA = 0.82;
+// Sombra projetada 2.5D mais firme e ancorada no chão (realça relevo de prédios, árvores e monumentos).
+const LONG_LENGTH = 0.88;
+const LONG_ALPHA = 0.88;
+const CLOUD_SHADOW_KEY = 'diorama-cloud-shadow';
 // Sombra de contato: elipse quantizada em 2 tons (núcleo #1a1932 a ~58 %, borda #2a2f4e a ~34 %).
 const CONTACT_CORE = [26, 25, 50, 0.58];
 const CONTACT_EDGE = [42, 47, 78, 0.34];
@@ -65,10 +66,52 @@ export class ShadowSystem {
     scene.scale.on('resize', this.onResize);
     fitScreenRect(this.grade, scene.cameras.main, scene.scale.width, scene.scale.height);
 
-    // Praça de calçamento, adereços da vila, piscinas de lampião e poeira dourada.
+    // Praça de calçamento, adereços da vila, piscinas de lampião e partículas por bioma.
     this.villageAtmosphere = new VillageAtmosphere(scene, this);
 
+    // Sombras de nuvens 2.5D deslizando suavemente sobre o terreno (apenas 4 sprites, 0 custo no modo Leve).
+    this.cloudShadows = this.createCloudShadows(scene);
+
+    // Registra as 16 estruturas monumentais para projetarem sombra direcional 2.5D.
+    if (scene.regionWorld?.structureSprites?.length) {
+      this.register(scene.regionWorld.structureSprites);
+    }
+
     scene.events?.once?.('shutdown', () => this.destroy());
+  }
+
+  createCloudShadows(scene) {
+    if (!scene.textures.exists(CLOUD_SHADOW_KEY)) {
+      const w = 144;
+      const h = 84;
+      const tex = scene.textures.createCanvas(CLOUD_SHADOW_KEY, w, h);
+      const ctx = tex.getContext();
+      const img = ctx.createImageData(w, h);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const d1 = Math.hypot((x - w * 0.42) / (w * 0.36), (y - h * 0.52) / (h * 0.36));
+          const d2 = Math.hypot((x - w * 0.64) / (w * 0.28), (y - h * 0.46) / (h * 0.32));
+          const d = Math.min(d1, d2);
+          if (d >= 1) continue;
+          const a = d < 0.55 ? 200 : ((x + y) & 1) ? 120 : 60;
+          img.data.set([26, 25, 50, a], (y * w + x) * 4);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      tex.refresh();
+    }
+    const clouds = [];
+    for (let i = 0; i < 4; i += 1) {
+      const img = scene.add.image(0, 0, CLOUD_SHADOW_KEY)
+        .setOrigin(0.5, 0.5)
+        .setScale(2.1 + (i % 2) * 0.6, 1.8 + (i % 2) * 0.4)
+        .setDepth(-996)
+        .setAlpha(0.075);
+      img.skipBillboard = true;
+      clouds.push({ img, ox: (i - 1.5) * 340, oy: ((i * 197) % 420) - 210, speed: 12 + i * 3 });
+      scene.hudCamera?.ignore(img);
+    }
+    return clouds;
   }
 
   /** Permite ao CameraRig informar o ângulo atual da câmera (radianos). */
@@ -80,6 +123,7 @@ export class ShadowSystem {
   setProfile(profile) {
     this.simple = Boolean(profile.simpleShadows);
     this.villageAtmosphere?.setSimple?.(this.simple);
+    for (const c of this.cloudShadows ?? []) c.img.setVisible(!this.simple);
     this.timer = 0;
   }
 
@@ -180,11 +224,24 @@ export class ShadowSystem {
   }
 
   update(delta, timeState) {
-    // Atualiza piscinas de lampião e partículas leves a ~15 Hz (suave e super barato no celular).
+    // Atualiza piscinas de lampião, partículas por bioma e nuvens 2.5D a ~15 Hz (barato no celular).
     this.atmosphereTimer -= delta;
     if (this.atmosphereTimer <= 0) {
       this.atmosphereTimer = this.simple ? 250 : 66;
-      this.villageAtmosphere?.update?.(this.scene.time?.now ?? 0, timeState);
+      const now = this.scene.time?.now ?? 0;
+      this.villageAtmosphere?.update?.(now, timeState);
+      const showClouds = !this.simple && !this.scene.regionWorld?.underground && (timeState?.lightLevel ?? 0) < 0.45;
+      const px = this.scene.player?.x ?? 1440;
+      const py = this.scene.player?.y ?? 1080;
+      const t = now / 1000;
+      for (const c of this.cloudShadows ?? []) {
+        if (!c.img.active) continue;
+        c.img.setVisible(showClouds);
+        if (!showClouds) continue;
+        const dx = (((c.ox + t * c.speed) % 1200) + 1800) % 1200 - 600;
+        const dy = (((c.oy + t * c.speed * 0.25) % 800) + 1200) % 800 - 400;
+        c.img.setPosition(px + dx, py + dy).setAlpha(0.075 * (1 - (timeState?.lightLevel ?? 0) * 1.5));
+      }
     }
 
     this.timer -= delta;
@@ -234,6 +291,8 @@ export class ShadowSystem {
     }
     this.villageAtmosphere?.destroy?.();
     this.villageAtmosphere = null;
+    for (const c of this.cloudShadows ?? []) c.img?.destroy?.();
+    this.cloudShadows = [];
     for (const shadow of this.entries.values()) shadow?.destroy?.();
     for (const contact of this.contacts.values()) contact?.destroy?.();
     this.entries.clear();

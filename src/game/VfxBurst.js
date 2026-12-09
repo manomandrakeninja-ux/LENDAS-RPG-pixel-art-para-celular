@@ -23,7 +23,23 @@ export const VFX_ATLAS_FRAMES = Object.freeze({
   levelUpPillar: 'levelup-pillar',
   healBurst: 'heal-burst',
   furyRing: 'fury-ring',
-  portalSwirl: 'portal-swirl'
+  portalSwirl: 'portal-swirl',
+  dustPuff: 'dust-puff',
+  woodChop: 'wood-chop',
+  miningSparks: 'mining-sparks',
+  lootFountain: 'loot-fountain',
+  magmaEruption: 'magma-eruption',
+  poisonSplash: 'poison-splash',
+  holyNova: 'holy-nova',
+  voidBurst: 'void-burst',
+  dashStreak: 'dash-streak',
+  chimneySmoke: 'chimney-smoke',
+  forgeSparks: 'forge-sparks',
+  potionBubbles: 'potion-bubbles',
+  autumnSwirl: 'autumn-swirl',
+  arcaneRunes: 'arcane-runes',
+  snowSwirl: 'snow-swirl',
+  questBurst: 'quest-burst'
 });
 
 function hasVfxFrame(scene, frame) {
@@ -294,6 +310,319 @@ export function spawnPortalSwirl(scene, x, y, { duration = 700, scale = 1.1, dep
     alpha: 0,
     duration,
     ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+// ---------- Ultra VFX Pack 2 (Ambiente, Coleta, Elemental & Celebração) ----------
+
+/** Nuvem de poeira de passo, esquiva, galope ou pouso. */
+export function spawnDustPuff(scene, x, y, { scale = 0.72, tint = null, flipX = false, depth = OVERLAY_DEPTH + 4180 } = {}) {
+  if (!hasVfxFrame(scene, 'dust-puff')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'dust-puff').setOrigin(0.5, 0.85).setFlipX(flipX).setScale(0.55 * scale), {
+    depth,
+    billboard: true,
+    tint
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.05 * scale,
+    y: y - 8 * scale,
+    alpha: 0,
+    duration: 320,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Lascas de madeira e folhas voando ao cortar árvores. */
+export function spawnWoodChop(scene, x, y, { scale = 0.9, depth = OVERLAY_DEPTH + 4214 } = {}) {
+  if (!hasVfxFrame(scene, 'wood-chop')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'wood-chop').setOrigin(0.5).setScale(0.5 * scale), {
+    depth,
+    billboard: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.12 * scale,
+    y: y - 10,
+    rotation: 0.25,
+    alpha: 0,
+    duration: 310,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Faíscas douradas e pedregulhos ao minerar pedras/minérios. */
+export function spawnMiningSparks(scene, x, y, { scale = 0.92, depth = OVERLAY_DEPTH + 4216 } = {}) {
+  if (!hasVfxFrame(scene, 'mining-sparks')) return null;
+  const img = prep(scene, scene.add.image(x, y + 4, 'vfx', 'mining-sparks').setOrigin(0.5, 0.85).setScale(0.55 * scale), {
+    depth,
+    billboard: true,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.18 * scale,
+    y: y - 6,
+    alpha: 0,
+    duration: 280,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Fonte de moedas douradas e estrelas ao abrir baús ou derrubar tesouros. */
+export function spawnLootFountain(scene, x, y, { scale = 0.92, depth = OVERLAY_DEPTH + 4224 } = {}) {
+  if (!hasVfxFrame(scene, 'loot-fountain')) return null;
+  const img = prep(scene, scene.add.image(x, y + 4, 'vfx', 'loot-fountain').setOrigin(0.5, 0.85).setScale(0.45 * scale), {
+    depth,
+    billboard: true,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.15 * scale,
+    y: y - 14,
+    alpha: 0,
+    duration: 520,
+    ease: 'Cubic.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Erupção vulcânica de magma com rochas incandescentes. */
+export function spawnMagmaEruption(scene, x, y, { scale = 1.08, depth = OVERLAY_DEPTH + 4222 } = {}) {
+  if (!hasVfxFrame(scene, 'magma-eruption')) return null;
+  const img = prep(scene, scene.add.image(x, y + 6, 'vfx', 'magma-eruption').setOrigin(0.5, 0.88).setScale(0.55 * scale), {
+    depth,
+    billboard: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.25 * scale,
+    y: y - 6,
+    alpha: 0,
+    duration: 420,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Explosão tóxica de veneno esmeralda. */
+export function spawnPoisonSplash(scene, x, y, { scale = 0.96, depth = OVERLAY_DEPTH + 4216 } = {}) {
+  if (!hasVfxFrame(scene, 'poison-splash')) return null;
+  const img = prep(scene, scene.add.image(x, y + 4, 'vfx', 'poison-splash').setOrigin(0.5, 0.82).setScale(0.5 * scale), {
+    depth,
+    billboard: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.18 * scale,
+    y: y - 10,
+    alpha: 0,
+    duration: 380,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Nova sagrada dourada radiante. */
+export function spawnHolyNova(scene, x, y, { scale = 1.0, depth = OVERLAY_DEPTH + 4224 } = {}) {
+  if (!hasVfxFrame(scene, 'holy-nova')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'holy-nova').setOrigin(0.5).setScale(0.45 * scale), {
+    depth,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.32 * scale,
+    rotation: 0.4,
+    alpha: 0,
+    duration: 340,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Implosão abissal de vazio roxo-escuro. */
+export function spawnVoidBurst(scene, x, y, { scale = 1.05, depth = OVERLAY_DEPTH + 4218 } = {}) {
+  if (!hasVfxFrame(scene, 'void-burst')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'void-burst').setOrigin(0.5).setScale(1.18 * scale), {
+    depth
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 0.35 * scale,
+    rotation: -Math.PI * 0.9,
+    alpha: 0,
+    duration: 340,
+    ease: 'Quad.easeIn',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Rastro veloz de esquiva/investida alinhado ao ângulo do movimento. */
+export function spawnDashStreak(scene, x, y, angle = 0, { scale = 1.0, tint = null, depth = OVERLAY_DEPTH + 4186 } = {}) {
+  if (!hasVfxFrame(scene, 'dash-streak')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'dash-streak').setOrigin(0.65, 0.5).setRotation(angle).setScale(0.85 * scale, 0.72 * scale), {
+    depth,
+    additive: true,
+    tint
+  });
+  scene.tweens.add({
+    targets: img,
+    scaleX: 1.25 * scale,
+    scaleY: 0.45 * scale,
+    alpha: 0,
+    duration: 210,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Fumaça suave subindo de chaminés, forjas ou fogueiras. */
+export function spawnChimneySmoke(scene, x, y, { scale = 0.75, depth = OVERLAY_DEPTH + 4160 } = {}) {
+  if (!hasVfxFrame(scene, 'chimney-smoke')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'chimney-smoke').setOrigin(0.5, 0.9).setScale(0.45 * scale).setAlpha(0.75), {
+    depth,
+    billboard: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.15 * scale,
+    x: x + 10,
+    y: y - 28 * scale,
+    alpha: 0,
+    duration: 950,
+    ease: 'Sine.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Chuva de faíscas de bigorna ao forjar, aprimorar ou construir. */
+export function spawnForgeSparks(scene, x, y, { scale = 0.96, depth = OVERLAY_DEPTH + 4220 } = {}) {
+  if (!hasVfxFrame(scene, 'forge-sparks')) return null;
+  const img = prep(scene, scene.add.image(x, y + 6, 'vfx', 'forge-sparks').setOrigin(0.5, 0.88).setScale(0.5 * scale), {
+    depth,
+    billboard: true,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.22 * scale,
+    y: y - 8,
+    alpha: 0,
+    duration: 360,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Corações e bolhas brilhantes de poções/cura/afeto de mascote. */
+export function spawnPotionBubbles(scene, x, y, { scale = 0.85, depth = OVERLAY_DEPTH + 4222 } = {}) {
+  if (!hasVfxFrame(scene, 'potion-bubbles')) return null;
+  const img = prep(scene, scene.add.image(x, y - 6, 'vfx', 'potion-bubbles').setOrigin(0.5).setScale(0.5 * scale), {
+    depth,
+    billboard: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.05 * scale,
+    y: y - 26,
+    alpha: 0,
+    duration: 540,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Redemoinho de folhas douradas de outono. */
+export function spawnAutumnSwirl(scene, x, y, { scale = 0.95, depth = OVERLAY_DEPTH + 4196 } = {}) {
+  if (!hasVfxFrame(scene, 'autumn-swirl')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'autumn-swirl').setOrigin(0.5).setScale(0.55 * scale), {
+    depth
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.22 * scale,
+    rotation: 1.1,
+    alpha: 0,
+    duration: 480,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Cristais e runas arcanas flutuando em brilho ciano-violeta. */
+export function spawnArcaneRunes(scene, x, y, { scale = 0.92, depth = OVERLAY_DEPTH + 4218 } = {}) {
+  if (!hasVfxFrame(scene, 'arcane-runes')) return null;
+  const img = prep(scene, scene.add.image(x, y - 4, 'vfx', 'arcane-runes').setOrigin(0.5).setScale(0.55 * scale), {
+    depth,
+    billboard: true,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.12 * scale,
+    y: y - 22,
+    alpha: 0,
+    duration: 520,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Rajada congelante de neve e flocos de gelo. */
+export function spawnSnowSwirl(scene, x, y, { scale = 0.98, depth = OVERLAY_DEPTH + 4214 } = {}) {
+  if (!hasVfxFrame(scene, 'snow-swirl')) return null;
+  const img = prep(scene, scene.add.image(x, y, 'vfx', 'snow-swirl').setOrigin(0.5).setScale(0.55 * scale), {
+    depth,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.25 * scale,
+    rotation: 0.75,
+    alpha: 0,
+    duration: 420,
+    ease: 'Quad.easeOut',
+    onComplete: () => img.destroy()
+  });
+  return img;
+}
+
+/** Estrela dourada festiva de missão concluída / conquista desbloqueada. */
+export function spawnQuestBurst(scene, x, y, { scale = 1.15, depth = OVERLAY_DEPTH + 4228 } = {}) {
+  if (!hasVfxFrame(scene, 'quest-burst')) return null;
+  const img = prep(scene, scene.add.image(x, y - 8, 'vfx', 'quest-burst').setOrigin(0.5).setScale(0.45 * scale), {
+    depth,
+    billboard: true,
+    additive: true
+  });
+  scene.tweens.add({
+    targets: img,
+    scale: 1.32 * scale,
+    y: y - 24,
+    alpha: 0,
+    duration: 560,
+    ease: 'Back.easeOut',
     onComplete: () => img.destroy()
   });
   return img;

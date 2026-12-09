@@ -1291,6 +1291,368 @@ function buildSfxCatalog() {
       mixInto(out, synthHorn(noteFreq('E3'), 0.58, sr, { brightness: 0.45 }), Math.round(0.24 * sr), 0.58);
       mixInto(out, synthPluck(noteFreq('E3'), 0.60, sr, rand, { brightness: 0.32, decay: 0.994 }), Math.round(0.22 * sr), 0.36);
       return masterBuffer(addRoomReverb(out, sr, 0.30, 0.55), sr, 0.82, 30);
+    },
+
+    // --- ULTRA SFX EXPANSION (16 NEW TACTILE SOUNDS) ---
+    'sfx-wood-chop': () => {
+      const rand = mulberry32(201);
+      const n = Math.round(0.24 * sr);
+      const out = new Float64Array(n);
+      const splinter = new Float64Array(n);
+      let ph = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        // Hollow wooden trunk thwack + axe bite
+        const f = 260 * Math.exp(-t * 20) + 92;
+        ph += (2 * Math.PI * f) / sr;
+        out[i] = (Math.sin(ph) * 0.72 + Math.sin(ph * 2.38) * 0.32) * Math.exp(-t * 19);
+        // Crisp wood chip crackle slightly after impact
+        const chipEnv = t > 0.018 ? Math.exp(-(t - 0.018) * 52) : Math.exp(-t * 90) * 0.5;
+        splinter[i] = (rand() * 2 - 1) * chipEnv;
+      }
+      const crack = biquadFilter(splinter, sr, 'bandpass', 1650, 1.3);
+      for (let i = 0; i < n; i++) out[i] += crack[i] * 0.62;
+      return masterBuffer(out, sr, 0.85, 14);
+    },
+
+    'sfx-mine-clink': () => {
+      const rand = mulberry32(202);
+      const n = Math.round(0.28 * sr);
+      const out = new Float64Array(n);
+      const chips = new Float64Array(n);
+      // Bright pickaxe-on-ore metallic ring + mineral stone scatter
+      const modes = [
+        [1140, 0.42, 18],
+        [2080, 0.44, 20],
+        [3320, 0.32, 26],
+        [4780, 0.18, 34]
+      ];
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        let s = Math.sin(2 * Math.PI * 210 * Math.exp(-t * 18) * t) * Math.exp(-t * 32) * 0.40;
+        for (const [f, a, d] of modes) s += Math.sin(2 * Math.PI * f * t) * a * Math.exp(-t * d);
+        chips[i] = (rand() * 2 - 1) * (Math.exp(-t * 75) + (t > 0.045 ? Math.exp(-(t - 0.045) * 48) * 0.55 : 0));
+        out[i] = s;
+      }
+      const pebble = biquadFilter(chips, sr, 'bandpass', 2700, 1.4);
+      for (let i = 0; i < n; i++) out[i] += pebble[i] * 0.50;
+      return masterBuffer(out, sr, 0.85, 16);
+    },
+
+    'sfx-step-snow': () => {
+      const rand = mulberry32(203);
+      const n = Math.round(0.16 * sr);
+      const noise = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        // Crisp powdery snow compression crunch
+        const crunchMod = 0.72 + 0.28 * Math.sin(2 * Math.PI * 52 * t);
+        const env = Math.sin(Math.min(1, t / 0.032) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.025) * 24);
+        noise[i] = (rand() * 2 - 1) * env * crunchMod;
+      }
+      const powder = biquadFilter(noise, sr, 'bandpass', 3200, 0.9);
+      const pack = biquadFilter(noise, sr, 'lowpass', 380, 0.8);
+      const out = new Float64Array(n);
+      for (let i = 0; i < n; i++) out[i] = powder[i] * 0.78 + pack[i] * 0.48;
+      return masterBuffer(out, sr, 0.58, 12);
+    },
+
+    'sfx-step-sand': () => {
+      const rand = mulberry32(204);
+      const n = Math.round(0.15 * sr);
+      const noise = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        // Soft granular sand shuffle & slide
+        const env = Math.sin(Math.min(1, t / 0.038) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.03) * 26);
+        noise[i] = (rand() * 2 - 1) * env;
+      }
+      const grains = biquadFilter(noise, sr, 'bandpass', 2400, 0.75);
+      const thump = biquadFilter(noise, sr, 'lowpass', 220, 0.7);
+      const out = new Float64Array(n);
+      for (let i = 0; i < n; i++) out[i] = grains[i] * 0.72 + thump[i] * 0.52;
+      return masterBuffer(out, sr, 0.55, 12);
+    },
+
+    'sfx-step-water': () => {
+      const rand = mulberry32(205);
+      const n = Math.round(0.20 * sr);
+      const noise = new Float64Array(n);
+      const out = new Float64Array(n);
+      let ph = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const env = Math.sin(Math.min(1, t / 0.022) * Math.PI * 0.5) * Math.exp(-t * 18);
+        noise[i] = (rand() * 2 - 1) * env;
+        // Quick water bubble plop rising pitch
+        const bf = 340 + 520 * (1 - Math.exp(-t * 28));
+        ph += (2 * Math.PI * bf) / sr;
+        out[i] = Math.sin(ph) * Math.exp(-t * 26) * 0.34;
+      }
+      const splash = biquadFilter(noise, sr, 'bandpass', 1850, 1.0);
+      const droplets = biquadFilter(noise, sr, 'highpass', 3400, 0.8);
+      for (let i = 0; i < n; i++) out[i] += splash[i] * 0.68 + droplets[i] * 0.30;
+      return masterBuffer(out, sr, 0.64, 14);
+    },
+
+    'sfx-horse-gallop': () => {
+      const rand = mulberry32(206);
+      const n = Math.round(0.42 * sr);
+      const out = new Float64Array(n);
+      // Iconic medieval horse hoof triple-clop ("ka-clop-clop!")
+      const clops = [
+        { t: 0.0, f: 280, g: 0.68 },
+        { t: 0.115, f: 345, g: 0.82 },
+        { t: 0.235, f: 245, g: 0.74 }
+      ];
+      for (const c of clops) {
+        const len = Math.round(0.11 * sr);
+        const hoof = new Float64Array(len);
+        const grit = new Float64Array(len);
+        for (let i = 0; i < len; i++) {
+          const t = i / sr;
+          hoof[i] = (
+            Math.sin(2 * Math.PI * c.f * Math.exp(-t * 14) * t) * 0.62 +
+            Math.sin(2 * Math.PI * (c.f * 2.15) * t) * 0.28
+          ) * Math.exp(-t * 42);
+          grit[i] = (rand() * 2 - 1) * Math.exp(-t * 68);
+        }
+        const earth = biquadFilter(grit, sr, 'bandpass', 1100, 1.1);
+        for (let i = 0; i < len; i++) hoof[i] += earth[i] * 0.55;
+        mixInto(out, hoof, Math.round(c.t * sr), c.g);
+      }
+      return masterBuffer(out, sr, 0.72, 16);
+    },
+
+    'sfx-portal-warp': () => {
+      const rand = mulberry32(207);
+      const n = Math.round(0.84 * sr);
+      const out = new Float64Array(n);
+      const swirl = new Float64Array(n);
+      let phSweep = 0;
+      // Shimmering runic vortex + ascending crystalline fifths
+      const tones = ['D4', 'A4', 'D5', 'F#5', 'A5', 'D6'];
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const env = Math.sin(Math.min(1, t / 0.12) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.25) * 4.2);
+        const sweepF = 190 + 580 * (t / 0.84) ** 1.3 + 45 * Math.sin(2 * Math.PI * 9 * t);
+        phSweep += (2 * Math.PI * sweepF) / sr;
+        out[i] = (Math.sin(phSweep) * 0.45 + Math.sin(phSweep * 1.5) * 0.25) * env;
+        swirl[i] = (rand() * 2 - 1) * env * (0.65 + 0.35 * Math.sin(2 * Math.PI * 7.5 * t));
+      }
+      const air = biquadFilter(swirl, sr, 'bandpass', 1600, 1.6);
+      for (let i = 0; i < n; i++) out[i] += air[i] * 0.42;
+      tones.forEach((nt, idx) => {
+        const hp = synthPluck(noteFreq(nt), 0.55, sr, rand, { brightness: 0.78, decay: 0.995 });
+        mixInto(out, hp, Math.round((0.05 + idx * 0.075) * sr), 0.30);
+      });
+      return masterBuffer(addRoomReverb(out, sr, 0.32, 0.58), sr, 0.86, 30);
+    },
+
+    'sfx-build-hammer': () => {
+      const rand = mulberry32(208);
+      const n = Math.round(0.34 * sr);
+      const out = new Float64Array(n);
+      // Double carpenter hammer strike on solid timber ("tok-TOK!")
+      for (const [start, pitch, gain] of [[0.0, 1.0, 0.78], [0.145, 1.12, 0.92]]) {
+        const len = Math.round(0.16 * sr);
+        const hit = new Float64Array(len);
+        const snap = new Float64Array(len);
+        for (let i = 0; i < len; i++) {
+          const t = i / sr;
+          hit[i] = (
+            Math.sin(2 * Math.PI * 190 * pitch * Math.exp(-t * 16) * t) * 0.65 +
+            Math.sin(2 * Math.PI * 520 * pitch * t) * 0.30 +
+            Math.sin(2 * Math.PI * 1240 * pitch * t) * 0.18
+          ) * Math.exp(-t * 28);
+          snap[i] = (rand() * 2 - 1) * Math.exp(-t * 85);
+        }
+        const nail = biquadFilter(snap, sr, 'bandpass', 2100, 1.3);
+        for (let i = 0; i < len; i++) hit[i] += nail[i] * 0.5;
+        mixInto(out, hit, Math.round(start * sr), gain);
+      }
+      return masterBuffer(out, sr, 0.84, 16);
+    },
+
+    'sfx-potion-drink': () => {
+      const rand = mulberry32(209);
+      const n = Math.round(0.46 * sr);
+      const out = new Float64Array(n);
+      // 1. Cork pop
+      for (let i = 0; i < Math.round(0.05 * sr); i++) {
+        const t = i / sr;
+        out[i] += Math.sin(2 * Math.PI * (240 + 900 * t * 14) * t) * Math.exp(-t * 75) * 0.55;
+      }
+      // 2. Two warm liquid gulps
+      for (const start of [0.075, 0.195]) {
+        const s0 = Math.round(start * sr);
+        let ph = 0;
+        for (let i = 0; i < Math.round(0.11 * sr); i++) {
+          const t = i / sr;
+          const f = 220 + 360 * Math.sin(Math.min(1, t / 0.09) * Math.PI);
+          ph += (2 * Math.PI * f) / sr;
+          const env = Math.sin(Math.min(1, t / 0.095) * Math.PI);
+          if (s0 + i < n) out[s0 + i] += Math.sin(ph) * env * 0.45;
+        }
+      }
+      // 3. Gentle restorative sparkle at finish
+      mixInto(out, synthPluck(noteFreq('G5'), 0.24, sr, rand, { brightness: 0.72, decay: 0.994 }), Math.round(0.28 * sr), 0.36);
+      mixInto(out, synthPluck(noteFreq('B5'), 0.22, sr, rand, { brightness: 0.75, decay: 0.994 }), Math.round(0.33 * sr), 0.34);
+      return masterBuffer(out, sr, 0.82, 18);
+    },
+
+    'sfx-explosion-big': () => {
+      const rand = mulberry32(210);
+      const n = Math.round(0.78 * sr);
+      const out = new Float64Array(n);
+      const roar = new Float64Array(n);
+      const crack = new Float64Array(n);
+      let phSub = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        // Deep seismic shockwave sub-boom
+        const fSub = 135 * Math.exp(-t * 9.5) + 34;
+        phSub += (2 * Math.PI * fSub) / sr;
+        out[i] = Math.sin(phSub) * Math.min(1, t / 0.006) * Math.exp(-t * 4.8) * 0.95;
+        roar[i] = (rand() * 2 - 1) * Math.min(1, t / 0.01) * Math.exp(-t * 4.4);
+        crack[i] = (rand() * 2 - 1) * Math.exp(-t * 28);
+      }
+      const fireLow = biquadFilter(roar, sr, 'lowpass', 520, 0.8);
+      const debrisMid = biquadFilter(roar, sr, 'bandpass', 1100, 0.9);
+      const blastSnap = biquadFilter(crack, sr, 'highpass', 1800, 0.8);
+      for (let i = 0; i < n; i++) {
+        out[i] += fireLow[i] * 0.92 + debrisMid[i] * 0.52 + blastSnap[i] * 0.55;
+      }
+      return masterBuffer(addRoomReverb(out, sr, 0.22, 0.45), sr, 0.92, 32);
+    },
+
+    'sfx-thunder': () => {
+      const rand = mulberry32(211);
+      const n = Math.round(1.12 * sr);
+      const crack = new Float64Array(n);
+      const rumble = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        // Sharp electrical lightning snap
+        crack[i] = (rand() * 2 - 1) * (Math.exp(-t * 36) + (t > 0.06 ? Math.exp(-(t - 0.06) * 24) * 0.65 : 0));
+        // Rolling multi-peak sky rumble
+        const roll = 0.65 + 0.35 * Math.sin(2 * Math.PI * 3.4 * t) + 0.22 * Math.sin(2 * Math.PI * 7.1 * t + 1.3);
+        const env = Math.min(1, t / 0.04) * Math.exp(-Math.max(0, t - 0.14) * 2.5);
+        rumble[i] = (rand() * 2 - 1) * env * roll;
+      }
+      const bolt = biquadFilter(crack, sr, 'bandpass', 2300, 0.85);
+      const sky = biquadFilter(rumble, sr, 'lowpass', 240, 0.75);
+      const mid = biquadFilter(rumble, sr, 'bandpass', 520, 0.9);
+      const out = new Float64Array(n);
+      for (let i = 0; i < n; i++) out[i] = bolt[i] * 0.78 + sky[i] * 1.15 + mid[i] * 0.42;
+      return masterBuffer(addRoomReverb(out, sr, 0.30, 0.58), sr, 0.90, 42);
+    },
+
+    'sfx-ice-shatter': () => {
+      const rand = mulberry32(212);
+      const n = Math.round(0.45 * sr);
+      const out = new Float64Array(n);
+      const frost = new Float64Array(n);
+      // Sparkling crystalline shard impacts scattered over 0..180ms
+      for (let s = 0; s < 14; s++) {
+        const start = Math.floor((s * 0.011 + rand() * 0.014) * sr);
+        const f = 1900 + rand() * 4200;
+        const len = Math.round((0.06 + rand() * 0.09) * sr);
+        const shard = new Float64Array(len);
+        for (let i = 0; i < len; i++) {
+          const t = i / sr;
+          shard[i] = (
+            Math.sin(2 * Math.PI * f * t) * 0.55 +
+            Math.sin(2 * Math.PI * f * 1.63 * t) * 0.30
+          ) * Math.exp(-t * (28 + rand() * 18));
+        }
+        mixInto(out, shard, start, 0.22 + rand() * 0.22);
+      }
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        frost[i] = (rand() * 2 - 1) * Math.exp(-t * 22);
+      }
+      const crisp = biquadFilter(frost, sr, 'highpass', 3200, 0.9);
+      for (let i = 0; i < n; i++) out[i] += crisp[i] * 0.48;
+      return masterBuffer(addRoomReverb(out, sr, 0.22, 0.42), sr, 0.86, 20);
+    },
+
+    'sfx-magic-cast': () => {
+      const rand = mulberry32(213);
+      const n = Math.round(0.52 * sr);
+      const out = new Float64Array(n);
+      const air = new Float64Array(n);
+      let ph = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const env = Math.sin(Math.min(1, t / 0.06) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.06) * 6.5);
+        const f = 320 + 680 * (1 - Math.exp(-t * 10));
+        ph += (2 * Math.PI * f) / sr;
+        out[i] = (Math.sin(ph) * 0.45 + Math.sin(ph * 2) * 0.22) * env;
+        air[i] = (rand() * 2 - 1) * env;
+      }
+      const whoosh = biquadFilter(air, sr, 'bandpass', 2100, 1.5);
+      for (let i = 0; i < n; i++) out[i] += whoosh[i] * 0.40;
+      ['A4', 'C#5', 'E5', 'A5'].forEach((nt, idx) => {
+        mixInto(out, synthPluck(noteFreq(nt), 0.36, sr, rand, { brightness: 0.76, decay: 0.994 }), Math.round((0.03 + idx * 0.045) * sr), 0.34);
+      });
+      return masterBuffer(addRoomReverb(out, sr, 0.26, 0.48), sr, 0.84, 22);
+    },
+
+    'sfx-loot-sparkle': () => {
+      const rand = mulberry32(214);
+      const n = Math.round(0.50 * sr);
+      const out = new Float64Array(n);
+      // Celesta / golden treasure glitter cascade
+      const notes = ['G5', 'B5', 'D6', 'G6'];
+      notes.forEach((nt, idx) => {
+        const s0 = Math.round(idx * 0.062 * sr);
+        const f = noteFreq(nt);
+        const len = Math.round(0.28 * sr);
+        const chime = new Float64Array(len);
+        for (let i = 0; i < len; i++) {
+          const t = i / sr;
+          chime[i] = (
+            Math.sin(2 * Math.PI * f * t) * 0.58 +
+            Math.sin(2 * Math.PI * f * 2.0 * t) * 0.22 +
+            Math.sin(2 * Math.PI * f * 3.01 * t) * 0.12
+          ) * Math.min(1, t / 0.004) * Math.exp(-t * 10.5);
+        }
+        mixInto(out, chime, s0, 0.45);
+      });
+      return masterBuffer(addRoomReverb(out, sr, 0.28, 0.48), sr, 0.80, 22);
+    },
+
+    'sfx-menu-open': () => {
+      const rand = mulberry32(215);
+      const n = Math.round(0.18 * sr);
+      const paper = new Float64Array(n);
+      const out = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        paper[i] = (rand() * 2 - 1) * Math.sin(Math.min(1, t / 0.035) * Math.PI * 0.5) * Math.exp(-t * 22);
+      }
+      const rustle = biquadFilter(paper, sr, 'bandpass', 1900, 1.0);
+      for (let i = 0; i < n; i++) out[i] = rustle[i] * 0.42;
+      mixInto(out, synthPluck(noteFreq('D4'), 0.13, sr, rand, { brightness: 0.5, decay: 0.99 }), 0, 0.40);
+      mixInto(out, synthPluck(noteFreq('A4'), 0.14, sr, rand, { brightness: 0.58, decay: 0.992 }), Math.round(0.045 * sr), 0.48);
+      return masterBuffer(out, sr, 0.72, 12);
+    },
+
+    'sfx-menu-close': () => {
+      const rand = mulberry32(216);
+      const n = Math.round(0.15 * sr);
+      const paper = new Float64Array(n);
+      const out = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        paper[i] = (rand() * 2 - 1) * Math.exp(-t * 32);
+      }
+      const fold = biquadFilter(paper, sr, 'bandpass', 1400, 1.0);
+      for (let i = 0; i < n; i++) out[i] = fold[i] * 0.38;
+      mixInto(out, synthPluck(noteFreq('G4'), 0.10, sr, rand, { brightness: 0.42, decay: 0.988 }), 0, 0.38);
+      mixInto(out, synthPluck(noteFreq('D4'), 0.11, sr, rand, { brightness: 0.36, decay: 0.988 }), Math.round(0.04 * sr), 0.44);
+      return masterBuffer(out, sr, 0.70, 12);
     }
   };
 }

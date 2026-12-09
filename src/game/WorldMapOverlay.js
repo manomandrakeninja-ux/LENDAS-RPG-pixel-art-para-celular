@@ -1,6 +1,6 @@
 import { WORLD } from './config.js';
 import { MAP_SCALE } from './MapRenderer.js';
-import { FAST_TRAVEL_COST, TREASURE_SPOTS, VILLAGES } from '../data/worldRegions.js';
+import { FAST_TRAVEL_COST, REGION_INFO, TREASURE_SPOTS, VILLAGES, WORLD_STRUCTURES } from '../data/worldRegions.js';
 import { WEATHER_ICONS, weatherAt } from '../data/weather.js';
 import { DUNGEON_CONFIG } from '../data/buildings.js';
 import { regionCardAt } from './RegionCard.js';
@@ -9,16 +9,35 @@ import { paintBurntEdge } from './mapParchment.js';
 export { WORLD_MAP_MARKER_TYPES, collectWorldMapMarkers } from './worldMapMarkers.js';
 import { WORLD_MAP_MARKER_TYPES, collectWorldMapMarkers } from './worldMapMarkers.js';
 
-// Fase 20H: ícones pintados dos locais (scripts/bake-ui.mjs), desenhados em 2x sobre o pergaminho.
+// Ícones pintados da interface + 8 ícones de cartografia Nano Banana (public/assets/ui/map/*.png).
 const MAP_ICON_URLS = {
   camp: new URL('../ui-skin/icon-tent.png', import.meta.url).href,
   mine: new URL('../ui-skin/icon-pick.png', import.meta.url).href,
-  dungeon: new URL('../ui-skin/icon-skull.png', import.meta.url).href,
-  chest: new URL('../ui-skin/icon-chest.png', import.meta.url).href,
+  dungeon: './assets/ui/map/boss.png',
+  chest: './assets/ui/map/treasure.png',
   cave: new URL('../ui-skin/icon-cave.png', import.meta.url).href,
   tower: new URL('../ui-skin/icon-tower.png', import.meta.url).href,
   dock: new URL('../ui-skin/icon-anchor.png', import.meta.url).href,
-  flag: new URL('../ui-skin/icon-flag.png', import.meta.url).href
+  flag: new URL('../ui-skin/icon-flag.png', import.meta.url).href,
+  compass: './assets/ui/map/compass.png',
+  castle: './assets/ui/map/castle.png',
+  village: './assets/ui/map/village.png',
+  boss: './assets/ui/map/boss.png',
+  pyramid: './assets/ui/map/pyramid.png',
+  spire: './assets/ui/map/spire.png',
+  runestone: './assets/ui/map/runestone.png',
+  treasure: './assets/ui/map/treasure.png'
+};
+
+const STRUCTURE_ICON_KEY = {
+  castle: 'castle',
+  hall: 'castle',
+  pyramid: 'pyramid',
+  bazaar: 'pyramid',
+  spire: 'spire',
+  lighthouse: 'spire',
+  bastion: 'boss',
+  ruin: 'runestone'
 };
 
 function loadMapIcons() {
@@ -31,16 +50,41 @@ function loadMapIcons() {
 }
 
 /** Ícone pintado com sombra de tinta embaixo; devolve false se a imagem ainda não carregou. */
-function drawIcon(context, image, x, y, scale = 2) {
+function drawIcon(context, image, x, y, scale = 1, maxPx = 32) {
   if (!image?.complete || !image.naturalWidth) return false;
-  const w = image.naturalWidth * scale;
-  const h = image.naturalHeight * scale;
-  context.fillStyle = 'rgba(40, 24, 12, 0.35)';
+  const rawW = image.naturalWidth * scale;
+  const rawH = image.naturalHeight * scale;
+  const fit = maxPx && Math.max(rawW, rawH) > maxPx ? maxPx / Math.max(rawW, rawH) : 1;
+  const w = Math.max(8, Math.round(rawW * fit));
+  const h = Math.max(8, Math.round(rawH * fit));
+  context.fillStyle = 'rgba(28, 18, 10, 0.42)';
   context.beginPath();
-  context.ellipse(Math.round(x), Math.round(y + h / 2 - 2), w * 0.4, 4, 0, 0, Math.PI * 2);
+  context.ellipse(Math.round(x), Math.round(y + h / 2 - 2), w * 0.42, Math.max(3, Math.round(h * 0.14)), 0, 0, Math.PI * 2);
   context.fill();
   context.drawImage(image, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
   return true;
+}
+
+/** Pílula escura legível com borda dourada para rótulos de vilas e estruturas monumentais. */
+function drawMapPill(context, text, x, y, { color = '#ffe8a8', border = '#c9a76b', fontSize = 8 } = {}) {
+  context.save();
+  context.font = `${fontSize}px "Press Start 2P", monospace`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const metrics = context.measureText(text);
+  const padX = 5;
+  const boxW = Math.ceil(metrics.width) + padX * 2;
+  const boxH = fontSize + 6;
+  const bx = Math.round(x - boxW / 2);
+  const by = Math.round(y - boxH / 2);
+  context.fillStyle = 'rgba(14, 15, 22, 0.88)';
+  context.fillRect(bx, by, boxW, boxH);
+  context.strokeStyle = border;
+  context.lineWidth = 1;
+  context.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+  context.fillStyle = color;
+  context.fillText(text, Math.round(x), Math.round(y + 0.5));
+  context.restore();
 }
 
 function drawMarker(context, marker, toX, toY, icons = {}) {
@@ -139,7 +183,7 @@ function drawMarker(context, marker, toX, toY, icons = {}) {
   context.restore();
 }
 
-const ZOOM_LEVELS = [1, 1.6, 2.6];
+const ZOOM_LEVELS = [1, 1.5, 2.2, 3.2];
 
 export class WorldMapOverlay {
   constructor(scene) {
@@ -147,14 +191,17 @@ export class WorldMapOverlay {
     this.root = document.getElementById('world-map');
     this.canvas = document.getElementById('world-map-canvas');
     this.closeButton = document.getElementById('world-map-close');
+    this.filtersBar = document.getElementById('world-map-filters');
     this.context = this.canvas.getContext('2d');
     this.icons = loadMapIcons();
     // Recarrega o mapa quando os ícones pintados chegarem (só na primeira abertura).
     for (const image of Object.values(this.icons)) image.addEventListener?.('load', () => this.render(), { once: true });
     this.isOpen = false;
+    this.filters = { villages: true, structures: true, dungeons: true, quests: true };
     // Zoom e centro do mapa ficam salvos entre aberturas (localStorage).
     const savedView = this.loadView();
-    this.zoomIndex = savedView?.zoom ?? 0;
+    const isPortrait = typeof window !== 'undefined' && window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+    this.zoomIndex = savedView?.zoom ?? (isPortrait ? 1 : 0);
     this.savedCenter = savedView?.center ?? null;
     this.lastMarkerCounts = { camp: 0, structures: 0, chests: 0, strongEnemies: 0, player: 0 };
 
@@ -216,9 +263,10 @@ export class WorldMapOverlay {
     this.dragState = null;
     this.dragMoved = false;
     this.handlePointerDown = (event) => {
-      if (!this.isOpen || this.zoomIndex === 0 || event.button === 2) return;
+      if (!this.isOpen || event.button === 2) return;
       if (this.pinchStartDistance > 0) return;
       const view = this.view();
+      if (view.width >= WORLD.width - 4 && view.height >= WORLD.height - 4) return;
       this.dragState = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -251,6 +299,24 @@ export class WorldMapOverlay {
       if (this.dragMoved) this.saveView();
     };
     this.zoomBar.addEventListener('click', this.handleZoomClick);
+    this.handleFilterClick = (event) => {
+      const btn = event.target.closest('button[data-map-filter]');
+      if (!btn) return;
+      const key = btn.dataset.mapFilter;
+      if (!(key in this.filters)) return;
+      this.scene.audio?.playClick?.();
+      this.filters[key] = !this.filters[key];
+      btn.classList.toggle('is-active', this.filters[key]);
+      btn.setAttribute('aria-pressed', String(this.filters[key]));
+      this.render();
+    };
+    this.filtersBar?.addEventListener('click', this.handleFilterClick);
+    this.handleResize = () => {
+      if (!this.isOpen) return;
+      this.syncCanvasSize();
+      this.render();
+    };
+    window.addEventListener('resize', this.handleResize);
     // Cartão da região: tocar ou clicar no mapa mostra nome, nível, monstros, cavernas e portos.
     this.card = document.createElement('div');
     this.card.id = 'region-card';
@@ -280,6 +346,12 @@ export class WorldMapOverlay {
       const travel = this.findTravelTarget(x, y, view, rect);
       if (travel) {
         this.showTravelCard(travel);
+        return;
+      }
+      // Clique perto de uma estrutura monumental ou vila exibe o cartão de marco.
+      const landmark = this.findLandmarkAt(x, y, view, rect);
+      if (landmark) {
+        this.showLandmarkCard(landmark);
         return;
       }
       this.showRegionAt(x, y);
@@ -424,19 +496,86 @@ export class WorldMapOverlay {
     return card;
   }
 
+  /** Procura uma estrutura monumental ou vila clicada no mapa. */
+  findLandmarkAt(x, y, view, rect) {
+    const radius = 24 * (view.width / Math.max(1, rect.width));
+    if (this.filters.structures) {
+      for (const s of WORLD_STRUCTURES ?? []) {
+        if (Math.hypot(x - s.x, y - s.y) < Math.max(radius, 220)) {
+          return { kind: 'structure', item: s, explored: this.isExplored(s.x, s.y) };
+        }
+      }
+    }
+    if (this.filters.villages) {
+      for (const v of VILLAGES ?? []) {
+        if (Math.hypot(x - v.x, y - v.y) < Math.max(radius, 220)) {
+          return { kind: 'village', item: v, explored: this.isExplored(v.x, v.y) };
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Cartão de detalhes para Estruturas Monumentais e Vilas do mapa-múndi. */
+  showLandmarkCard({ kind, item, explored }) {
+    const region = REGION_INFO[item.region];
+    const title = kind === 'village' ? `🏘 ${item.name}` : `🏛 ${item.name}`;
+    const desc = kind === 'village'
+      ? (item.lines?.[0] ?? 'Vilarejo acolhedor com moradores, cama e Pedra Rúnica.')
+      : (item.banner ?? 'Marco monumental antigo de Eldoria.');
+    this.travelTarget = null;
+    this.regionCard = null;
+    this.card.innerHTML = `
+      <button type="button" class="region-card__close" data-card-close aria-label="Fechar cartão">✕</button>
+      <h3>${title}</h3>
+      <p><strong>Bioma:</strong> ${region?.name ?? item.region}${region?.levels && region.levels !== '-' ? ` (Nv ${region.levels})` : ''}</p>
+      <p>${desc}</p>
+      <p><strong>Estado:</strong> ${explored ? 'Explorado' : 'Rumor de cartógrafo — explore para descobrir'}</p>`;
+    this.card.hidden = false;
+  }
+
+  /** Sincroniza a resolução do canvas com a proporção real da janela (elimina faixas pretas no celular!). */
+  syncCanvasSize() {
+    if (!this.canvas) return;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const aspect = rect.width / rect.height;
+    const maxDim = window.innerWidth <= 600 ? 720 : 1040;
+    let w;
+    let h;
+    if (aspect >= 1) {
+      w = Math.round(Math.min(maxDim, Math.max(480, rect.width)));
+      h = Math.max(320, Math.round(w / aspect));
+    } else {
+      h = Math.round(Math.min(maxDim, Math.max(480, rect.height)));
+      w = Math.max(320, Math.round(h * aspect));
+    }
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+      this.burnt = null;
+    }
+  }
+
   open() {
     this.isOpen = true;
     this.root.hidden = false;
+    this.scene.audio?.playMenuOpen?.();
+    const isPortrait = typeof window !== 'undefined' && window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+    if (isPortrait && this.zoomIndex === 0 && !this.savedCenter) this.zoomIndex = 1;
+    this.canvas?.classList.toggle('is-zoomed', this.zoomIndex > 0);
     // Reabre no zoom/centro da última vez (salvo em localStorage); se o jogador andou muito
     // desde então, volta a centrar nele.
     const player = this.surfacePlayer();
-    this.centerOverride = this.savedCenter && player && Math.hypot(this.savedCenter.x - player.x, this.savedCenter.y - player.y) < 2600
+    this.centerOverride = this.savedCenter && player && Math.hypot(this.savedCenter.x - player.x, this.savedCenter.y - player.y) < 3600
       ? this.savedCenter
       : null;
+    this.syncCanvasSize();
     this.render();
   }
 
   close() {
+    if (this.isOpen) this.scene.audio?.playMenuClose?.();
     this.isOpen = false;
     this.root.hidden = true;
     this.card.hidden = true;
@@ -498,11 +637,25 @@ export class WorldMapOverlay {
     return cave ? { x: cave.x, y: cave.y } : player;
   }
 
-  /** Área do mundo visível: o mundo todo, ou um recorte centrado no jogador (ou no último centro salvo). */
+  /** Área do mundo visível respeitando a proporção real do canvas (1:1 sem distorção nem faixas pretas). */
   view() {
-    const zoom = ZOOM_LEVELS[this.zoomIndex];
-    const width = WORLD.width / zoom;
-    const height = WORLD.height / zoom;
+    const zoom = ZOOM_LEVELS[this.zoomIndex] ?? 1;
+    const cw = Math.max(1, this.canvas?.width || 960);
+    const ch = Math.max(1, this.canvas?.height || 720);
+    const canvasAspect = cw / ch;
+    const worldAspect = WORLD.width / WORLD.height;
+    let baseW = WORLD.width;
+    let baseH = WORLD.height;
+    if (canvasAspect < worldAspect) {
+      // Tela em pé (celular): enquadra a altura do mundo e recorta a largura sem letterboxing preto.
+      baseH = WORLD.height;
+      baseW = WORLD.height * canvasAspect;
+    } else if (canvasAspect > worldAspect) {
+      baseW = WORLD.width;
+      baseH = WORLD.width / canvasAspect;
+    }
+    const width = Math.min(WORLD.width, baseW / zoom);
+    const height = Math.min(WORLD.height, baseH / zoom);
     const anchor = this.centerOverride ?? this.surfacePlayer() ?? WORLD.camp;
     const left = Math.max(0, Math.min(WORLD.width - width, anchor.x - width / 2));
     const top = Math.max(0, Math.min(WORLD.height - height, anchor.y - height / 2));
@@ -540,84 +693,134 @@ export class WorldMapOverlay {
 
     // Locais do mundo grande já explorados: cavernas, torres e portos com ícones pintados.
     // Anel dourado = dá para viajar até ali clicando (viagem rápida).
-    for (const feature of this.scene.regionWorld?.features ?? []) {
-      if (renderer && !renderer.isExplored(feature.x, feature.y)) continue;
-      const key = feature.type === 'dock' ? 'dock' : feature.type === 'cave' ? (feature.cave?.tower ? 'tower' : 'cave') : null;
-      if (key) drawIcon(context, this.icons[key], toX(feature.x), toY(feature.y) - 10, 2);
-      if (feature.type === 'cave' || feature.type === 'dock') {
-        context.strokeStyle = 'rgba(255, 215, 107, 0.9)';
-        context.lineWidth = Math.max(1, 2 * scale);
-        context.beginPath();
-        context.arc(toX(feature.x), toY(feature.y) - 8, 11 * scale + 3, 0, Math.PI * 2);
-        context.stroke();
+    if (this.filters.dungeons) {
+      for (const feature of this.scene.regionWorld?.features ?? []) {
+        if (renderer && !renderer.isExplored(feature.x, feature.y)) continue;
+        const key = feature.type === 'dock' ? 'dock' : feature.type === 'cave' ? (feature.cave?.tower ? 'tower' : 'cave') : null;
+        if (key) drawIcon(context, this.icons[key], toX(feature.x), toY(feature.y) - 8, 1.5, 26);
+        if (feature.type === 'cave' || feature.type === 'dock') {
+          context.strokeStyle = 'rgba(255, 215, 107, 0.9)';
+          context.lineWidth = Math.max(1.5, 2 * scale);
+          context.beginPath();
+          context.arc(toX(feature.x), toY(feature.y) - 6, Math.max(10, 12 * scale + 3), 0, Math.PI * 2);
+          context.stroke();
+        }
       }
     }
 
     // Grade com coordenadas (A–T, 1–15) a tinta sépia, para orientar o jogador.
-    context.strokeStyle = 'rgba(74, 52, 36, 0.16)';
+    context.strokeStyle = 'rgba(74, 52, 36, 0.14)';
     context.lineWidth = 1;
     context.font = '8px "Press Start 2P", monospace';
-    context.fillStyle = 'rgba(74, 52, 36, 0.8)';
+    context.fillStyle = 'rgba(74, 52, 36, 0.72)';
     const GRID_COLS = 20;
     const GRID_ROWS = 15;
     const cellX = WORLD.width / GRID_COLS;
     const cellY = WORLD.height / GRID_ROWS;
     for (let column = 0; column <= GRID_COLS; column += 1) {
       const x = Math.round(toX(column * cellX)) + 0.5;
+      if (x < 0 || x > width) continue;
       context.beginPath();
       context.moveTo(x, 0);
       context.lineTo(x, height);
       context.stroke();
-      if (column < GRID_COLS) context.fillText(String.fromCharCode(65 + column), toX((column + 0.5) * cellX) - 4, 26);
+      if (column < GRID_COLS) context.fillText(String.fromCharCode(65 + column), toX((column + 0.5) * cellX) - 4, 24);
     }
     for (let row = 0; row <= GRID_ROWS; row += 1) {
       const y = Math.round(toY(row * cellY)) + 0.5;
+      if (y < 0 || y > height) continue;
       context.beginPath();
       context.moveTo(0, y);
       context.lineTo(width, y);
       context.stroke();
-      if (row < GRID_ROWS) context.fillText(String(row + 1), 20, toY((row + 0.5) * cellY) + 4);
+      if (row < GRID_ROWS) context.fillText(String(row + 1), 16, toY((row + 0.5) * cellY) + 4);
     }
 
-    // Nomes das regiões já exploradas.
+    // Nomes dos 11 biomas com faixa de nível (descobertos em destaque; inexplorados em tinta sépia suave).
     context.textAlign = 'center';
     for (const region of renderer?.regionLabels() ?? []) {
-      // Nome a tinta com halo de papel (como o letreiro de um mapa antigo).
-      context.font = '11px "Press Start 2P", monospace';
+      const rx = toX(region.x);
+      const ry = toY(region.y);
+      if (rx < -120 || rx > width + 120 || ry < -40 || ry > height + 40) continue;
+      context.save();
+      context.globalAlpha = region.discovered ? 1 : 0.62;
+      const fontSize = region.sub ? 8 : (width < 520 ? 9 : 11);
+      context.font = `${fontSize}px "Press Start 2P", monospace`;
       context.lineWidth = 5;
       context.lineJoin = 'round';
-      context.strokeStyle = 'rgba(240, 226, 190, 0.92)';
-      context.strokeText(region.name.toUpperCase(), toX(region.x), toY(region.y));
-      context.fillStyle = '#3b2717';
-      context.fillText(region.name.toUpperCase(), toX(region.x), toY(region.y));
+      context.strokeStyle = 'rgba(242, 228, 194, 0.94)';
+      context.strokeText(region.name.toUpperCase(), rx, ry);
+      context.fillStyle = region.discovered ? '#2f1d10' : '#5e432b';
+      context.fillText(region.name.toUpperCase(), rx, ry);
+      if (region.levels) {
+        context.font = `${Math.max(6, fontSize - 3)}px "Press Start 2P", monospace`;
+        context.lineWidth = 3;
+        context.strokeText(region.levels, rx, ry + fontSize + 3);
+        context.fillStyle = '#7a4518';
+        context.fillText(region.levels, rx, ry + fontSize + 3);
+      }
+      context.restore();
     }
     // Baús de tesouro: só aparecem no mapa depois que a área foi explorada.
     if (renderer) {
-      context.fillStyle = '#c8a030';
       for (const spot of TREASURE_SPOTS) {
         if (!renderer.isExplored(spot.x, spot.y)) continue;
         const bx = toX(spot.x);
         const by = toY(spot.y);
-        context.fillRect(bx - 2, by - 2, 4, 3);
-        context.fillStyle = '#6a3a1e';
-        context.fillRect(bx - 2, by + 1, 4, 1);
-        context.fillStyle = '#c8a030';
+        if (bx < -16 || bx > width + 16 || by < -16 || by > height + 16) continue;
+        if (!drawIcon(context, this.icons.treasure, bx, by, 0.55, 18)) {
+          context.fillStyle = '#c8a030';
+          context.fillRect(bx - 3, by - 2, 6, 4);
+        }
       }
     }
-    // Vilarejos nomeados: só aparecem no mapa depois de explorados (neblina).
-    if (renderer) {
-      context.font = '8px "Press Start 2P", monospace';
-      for (const village of VILLAGES) {
-        if (!renderer.isExplored(village.x, village.y)) continue;
+    // 16 Estruturas Monumentais (Castelo, Pirâmide, Torre Arcana, Farol, Ruínas, Bastiões).
+    if (this.filters.structures) {
+      for (const s of WORLD_STRUCTURES ?? []) {
+        const sx = toX(s.x);
+        const sy = toY(s.y);
+        if (sx < -40 || sx > width + 40 || sy < -40 || sy > height + 40) continue;
+        const explored = !renderer || renderer.isExplored(s.x, s.y);
+        const iconKey = STRUCTURE_ICON_KEY[s.kind] ?? 'castle';
+        context.save();
+        if (!explored) context.globalAlpha = 0.65;
+        const iconPx = view.zoom >= 1.5 ? 28 : 22;
+        if (!drawIcon(context, this.icons[iconKey], sx, sy - 4, 1, iconPx)) {
+          context.fillStyle = '#c9a76b';
+          context.fillRect(sx - 5, sy - 5, 10, 10);
+        }
+        if (explored || view.zoom >= 1.5) {
+          drawMapPill(context, s.name.toUpperCase(), sx, sy + iconPx * 0.5 + 4, {
+            color: explored ? '#ffe8a8' : '#d2c29d',
+            border: explored ? '#e6ba62' : '#7a6345',
+            fontSize: width < 520 ? 6 : 7
+          });
+        }
+        context.restore();
+      }
+    }
+    // 12 Vilas organizadas pelos 11 biomas: ícone Nano Banana + placa escura legível.
+    if (this.filters.villages) {
+      for (const village of VILLAGES ?? []) {
         const vx = toX(village.x);
         const vy = toY(village.y);
-        context.fillStyle = '#6b4a2a';
-        context.fillRect(vx - 3, vy - 3, 6, 5);
-        context.lineWidth = 3;
-        context.strokeStyle = 'rgba(240, 226, 190, 0.9)';
-        context.strokeText(village.name.toUpperCase(), vx + 7, vy + 3);
-        context.fillStyle = '#4a2c14';
-        context.fillText(village.name.toUpperCase(), vx + 7, vy + 3);
+        if (vx < -40 || vx > width + 40 || vy < -40 || vy > height + 40) continue;
+        const explored = !renderer || renderer.isExplored(village.x, village.y);
+        context.save();
+        if (!explored) context.globalAlpha = 0.68;
+        const iconPx = view.zoom >= 1.5 ? 26 : 20;
+        if (!drawIcon(context, this.icons.village, vx, vy - 3, 1, iconPx)) {
+          context.fillStyle = '#8a5a2a';
+          context.fillRect(vx - 4, vy - 4, 8, 7);
+        }
+        if (explored || view.zoom >= 1.5) {
+          drawMapPill(context, village.name.toUpperCase(), vx, vy + iconPx * 0.5 + 3, {
+            color: explored ? '#9ef5b8' : '#cbbd9c',
+            border: explored ? '#6ad48a' : '#6c5a44',
+            fontSize: width < 520 ? 6 : 7
+          });
+        }
+        context.restore();
       }
     }
     context.textAlign = 'left';
@@ -678,9 +881,24 @@ export class WorldMapOverlay {
         invasionMarkers += 1;
       }
     }
-    renderer?.drawQuestSites(context, toX, toY, { labels: true, size: 7 });
-    if (markers.player && renderer) renderer.drawPlayer(context, toX(markers.player.x), toY(markers.player.y), 9);
-    else if (markers.player) drawMarker(context, markers.player, toX, toY);
+    if (this.filters.quests) {
+      renderer?.drawQuestSites(context, toX, toY, { labels: true, size: 7 });
+    }
+    if (markers.player) {
+      const px = toX(markers.player.x);
+      const py = toY(markers.player.y);
+      // Halo pulsante dourado em volta do herói para localização instantânea.
+      const pulse = 1 + Math.sin((this.scene.time?.now ?? 0) / 260) * 0.16;
+      context.save();
+      context.strokeStyle = 'rgba(255, 224, 138, 0.85)';
+      context.lineWidth = 2.5;
+      context.beginPath();
+      context.arc(px, py, 16 * pulse, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+      if (renderer) renderer.drawPlayer(context, px, py, 9);
+      else drawMarker(context, markers.player, toX, toY);
+    }
 
     this.drawTarget(context, toX, toY);
     // Waypoint personalizado (Shift+clique): X verde pulsante.
@@ -703,8 +921,9 @@ export class WorldMapOverlay {
     // Borda queimada por cima de tudo (pintada uma vez no tamanho do canvas).
     if (!this.burnt || this.burnt.width !== width || this.burnt.height !== height) this.burnt = paintBurntEdge(width, height);
     context.drawImage(this.burnt, 0, 0);
-    this.drawCompass(context, width - 70, 74);
-    this.drawScaleBar(context, 40, height - 40, scale);
+    const compassMargin = width < 500 ? 48 : 66;
+    this.drawCompass(context, width - compassMargin, compassMargin + 4, width < 500 ? 52 : 68);
+    this.drawScaleBar(context, width < 500 ? 22 : 38, height - (width < 500 ? 28 : 38), scale, width < 500);
     context.restore();
 
     this.lastMarkerCounts = {
@@ -717,10 +936,27 @@ export class WorldMapOverlay {
     };
   }
 
-  /** Rosa dos ventos de 8 pontas a tinta e ouro velho. */
-  drawCompass(context, x, y) {
+  /** Rosa dos ventos ornamentada (ícone Nano Banana + rótulo N nítido). */
+  drawCompass(context, x, y, size = 64) {
     context.save();
     context.translate(x, y);
+    const img = this.icons?.compass;
+    if (img?.complete && img.naturalWidth) {
+      context.fillStyle = 'rgba(20, 12, 6, 0.35)';
+      context.beginPath();
+      context.arc(2, 3, size * 0.5, 0, Math.PI * 2);
+      context.fill();
+      context.drawImage(img, Math.round(-size / 2), Math.round(-size / 2), size, size);
+      context.font = `${size < 58 ? 8 : 10}px "Press Start 2P", monospace`;
+      context.textAlign = 'center';
+      context.lineWidth = 4;
+      context.strokeStyle = 'rgba(24, 15, 10, 0.92)';
+      context.strokeText('N', 0, -size * 0.5 - 3);
+      context.fillStyle = '#ffe08a';
+      context.fillText('N', 0, -size * 0.5 - 3);
+      context.restore();
+      return;
+    }
     context.fillStyle = 'rgba(40, 24, 12, 0.25)';
     context.beginPath(); context.arc(2, 3, 34, 0, Math.PI * 2); context.fill();
     context.strokeStyle = '#4a3424';
@@ -736,7 +972,6 @@ export class WorldMapOverlay {
       context.lineTo(Math.cos(angle) * 27, Math.sin(angle) * 27);
       context.stroke();
     }
-    // Pontas: as 4 diagonais curtas atrás, as 4 cardeais longas na frente (metade clara, metade sombra).
     const point = (angle, length, width, light, dark) => {
       context.save();
       context.rotate(angle);
@@ -764,30 +999,38 @@ export class WorldMapOverlay {
     context.restore();
   }
 
-  /** Escala gráfica a tinta (barra quadriculada). */
-  drawScaleBar(context, x, y, scale) {
-    const steps = 50;
-    const length = steps * 10 * scale;
+  /** Escala gráfica a tinta (legível no desktop e no celular em pé). */
+  drawScaleBar(context, x, y, scale, compact = false) {
+    const steps = scale < 0.04 ? 200 : scale < 0.08 ? 100 : 50;
+    const length = Math.max(44, Math.min(compact ? 72 : 120, Math.round(steps * 10 * scale)));
+    const label = `${steps} passos`;
+    const fontSize = compact ? 7 : 8;
     context.save();
-    context.fillStyle = 'rgba(240, 226, 190, 0.85)';
-    context.fillRect(x - 8, y - 18, length + 120, 28);
-    context.strokeStyle = '#4a3424';
-    context.lineWidth = 1;
-    context.strokeRect(x - 7.5, y - 17.5, length + 119, 27);
-    context.fillStyle = '#2a1a10';
+    context.font = `${fontSize}px "Press Start 2P", monospace`;
+    const textW = Math.ceil(context.measureText(label).width);
+    const boxW = length + textW + 24;
+    const boxH = compact ? 22 : 26;
+    context.fillStyle = 'rgba(20, 15, 12, 0.86)';
+    context.fillRect(x - 8, y - Math.round(boxH / 2), boxW, boxH);
+    context.strokeStyle = '#c9a76b';
+    context.lineWidth = 1.5;
+    context.strokeRect(x - 7.5, y - Math.round(boxH / 2) + 0.5, boxW - 1, boxH - 1);
+    context.fillStyle = '#e6c074';
     context.fillRect(x, y - 3, length, 6);
-    context.fillStyle = '#f4e6c6';
+    context.fillStyle = '#2a1a10';
     for (let k = 1; k < 4; k += 2) context.fillRect(x + (length / 4) * k, y - 2, length / 4, 4);
-    context.fillStyle = '#3b2717';
-    context.font = '8px "Press Start 2P", monospace';
+    context.fillStyle = '#fff1ce';
     context.textAlign = 'left';
-    context.fillText(`${steps} passos`, x + length + 10, y + 4);
+    context.textBaseline = 'middle';
+    context.fillText(label, x + length + 8, y + 0.5);
     context.restore();
   }
 
   destroy() {
     this.closeButton.removeEventListener('click', this.handleClose);
     this.zoomBar?.removeEventListener('click', this.handleZoomClick);
+    this.filtersBar?.removeEventListener('click', this.handleFilterClick);
+    window.removeEventListener('resize', this.handleResize);
     this.canvas.removeEventListener('wheel', this.handleWheel);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);

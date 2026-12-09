@@ -166,15 +166,15 @@ export class WaylightSystem {
     if (!player) return;
     const t = scene.time.now;
     const frameIndex = Math.floor(t / 140) % FLAME_KEYS.length;
-    const nightBoost = 0.35 + 0.5 * (scene.timeState?.lightLevel ?? 0);
+    const nightBoost = 0.22 + 0.26 * (scene.timeState?.lightLevel ?? 0);
     for (const [region, item] of this.items) {
       const near = Math.hypot(item.w.x - player.x, item.w.y - player.y) < 240;
       const lit = this.tracker.isLit(region);
       if (lit) {
         const key = FLAME_KEYS[(frameIndex + Math.abs(Math.round(item.w.x))) % FLAME_KEYS.length];
         if (item.flame.texture.key !== key) item.flame.setTexture(key);
-        const flick = lanternFlicker(t, item.w.x * 0.13, 0.1);
-        item.pool.setAlpha(Math.min(0.85, nightBoost * flick));
+        const flick = lanternFlicker(t, item.w.x * 0.13, 0.08);
+        item.pool.setAlpha(Math.min(0.5, nightBoost * flick));
       }
       const showHint = near && !lit;
       item.hint.setVisible(showHint);

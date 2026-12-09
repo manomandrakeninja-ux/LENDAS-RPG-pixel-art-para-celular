@@ -196,6 +196,72 @@ export function shouldLeash(enemy, distanceToPlayer, homeDistance) {
   return homeDistance > maxHome && distanceToPlayer > perception * COMBAT_FEEL_CONFIG.ai.leashPlayerEscapeMultiplier;
 }
 
+const FIRE_KINDS = new Set([
+  'imp', 'demon', 'salamander', 'lavaHound', 'magmaSlime', 'fireElemental',
+  'emberKnight', 'emberKnightBoss', 'phoenix', 'dragon', 'cinderGiant', 'lavaWorm', 'boss', 'titan'
+]);
+const FROST_KINDS = new Set([
+  'frostWolf', 'yeti', 'iceElemental', 'snowOwl', 'mammoth', 'frostGiant'
+]);
+const POISON_KINDS = new Set([
+  'slime', 'frog', 'snake', 'cobra', 'spider', 'scorpion', 'hydra', 'witch', 'scarab'
+]);
+const VOID_KINDS = new Set([
+  'ghost', 'zombie', 'skeleton', 'mummy', 'ashWraith', 'voidStalker',
+  'soulReaper', 'abyssHound', 'abyssLord', 'obsidianKnight', 'ghostCaptain', 'hellWarden', 'boneWyrm'
+]);
+const LIGHTNING_KINDS = new Set(['djinn', 'griffin', 'waterSpirit']);
+const HOLY_KINDS = new Set(['golem', 'gargoyle', 'sandGolem']);
+
+/** Infere o elemento de VFX/SFX para um golpe ou abate conforme encantamento, espécie ou bioma. */
+export function inferElementForCombat({ enchant = null, enemyKind = null, enemyDef = null, jewelPoison = 0, region = null } = {}) {
+  if (enchant === 'fire') return 'fire';
+  if (enchant === 'ice') return 'frost';
+  if (enchant === 'vampire') return 'void';
+  if (jewelPoison > 0) return 'poison';
+  if (enemyKind) {
+    if (FIRE_KINDS.has(enemyKind) || enemyDef?.projectile?.fire) return 'fire';
+    if (FROST_KINDS.has(enemyKind)) return 'frost';
+    if (POISON_KINDS.has(enemyKind) || enemyDef?.paralyze) return 'poison';
+    if (VOID_KINDS.has(enemyKind)) return 'void';
+    if (LIGHTNING_KINDS.has(enemyKind)) return 'lightning';
+    if (HOLY_KINDS.has(enemyKind)) return 'holy';
+  }
+  if (region === 'brasa') return 'fire';
+  if (region === 'gelo') return 'frost';
+  if (region === 'cristal') return 'lightning';
+  if (region === 'brejo') return 'poison';
+  if (region === 'brumas') return 'void';
+  return 'steel';
+}
+
+const SURFACE_DUST_TINTS = Object.freeze({
+  grass: 0x9aa46c,
+  stone: 0xb6b2a6,
+  sand: 0xe0c17a,
+  snow: 0xdff2ff,
+  water: 0x8cc9d9
+});
+
+/** Mapeia bioma/terreno (todos os 11 biomas) para superfície de áudio e cor de poeira de passo. */
+export function footstepSurfaceFor({ region = 'vale', underground = false, onRoad = false, slowMud = false } = {}) {
+  let surface = 'grass';
+  if (underground || onRoad || region === 'canion' || region === 'brasa') surface = 'stone';
+  else if (slowMud || region === 'brejo') surface = 'water';
+  else if (region === 'areia') surface = 'sand';
+  else if (region === 'gelo') surface = 'snow';
+  const dustTint = region === 'outono' && surface === 'grass'
+    ? 0xc88a4b
+    : region === 'cristal' && surface === 'grass'
+      ? 0x8adcf0
+      : region === 'brasa'
+        ? 0x8a6054
+        : region === 'canion'
+          ? 0xc87a58
+          : (SURFACE_DUST_TINTS[surface] ?? 0xcbb89a);
+  return { surface, dustTint };
+}
+
 /**
  * Empurrão direcional sutil de câmera no impacto (sem conflitar com shake ou rotação).
  * Se `scene.cameraRig?.punch` existir, delega para ele; caso contrário usa `followOffset`.

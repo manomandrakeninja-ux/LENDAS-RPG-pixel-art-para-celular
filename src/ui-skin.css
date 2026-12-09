@@ -625,10 +625,12 @@ body.stick-right.is-phone #gather-action {
 }
 
 .world-map__legend-mark--camp { background-image: url('./ui-skin/icon-tent.png') !important; }
-.world-map__legend-mark--chest { background-image: url('./ui-skin/icon-chest.png') !important; }
+.world-map__legend-mark--village { background-image: url('./ui-skin/map/village.png') !important; }
+.world-map__legend-mark--structure { background-image: url('./ui-skin/map/castle.png') !important; }
+.world-map__legend-mark--chest { background-image: url('./ui-skin/map/treasure.png') !important; }
 .world-map__legend-mark--mine { background-image: url('./ui-skin/icon-pick.png') !important; }
-.world-map__legend-mark--dungeon { background-image: url('./ui-skin/icon-skull.png') !important; }
-.world-map__legend-mark--player { background-image: url('./ui-skin/icon-compass.png') !important; }
+.world-map__legend-mark--dungeon { background-image: url('./ui-skin/map/boss.png') !important; }
+.world-map__legend-mark--player { background-image: url('./ui-skin/map/compass.png') !important; }
 
 .world-map__legend-mark--resource {
   width: 12px !important;
@@ -673,14 +675,17 @@ body.stick-right.is-phone #gather-action {
   color: var(--skin-gold) !important;
 }
 
-/* Etiquetas de custo e de item: pílulas escuras com texto colorido (não são botões grandes). */
+/* Etiquetas de custo e de item: pílulas escuras legíveis e confortáveis para toque. */
 .building-menu .building-menu__content button.cost-chip,
 .building-menu .building-menu__content button.item-chip {
-  border: 1px solid #3a3442 !important;
-  border-radius: 3px !important;
-  background: #101219 !important;
-  box-shadow: inset 0 1px 0 rgba(246, 202, 159, 0.06) !important;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  border: 1px solid #4a4052 !important;
+  border-radius: 4px !important;
+  background: #12151f !important;
+  box-shadow: inset 0 1px 0 rgba(246, 202, 159, 0.08), 0 2px 0 rgba(0, 0, 0, 0.35) !important;
   color: #e9c27a !important;
+  font-size: clamp(8px, 2.2vw, 10px) !important;
 }
 
 .building-menu .building-menu__content button.cost-chip.cost-ok { color: #99e65f !important; }
@@ -1138,5 +1143,106 @@ body.is-portrait-phone .world-action::before {
 @media (max-width: 420px) {
   .backpack-panel__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Botão de Fúria (Z) no celular e Gaveta Rápida Mobile ---------- */
+.touch-fury {
+  position: absolute;
+  z-index: 8;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 168px);
+  min-width: 110px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border: 2px solid #ffe08a;
+  background: linear-gradient(180deg, #9a4522, #5a1f16);
+  box-shadow: 0 0 14px rgba(255, 215, 107, 0.65), 0 3px 0 #140c08;
+  color: #fff3c4;
+  font: 8px/1 'Press Start 2P', monospace;
+  text-shadow: 1px 1px 0 #120806;
+  cursor: pointer;
+  touch-action: manipulation;
+  animation: fury-pulse 1.1s ease-in-out infinite;
+}
+
+.touch-fury[hidden] {
+  display: none;
+}
+
+@keyframes fury-pulse {
+  50% { filter: brightness(1.22); box-shadow: 0 0 22px rgba(255, 224, 138, 0.9), 0 3px 0 #140c08; }
+}
+
+.mobile-drawer {
+  position: absolute;
+  z-index: 8;
+  top: calc(max(10px, env(safe-area-inset-top)) + 108px);
+  right: calc(var(--minimap-width, 128px) + max(14px, env(safe-area-inset-right)));
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.mobile-drawer[hidden],
+.mobile-drawer__items[hidden] {
+  display: none;
+}
+
+body.is-portrait-phone .mobile-drawer {
+  top: calc(var(--minimap-bottom, 122px) + 106px);
+  right: max(10px, env(safe-area-inset-right));
+}
+
+.mobile-drawer__toggle {
+  min-width: 84px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 2px solid var(--skin-line);
+  background: rgba(16, 18, 26, 0.92);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
+  color: #ffe8a8;
+  font: 7px/1 'Press Start 2P', monospace;
+  text-shadow: 1px 1px 0 #090a10;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mobile-drawer__items {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 2px solid var(--skin-gold);
+  background: rgba(14, 16, 24, 0.96);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+}
+
+.mobile-drawer__items button {
+  min-width: 132px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #4a3c30;
+  background: linear-gradient(180deg, #272b3a, #191b24);
+  color: #f6e7c5;
+  font: 7px/1.2 'Press Start 2P', monospace;
+  text-align: left;
+  text-shadow: 1px 1px 0 #090a10;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mobile-drawer__items button:active,
+.mobile-drawer__toggle:active,
+.touch-fury:active {
+  transform: translateY(1px);
+  filter: brightness(1.18);
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .building-menu .building-menu__content button.cost-chip,
+  .building-menu .building-menu__content button.item-chip {
+    min-height: 42px !important;
+    padding: 8px 10px !important;
   }
 }
