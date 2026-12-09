@@ -9,14 +9,20 @@ import { OVERLAY_DEPTH } from './depths.js';
 import {
   COMBAT_FEEL_CONFIG,
   cameraPunch,
+  computeActorMotion,
   computeFlankOffset,
   computeObstacleAvoidance,
   computeSeparation,
+  dampVelocity,
+  expDamp,
   impactRecoil,
   inferElementForCombat,
   microHitstop,
+  monsterArchetypeFor,
+  resolveFlipXWithHysteresis,
   shouldLeash,
-  telegraphDurationFor
+  telegraphDurationFor,
+  walkTimeScale
 } from './CombatFeel.js';
 
 const randomBetween = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
@@ -84,6 +90,11 @@ export class Enemy extends Phaser.GameObjects.Container {
     }
 
     this.sprite = scene.add.sprite(0, -2, texture, frame).setOrigin(0.5, 0.82);
+    this.sprite.__fluidManaged = true;
+    this.sprite.__baseScaleX = this.sprite.scaleX || 1;
+    this.sprite.__baseScaleY = this.sprite.scaleY || 1;
+    this.sprite.__recoilScaleX = 1;
+    this.sprite.__recoilScaleY = 1;
     this.add(this.sprite);
     if (visual.animation && scene.anims.exists(visual.animation)) this.sprite.play(visual.animation);
     this.walkAnimation = visual.animation;
@@ -94,6 +105,7 @@ export class Enemy extends Phaser.GameObjects.Container {
         .setOrigin(0.5, 0.82)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(OVERLAY_DEPTH + 4001);
+      this.glowSprite.skipBillboard = true;
       scene.hudCamera?.ignore(this.glowSprite);
       this.syncGlow = () => {
         if (!this.active || !this.sprite) return;
@@ -101,7 +113,13 @@ export class Enemy extends Phaser.GameObjects.Container {
         const night = Math.max(scene.camp?.lightLevel ?? 0, scene.regionWorld?.underground ? 0.72 : 0);
         const frameName = this.sprite.frame.name;
         if (this.glowSprite.frame.name !== frameName) this.glowSprite.setFrame(frameName);
-        this.glowSprite.setPosition(this.x + this.sprite.x, this.y + this.sprite.y)
+        const r = this.rotation || 0;
+        const c = r ? Math.cos(r) : 1;
+        const s = r ? Math.sin(r) : 0;
+        const gx = this.x + this.sprite.x * c - this.sprite.y * s;
+        const gy = this.y + this.sprite.x * s + this.sprite.y * c;
+        this.glowSprite.setPosition(gx, gy)
+          .setRotation(r + (this.sprite.rotation || 0))
           .setFlipX(this.sprite.flipX).setScale(this.sprite.scaleX, this.sprite.scaleY)
           .setVisible(this.visible && this.sprite.visible && night > 0.02)
           .setAlpha(this.alpha * night * (0.82 + 0.18 * Math.sin(scene.time.now / 520 + this.x * 0.01)));
@@ -157,7 +175,38 @@ export class Enemy extends Phaser.GameObjects.Container {
     this.stuckMs = 0;
     this.avoidMs = 0;
     this.avoidSide = this.phase > Math.PI ? 1 : -1;
+    // Cinemática fluida: arquétipo de movimento, velocidade amortecida e histerese de flip.
+    this.archetype = monsterArchetypeFor(type, this.definition);
+    this.animPhase = this.phase;
+    this.smoothTiltX = 0;
+    this.flipLockMs = 0;
+    this.attackPoseTotalMs = 280;
+    this._velTmp = { x: 0, y: 0 };
     this.setDepth(y + 20);
+  }
+
+  /** Direção horizontal suave com histerese para evitar troca esquerda/direita a cada quadro. */
+  updateFacingX(delta, vx, force = false) {
+    this.flipLockMs = Math.max(0, this.flipLockMs - delta);
+    if (force) {
+      if (Math.abs(vx) > 2) this.sprite.setFlipX(vx < 0);
+      this.flipLockMs = 90;
+      return;
+    }
+    if (this.flipLockMs > 0) return;
+    const nextFlip = resolveFlipXWithHysteresis(vx, this.sprite.flipX, 14);
+    if (nextFlip !== this.sprite.flipX) {
+      this.sprite.setFlipX(nextFlip);
+      this.flipLockMs = 120;
+    }
+  }
+
+  /** Velocidade amortecida exponencialmente (sem trocas secas de 1 quadro). */
+  steerVelocity(targetX, targetY, delta, accelMs = 70, decelMs = 85) {
+    const curX = this.body?.velocity?.x ?? 0;
+    const curY = this.body?.velocity?.y ?? 0;
+    const out = dampVelocity(curX, curY, targetX, targetY, delta, accelMs, decelMs, this._velTmp);
+    this.body.setVelocity(out.x, out.y);
   }
 
   get speed() {
@@ -180,13 +229,13 @@ export class Enemy extends Phaser.GameObjects.Container {
     const ranged = this.definition.ranged;
     const awayX = distance > 0 ? -dx / distance : 0;
     const awayY = distance > 0 ? -dy / distance : 0;
-    this.sprite.setFlipX(dx < 0);
+    this.updateFacingX(delta, dx, Math.abs(dx) > 24);
     if (this.holdMs > 0) {
       this.holdMs = Math.max(0, this.holdMs - delta);
-      this.body.setVelocity(0, 0);
+      this.steerVelocity(0, 0, delta, 65, 75);
     } else if (this.retreatMs > 0) {
       this.retreatMs = Math.max(0, this.retreatMs - delta);
-      this.body.setVelocity(awayX * this.speed * 1.15, awayY * this.speed * 1.15);
+      this.steerVelocity(awayX * this.speed * 1.15, awayY * this.speed * 1.15, delta, 65, 80);
       if (this.retreatMs === 0) {
         this.retreatSteps += 1;
         if (this.retreatSteps >= 2) {
@@ -196,12 +245,12 @@ export class Enemy extends Phaser.GameObjects.Container {
       }
     } else if (distance < ranged.keepDistance * 0.75) {
       this.retreatMs = 420;
-      this.body.setVelocity(awayX * this.speed * 1.15, awayY * this.speed * 1.15);
+      this.steerVelocity(awayX * this.speed * 1.15, awayY * this.speed * 1.15, delta, 65, 80);
     } else if (distance > ranged.range * 0.9) {
       this.retreatSteps = 0;
-      this.body.setVelocity((dx / distance) * this.speed, (dy / distance) * this.speed);
+      this.steerVelocity((dx / distance) * this.speed, (dy / distance) * this.speed, delta, 75, 85);
     } else {
-      this.body.setVelocity(0, 0);
+      this.steerVelocity(0, 0, delta, 65, 80);
     }
   }
 
@@ -344,8 +393,8 @@ export class Enemy extends Phaser.GameObjects.Container {
       this.state = 'return';
       const angle = campDistance > 0 ? Math.atan2(this.y - camp.y, this.x - camp.x) : this.phase;
       const retreatSpeed = Math.max(this.speed * 1.4, 90);
-      this.body.setVelocity(Math.cos(angle) * retreatSpeed, Math.sin(angle) * retreatSpeed);
-      this.sprite.setFlipX(Math.cos(angle) < 0);
+      this.steerVelocity(Math.cos(angle) * retreatSpeed, Math.sin(angle) * retreatSpeed, delta, 65, 80);
+      this.updateFacingX(delta, Math.cos(angle) * retreatSpeed);
     } else if (this.knockbackTimer > 0) {
       this.body.setVelocity(this.knockbackX, this.knockbackY);
     } else if (playerInSafeZone) {
@@ -356,15 +405,15 @@ export class Enemy extends Phaser.GameObjects.Container {
     } else if (this.windupKind) {
       // Durante o telegrafo: trava o movimento (pequeno avanço de preparo), atualiza o anel e dispara no fim.
       this.windupAngle = Math.atan2(dy, dx);
-      this.sprite.setFlipX(dx < 0);
+      this.updateFacingX(delta, dx, true);
       this.windupMs = Math.max(0, this.windupMs - delta);
       const progress = this.windupTotalMs > 0 ? 1 - this.windupMs / this.windupTotalMs : 1;
       this.drawTelegraph(progress);
       if (this.windupKind === 'melee') {
         const creep = this.speed * 0.16;
-        this.body.setVelocity(Math.cos(this.windupAngle) * creep, Math.sin(this.windupAngle) * creep);
+        this.steerVelocity(Math.cos(this.windupAngle) * creep, Math.sin(this.windupAngle) * creep, delta, 80, 80);
       } else {
-        this.body.setVelocity(0, 0);
+        this.steerVelocity(0, 0, delta, 60, 60);
       }
       if (this.windupMs <= 0) {
         const kind = this.windupKind;
@@ -380,6 +429,8 @@ export class Enemy extends Phaser.GameObjects.Container {
           const strikeReach = this.definition.attackRange * COMBAT_FEEL_CONFIG.telegraph.whiffRangeMultiplier;
           this.cooldown = this.definition.attackCooldown;
           this.showAttackPose();
+          // Pequeno impulso para frente no instante do golpe para dar sensação física.
+          this.body.setVelocity(Math.cos(strikeAngle) * this.speed * 0.85, Math.sin(strikeAngle) * this.speed * 0.85);
           if (distance <= strikeReach) {
             if (player.damage(this.currentDamage, this)) {
               if (this.definition.paralyze) player.paralyze?.(this.definition.paralyze.durationMs);
@@ -397,8 +448,10 @@ export class Enemy extends Phaser.GameObjects.Container {
         } else {
           this.state = 'return';
           const backAngle = Math.atan2(this.homeY - this.y, this.homeX - this.x);
-          this.body.setVelocity(Math.cos(backAngle) * this.speed * 1.1, Math.sin(backAngle) * this.speed * 1.1);
-          this.sprite.setFlipX(Math.cos(backAngle) < 0);
+          const bx = Math.cos(backAngle) * this.speed * 1.1;
+          const by = Math.sin(backAngle) * this.speed * 1.1;
+          this.steerVelocity(bx, by, delta, 75, 90);
+          this.updateFacingX(delta, bx);
           // Regenera suavemente ao voltar para o território de origem.
           if (this.health < this.maxHealth) {
             this.health = Math.min(this.maxHealth, this.health + this.maxHealth * 0.04 * (delta / 1000));
@@ -412,7 +465,10 @@ export class Enemy extends Phaser.GameObjects.Container {
         if (!this.noFlee && healthRatio <= this.definition.fleeHealthRatio && this.definition.fleeHealthRatio > 0) {
           this.state = 'flee';
           const fleeAngle = Math.atan2(this.y - player.y, this.x - player.x);
-          this.body.setVelocity(Math.cos(fleeAngle) * this.speed, Math.sin(fleeAngle) * this.speed);
+          const fx = Math.cos(fleeAngle) * this.speed;
+          const fy = Math.sin(fleeAngle) * this.speed;
+          this.steerVelocity(fx, fy, delta, 65, 80);
+          this.updateFacingX(delta, fx);
         } else if (distance <= (this.perception ?? this.definition.perception)) {
           this.state = 'chase';
           if (this.definition.ranged) {
@@ -462,15 +518,17 @@ export class Enemy extends Phaser.GameObjects.Container {
               dirX /= finalLen;
               dirY /= finalLen;
             }
-            this.body.setVelocity(dirX * this.speed, dirY * this.speed);
-            this.sprite.setFlipX((distance < 48 ? dx : dirX) < 0);
+            const vx = dirX * this.speed;
+            const vy = dirY * this.speed;
+            this.steerVelocity(vx, vy, delta, 70, 85);
+            this.updateFacingX(delta, distance < 48 ? dx : vx);
           }
         } else if (this.definition.behavior === 'patrol' || this.definition.behavior === 'pack') {
           this.state = 'patrol';
           this.patrolAroundHome(delta);
         } else {
           this.state = 'idle';
-          this.body.setVelocity(0, 0);
+          this.steerVelocity(0, 0, delta, 70, 90);
         }
       }
     }
@@ -488,22 +546,69 @@ export class Enemy extends Phaser.GameObjects.Container {
     this.setDepth(this.y + 20);
     this.updateHealthBar();
     if (this.attackPoseMs > 0) {
-      this.attackPoseMs -= delta;
+      this.attackPoseMs = Math.max(0, this.attackPoseMs - delta);
       if (this.attackPoseMs <= 0 && this.walkAnimation && this.sprite.anims) this.sprite.play(this.walkAnimation);
     }
     if (this.eliteAura) {
       this.eliteAura.rotation += delta * 0.0015;
       this.eliteAura.setAlpha(0.36 + Math.sin(this.scene.time.now / 220 + this.phase) * 0.08);
     }
-    this.sprite.y = Math.sin(this.scene.time.now / 260 + this.phase) > 0.72 ? -1 : -2;
+    this.updateFluidVisual(delta);
+  }
+
+  /** Aplica animação secundária fluida por arquétipo (slime, voador, quadrúpede, pesado, bípede) sem drift. */
+  updateFluidVisual(delta) {
+    const vx = this.body?.velocity?.x ?? 0;
+    const vy = this.body?.velocity?.y ?? 0;
+    const actualSpeed = Math.hypot(vx, vy);
+    const refSpeed = Math.max(30, this.baseSpeed || 60);
+    const speedRatio = Phaser.Math.Clamp(actualSpeed / refSpeed, 0, 1.4);
+    const rate = this.archetype === 'slime' ? 5.6 : this.archetype === 'heavy' ? 4.4 : 5.8;
+    if (speedRatio > 0.05) {
+      this.animPhase += (delta / 1000) * (rate + speedRatio * 5.2);
+    }
+    // Sincroniza a cadência dos quadros de caminhada com a velocidade real do corpo.
+    if (this.sprite?.anims?.isPlaying && this.attackPoseMs <= 0) {
+      this.sprite.anims.timeScale = speedRatio > 0.06 ? walkTimeScale(speedRatio, 0.5, 1.32) : 0.45;
+    }
+    const camRot = this.scene?.cameras?.main?.rotation ?? 0;
+    const screenVx = camRot ? (vx * Math.cos(camRot) - vy * Math.sin(camRot)) : vx;
+    const normMoveX = Phaser.Math.Clamp(screenVx / refSpeed, -1, 1);
+    this.smoothTiltX = expDamp(this.smoothTiltX, normMoveX, 85, delta);
+
+    const windupProgress = this.windupKind && this.windupTotalMs > 0
+      ? 1 - this.windupMs / this.windupTotalMs
+      : -1;
+    const attackProgress = this.attackPoseMs > 0 && this.attackPoseTotalMs > 0
+      ? 1 - this.attackPoseMs / this.attackPoseTotalMs
+      : -1;
+    const motion = computeActorMotion({
+      archetype: this.archetype,
+      phase: this.animPhase,
+      speedRatio: this.knockbackTimer > 0 ? 0 : speedRatio,
+      moveDirX: this.knockbackTimer > 0 ? 0 : this.smoothTiltX,
+      faceSign: this.sprite.flipX ? -1 : 1,
+      timeMs: this.scene?.time?.now ?? 0,
+      windupProgress,
+      attackProgress
+    });
+    const bx = this.sprite.__baseScaleX ?? 1;
+    const by = this.sprite.__baseScaleY ?? 1;
+    const rx = this.sprite.__recoilScaleX ?? 1;
+    const ry = this.sprite.__recoilScaleY ?? 1;
+    this.sprite.setScale(bx * motion.scaleX * rx, by * motion.scaleY * ry);
+    this.sprite.setRotation(motion.tiltRad);
+    this.sprite.x = motion.offsetX;
+    this.sprite.y = -2 + motion.offsetY;
   }
 
   /** Quadro de ataque (monstros pintados): segura a pose por um instante e volta a andar. */
   showAttackPose() {
+    this.attackPoseTotalMs = 280;
+    this.attackPoseMs = 280;
     if (!this.attackFrameName || !this.sprite?.anims) return;
     this.sprite.anims.stop();
     this.sprite.setFrame(this.attackFrameName);
-    this.attackPoseMs = 280;
   }
 
   patrolAroundHome(delta) {
@@ -514,8 +619,10 @@ export class Enemy extends Phaser.GameObjects.Container {
       this.patrolY = Phaser.Math.Clamp(this.homeY + Math.sin(angle) * radius, 24, this.scene.worldBounds.height - 24);
     }
     const angle = Math.atan2(this.patrolY - this.y, this.patrolX - this.x);
-    this.body.setVelocity(Math.cos(angle) * this.speed * 0.35, Math.sin(angle) * this.speed * 0.35);
-    this.sprite.setFlipX(Math.cos(angle) < 0);
+    const vx = Math.cos(angle) * this.speed * 0.35;
+    const vy = Math.sin(angle) * this.speed * 0.35;
+    this.steerVelocity(vx, vy, delta, 110, 110);
+    this.updateFacingX(delta, vx);
   }
 
   canAttackInPack(player) {

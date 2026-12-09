@@ -145,12 +145,17 @@ export class CameraRig {
     this.lastEmitDeg = null;
     this.lastEmitTargetDeg = null;
 
-    // Micro-recuo direcional da câmera em impactos fortes (usado pelo combate).
+    // Micro-recuo direcional da câmera em impactos fortes + antecipação suave de movimento (lead).
     this.punchX = 0;
     this.punchY = 0;
     this.punchTimer = 0;
     this.punchDuration = 0;
     this.punchActive = false;
+    this.leadX = 0;
+    this.leadY = 0;
+    this.lastPlayerX = null;
+    this.lastPlayerY = null;
+    this.maxLeadPx = options.maxLeadPx ?? 12;
 
     // Estado do arraste de rotação no PC.
     this.dragging = false;
@@ -434,17 +439,56 @@ export class CameraRig {
       this.emitAngle();
     }
 
-    // 2. Micro-recuo de impacto (punch) em followOffset.
+    // 2. Acompanhamento da câmera independente de taxa de quadros + antecipação suave (lead) + micro-recuo (punch).
+    if (typeof cam.setLerp === 'function' && dt > 0) {
+      const followLerp = clamp(1 - Math.exp(-9.5 * dt), 0.04, 0.45);
+      cam.setLerp(followLerp, followLerp);
+    }
+    const player = this.scene.player;
+    let targetLeadX = 0;
+    let targetLeadY = 0;
+    if (player?.active && this.maxLeadPx > 0 && !this.scene.isUiPaused?.()) {
+      // Se o jogador teleportou (viagem rápida/respawn), zera o lead na hora.
+      const jumped = this.lastPlayerX !== null &&
+        Math.hypot(player.x - this.lastPlayerX, player.y - this.lastPlayerY) > 120;
+      this.lastPlayerX = player.x;
+      this.lastPlayerY = player.y;
+      if (jumped) {
+        this.leadX = 0;
+        this.leadY = 0;
+      } else {
+        const vx = player.body?.velocity?.x ?? 0;
+        const vy = player.body?.velocity?.y ?? 0;
+        const spd = Math.hypot(vx, vy);
+        if (spd > 18) {
+          const ratio = Math.min(1, spd / 150);
+          targetLeadX = (vx / spd) * this.maxLeadPx * ratio;
+          targetLeadY = (vy / spd) * this.maxLeadPx * ratio;
+        }
+      }
+    }
+    const leadAlpha = 1 - Math.exp(-5.5 * dt);
+    this.leadX += (targetLeadX - this.leadX) * leadAlpha;
+    this.leadY += (targetLeadY - this.leadY) * leadAlpha;
+    if (Math.abs(this.leadX) < 0.08) this.leadX = 0;
+    if (Math.abs(this.leadY) < 0.08) this.leadY = 0;
+
+    let offX = -this.leadX;
+    let offY = -this.leadY;
     if (this.punchActive) {
       this.punchTimer = Math.max(0, this.punchTimer - delta);
       if (this.punchTimer <= 0) {
         this.punchActive = false;
-        cam.setFollowOffset(0, 0);
       } else {
         const ratio = this.punchTimer / this.punchDuration;
         const ease = ratio * ratio;
-        cam.setFollowOffset(this.punchX * ease, this.punchY * ease);
+        offX += this.punchX * ease;
+        offY += this.punchY * ease;
       }
+    }
+    if (offX !== 0 || offY !== 0 || this.lastOffsetActive) {
+      cam.setFollowOffset?.(offX, offY);
+      this.lastOffsetActive = offX !== 0 || offY !== 0;
     }
 
     // 3. Billboard + ordenação de profundidade projetada + padding de culling dos tilemaps.
@@ -458,14 +502,14 @@ export class CameraRig {
       this.wasRotated = rotated;
     }
 
-    // 4. Camada de profundidade 2.5D (foreshortening suave + paralaxe ancorada nos pés para estruturas altas).
-    // Executada apenas sobre objetos estáticos altos visíveis dentro da viewport (custo mínimo).
+    // 4. Camada de profundidade 2.5D + composição aditiva de animação fluida (__animTiltRad, __animScaleX, __animScaleY).
     this.syncDioramaDepth(this.angle);
   }
 
   /**
    * Aplica profundidade 2.5D leve (estilo diorama HD-2D) aos objetos altos visíveis na tela
-   * (prédios, castelos, torres, árvores, lampiões, portal), sem afetar física, hitboxes nem textos.
+   * e compõe aditivamente `__animTiltRad` / `__animScaleX` / `__animScaleY` de atores animados
+   * (Player, Enemy, BiomeBoss) em qualquer ângulo da câmera sem drift de escala.
    */
   syncDioramaDepth(angle) {
     const cam = this.camera;
@@ -486,13 +530,55 @@ export class CameraRig {
 
     for (let i = 0; i < list.length; i += 1) {
       const obj = list[i];
-      if (!obj || !obj.active || obj.body) continue;
-      const type = obj.type;
-      if (type !== 'Image' && type !== 'Sprite') continue;
+      if (!obj || !obj.active) continue;
       if ((obj.cameraFilter & camId) !== 0) continue;
       if (obj.scrollFactorX === 0 && obj.scrollFactorY === 0) continue;
-      if (obj.skipBillboard || obj.skipDiorama) continue;
+
+      const hasAnimProps = obj.__animTiltRad !== undefined ||
+        obj.__animScaleX !== undefined ||
+        obj.__animScaleY !== undefined;
+
+      const type = obj.type;
       const depth = obj.depth;
+
+      // Atores dinâmicos (Containers ou sprites com animação secundária fluida).
+      if (hasAnimProps) {
+        if (!obj.visible) continue;
+        const animTilt = Number.isFinite(obj.__animTiltRad) ? obj.__animTiltRad : 0;
+        const animSX = Number.isFinite(obj.__animScaleX) ? obj.__animScaleX : 1;
+        const animSY = Number.isFinite(obj.__animScaleY) ? obj.__animScaleY : 1;
+        const prevMultX = obj.__camLastAnimMultX || 1;
+        const prevMultY = obj.__camLastAnimMultY || 1;
+        if (obj.__camBaseScaleX === undefined ||
+            (obj.__camLastDioramaScaleX !== undefined && Math.abs((obj.scaleX ?? 1) - obj.__camLastDioramaScaleX) > 1e-4)) {
+          obj.__camBaseScaleX = (obj.scaleX ?? 1) / prevMultX;
+        }
+        if (obj.__camBaseScaleY === undefined ||
+            (obj.__camLastDioramaScaleY !== undefined && Math.abs((obj.scaleY ?? 1) - obj.__camLastDioramaScaleY) > 1e-4)) {
+          obj.__camBaseScaleY = (obj.scaleY ?? 1) / prevMultY;
+        }
+        const targetSX = obj.__camBaseScaleX * animSX;
+        const targetSY = obj.__camBaseScaleY * animSY;
+        const targetRot = (obj.skipBillboard ? 0 : baseRot) + animTilt;
+        if (Math.abs((obj.scaleX ?? 1) - targetSX) > 0.0005 || Math.abs((obj.scaleY ?? 1) - targetSY) > 0.0005) {
+          obj.setScale?.(targetSX, targetSY);
+        }
+        if (Math.abs((obj.rotation ?? 0) - targetRot) > 0.0004) {
+          obj.setRotation?.(targetRot);
+        }
+        obj.__camAnimActive = true;
+        obj.__camLastAnimMultX = animSX;
+        obj.__camLastAnimMultY = animSY;
+        obj.__camLastDioramaScaleX = obj.scaleX;
+        obj.__camLastDioramaScaleY = obj.scaleY;
+        obj.__camLastDioramaRot = targetRot;
+        continue;
+      }
+
+      // Estruturas estáticas altas (prédios, castelos, torres, árvores, lampiões, portal).
+      if (obj.body) continue;
+      if (type !== 'Image' && type !== 'Sprite') continue;
+      if (obj.skipBillboard || obj.skipDiorama) continue;
       if (depth <= GROUND_DEPTH_CUTOFF || depth >= OVERLAY_DEPTH) continue;
       if ((obj.originY ?? 0.5) < 0.65) continue;
 
@@ -748,8 +834,8 @@ export class CameraRig {
       if (obj.__camSeen === undefined) {
         obj.__camSeen = true;
         const rotNow = obj.rotation || 0;
-        const isDioramaRot = obj.__camDioramaActive && Math.abs(rotNow - (obj.__camLastDioramaRot ?? 0)) < 0.002;
-        if (!obj.skipBillboard && !isDioramaRot && type !== 'Text' && type !== 'Container' && Math.abs(rotNow) > 0.01) {
+        const isManagedRot = (obj.__camDioramaActive || obj.__camAnimActive) && Math.abs(rotNow - (obj.__camLastDioramaRot ?? 0)) < 0.002;
+        if (!obj.skipBillboard && !isManagedRot && obj.__animTiltRad === undefined && type !== 'Text' && type !== 'Container' && Math.abs(rotNow) > 0.01) {
           obj.skipBillboard = true;
         }
       }
@@ -762,11 +848,13 @@ export class CameraRig {
         continue;
       }
 
+      const animTilt = Number.isFinite(obj.__animTiltRad) ? obj.__animTiltRad : 0;
       // Fast-path para objetos estáticos quando o ângulo e a posição não mudaram.
       if (obj.__camLastAngle === angle &&
           obj.x === obj.__camLastX &&
           obj.y === obj.__camLastY &&
-          depth === obj.__camLastDepth) {
+          depth === obj.__camLastDepth &&
+          animTilt === (obj.__camLastAnimTilt ?? 0)) {
         continue;
       }
 
@@ -775,9 +863,11 @@ export class CameraRig {
         obj.__camDepthOffset = depth - obj.y;
       }
 
-      if (!obj.skipBillboard && obj.rotation !== targetRot) {
-        obj.setRotation(targetRot);
+      const desiredRot = targetRot + animTilt;
+      if (!obj.skipBillboard && obj.rotation !== desiredRot) {
+        obj.setRotation(desiredRot);
       }
+      obj.__camLastAnimTilt = animTilt;
 
       const newDepth = angle === 0
         ? obj.y + obj.__camDepthOffset

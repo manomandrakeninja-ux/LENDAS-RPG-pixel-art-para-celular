@@ -285,6 +285,72 @@ test('cameraRig 2.5D diorama: foreshortening vertical e inclinação ancorada no
   }
 });
 
+test('cameraRig animação fluida: compõe __animTiltRad, __animScaleX e __animScaleY em 0° e rotacionado sem drift', () => {
+  const prevWindow = globalThis.window;
+  const prevCustomEvent = globalThis.CustomEvent;
+  globalThis.CustomEvent = class MockCustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
+
+  try {
+    const actor = {
+      active: true, visible: true, cameraFilter: 0, scrollFactorX: 1, scrollFactorY: 1,
+      x: 250, y: 200, depth: 230, type: 'Container', scaleX: 1, scaleY: 1, rotation: 0,
+      __animTiltRad: 0.05, __animScaleX: 1.06, __animScaleY: 0.94,
+      body: { velocity: { x: 130, y: 0 } },
+      setScale(sx, sy = sx) { this.scaleX = sx; this.scaleY = sy; return this; },
+      setRotation(r) { this.rotation = r; return this; },
+      setDepth(d) { this.depth = d; return this; }
+    };
+    const camera = {
+      id: 1, visible: true, rotation: 0, zoom: 2, width: 800, height: 600,
+      midPoint: { x: 250, y: 200 }, followOffset: { x: 0, y: 0 }, lerpX: 0.08, lerpY: 0.08,
+      setRotation(r) { this.rotation = r; },
+      setFollowOffset(x, y) { this.followOffset = { x, y }; },
+      setLerp(x, y) { this.lerpX = x; this.lerpY = y; }
+    };
+    const scene = {
+      cameras: { main: camera },
+      scale: { width: 800, height: 600 },
+      game: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      children: { list: [actor] },
+      player: actor,
+      isUiPaused: () => false
+    };
+    const rig = new CameraRig(scene);
+
+    // Em 0°: aplica tilt e squash/stretch sem drift em múltiplos quadros.
+    for (let i = 0; i < 6; i += 1) rig.update(16.67);
+    approx(actor.rotation, 0.05);
+    approx(actor.scaleX, 1.06);
+    approx(actor.scaleY, 0.94);
+    // Lead direcional suave em followOffset na direção da velocidade (+X => followOffset.x < 0).
+    assert.ok(camera.followOffset.x < -1, `lead ativo para +X: ${camera.followOffset.x}`);
+    assert.ok(camera.lerpX > 0.1 && camera.lerpX < 0.25, `lerp independente de fps: ${camera.lerpX}`);
+
+    // Em 45°: compõe -45° + __animTiltRad com zero drift de escala.
+    rig.setAngleDeg(45, true);
+    rig.update(16.67);
+    approx(actor.rotation, -Math.PI / 4 + 0.05);
+    approx(actor.scaleX, 1.06);
+    approx(actor.scaleY, 0.94);
+
+    // Quando o ator relaxa para neutro e para, volta exatamente a -45° e escala 1.
+    actor.__animTiltRad = 0;
+    actor.__animScaleX = 1;
+    actor.__animScaleY = 1;
+    actor.body.velocity.x = 0;
+    for (let i = 0; i < 40; i += 1) rig.update(50);
+    approx(actor.rotation, -Math.PI / 4);
+    approx(actor.scaleX, 1);
+    approx(actor.scaleY, 1);
+    approx(camera.followOffset.x, 0, 0.1);
+    rig.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.CustomEvent = prevCustomEvent;
+  }
+});
+
 test('keybinds: teclas de câmera registradas sem alterar DEFAULT_KEYBINDS', () => {
   assert.equal(CAMERA_KEYBINDS.rotateLeft, 'Comma');
   assert.equal(CAMERA_KEYBINDS.rotateRight, 'Period');

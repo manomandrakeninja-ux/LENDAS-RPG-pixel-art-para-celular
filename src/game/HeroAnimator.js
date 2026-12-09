@@ -7,6 +7,7 @@ import { HERO_DIRS, HERO_FRAME, rigFor, weaponAngle } from '../art/heroRig.js';
 import { WEAPON_STYLE, drawWeaponSprite, toolLookFor, weaponPose } from '../art/weaponSprites.js';
 import { quantizePixels } from '../art/palette.js';
 import { HeroStance } from './heroStance.js';
+import { walkTimeScale } from './CombatFeel.js';
 
 const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 const TURN_VIA = { left: 'down', right: 'down', up: 'right', down: 'right' };
@@ -186,19 +187,20 @@ export class HeroAnimator {
     } else {
       const key = `${this.textureKey}-${moving ? 'walk' : 'idle'}-${showDir}`;
       if (!sprite.anims.isPlaying || sprite.anims.currentAnim?.key !== key) sprite.play(key, true);
-      const walkScale = 0.8 + (locomotion.speedRatio ?? 0) * 0.45;
-      sprite.anims.timeScale = moving ? Math.min(1.35, Math.max(0.8, walkScale)) : 1;
+      sprite.anims.timeScale = moving ? walkTimeScale(locomotion.speedRatio ?? 0) : 1;
       col = Number(sprite.frame.name) % this.cols;
       if (!Number.isFinite(col)) col = 1;
     }
     const rig = this.rig[showDir];
     const walkingPose = moving && pose.col === null && !locomotion.dodging && col < 4;
     const bob = walkingPose ? (rig.walkBob[col] ?? 0) : 0;
+    const motionOffsetY = locomotion.offsetY ?? 0;
+    const motionOffsetX = locomotion.offsetX ?? 0;
     const idleBreath = !moving && pose.col === null && !locomotion.dodging
-      ? Math.sin((this.scene.time?.now ?? 0) / 520) * 0.45
+      ? Math.sin((this.scene.time?.now ?? 0) / 540) * 0.5
       : 0;
-    sprite.y = this.baseY + bob + idleBreath;
-    sprite.x = offsetX;
+    sprite.y = this.baseY + bob + idleBreath + motionOffsetY;
+    sprite.x = offsetX + motionOffsetX;
 
     // Dano: clarão avermelhado curto, depois pisca enquanto dura a reação.
     const flashing = this.flashMs > 0;

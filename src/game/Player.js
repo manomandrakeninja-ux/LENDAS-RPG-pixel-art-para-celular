@@ -5,11 +5,16 @@ import {
   COMBAT_FEEL_CONFIG,
   InputBuffer,
   cameraPunch,
+  chooseDirectionWithHysteresis,
+  computeActorMotion,
+  dampVelocity,
+  expDamp,
   footstepSurfaceFor,
   impactRecoil,
   microHitstop,
   rotateScreenVector
 } from './CombatFeel.js';
+import { ATTACK_MS } from './heroStance.js';
 import { heroTexture, normalizeGender } from './HeroStyle.js';
 import { heroFrameSize } from '../art/skins.js';
 import { PERK_EFFECTS } from '../data/progression.js';
@@ -79,11 +84,19 @@ export class Player extends Phaser.GameObjects.Container {
     this.lungeTimer = 0;
     this.lungeX = 0;
     this.lungeY = 0;
+    this.dodgeLandTimer = 0;
+    this.smoothMoveDirX = 0;
     this.staminaRegenDelayMs = 0;
     this.dodgeInvulnUntil = -Infinity;
     this.perfectDodgeTriggered = false;
     this.lastPerfectDodgeAt = -Infinity;
     this.inputBuffer = new InputBuffer(COMBAT_FEEL_CONFIG.inputBufferMs);
+    this.sprite.__fluidManaged = true;
+    this.sprite.__recoilScaleX = 1;
+    this.sprite.__recoilScaleY = 1;
+    this.__animTiltRad = 0;
+    this.__animScaleX = 1;
+    this.__animScaleY = 1;
     this.sprite.play('player-idle-down');
 
     // Fase 22: a arma equipada fica nas costas; o HeroAnimator saca, golpeia, segura 5 s e guarda.
@@ -167,13 +180,15 @@ export class Player extends Phaser.GameObjects.Container {
   }
 
   /** Pose da arma e da ferramenta a cada quadro. */
-  poseGear(delta, moving = false) {
+  poseGear(delta, moving = false, extraMotion = {}) {
     this.refreshGear();
     this.animator.update(delta, this.direction, moving, {
       speedRatio: this.moveSpeedRatio,
       phase: this.movePhase,
       dodging: this.dodgeTimer > 0,
-      knockback: this.knockbackTimer > 0
+      knockback: this.knockbackTimer > 0,
+      offsetX: extraMotion.offsetX ?? 0,
+      offsetY: extraMotion.offsetY ?? 0
     });
   }
 
@@ -206,7 +221,10 @@ export class Player extends Phaser.GameObjects.Container {
     }
     this.attackCooldown = Math.max(0, this.attackCooldown - delta);
     this.dodgeCooldown = Math.max(0, this.dodgeCooldown - delta);
+    const wasDodging = this.dodgeTimer > 0;
     this.dodgeTimer = Math.max(0, this.dodgeTimer - delta);
+    if (wasDodging && this.dodgeTimer === 0) this.dodgeLandTimer = 130;
+    this.dodgeLandTimer = Math.max(0, this.dodgeLandTimer - delta);
     this.specialCooldown = Math.max(0, this.specialCooldown - delta);
     this.shoutCooldown = Math.max(0, this.shoutCooldown - delta);
     this.invulnerable = Math.max(0, this.invulnerable - delta);
@@ -249,9 +267,8 @@ export class Player extends Phaser.GameObjects.Container {
     if (screenMove.lengthSq() > 0) {
       const strength = movement.length();
       if (strength > 0) this.facing.copy(movement).scale(1 / strength);
-      this.direction = Math.abs(screenMove.x) > Math.abs(screenMove.y)
-        ? screenMove.x < 0 ? 'left' : 'right'
-        : screenMove.y < 0 ? 'up' : 'down';
+      // Histerese evita tremulação de direção ao andar em diagonais no joystick ou teclado.
+      this.direction = chooseDirectionWithHysteresis(screenMove.x, screenMove.y, this.direction);
     } else if (pointerWorld) {
       const aim = new Phaser.Math.Vector2(pointerWorld.x - this.x, pointerWorld.y - this.y);
       if (aim.lengthSq() > 0) this.facing.copy(aim.normalize());
@@ -272,10 +289,8 @@ export class Player extends Phaser.GameObjects.Container {
       const speed = 130 * this.speedMultiplier * terrainFactor * eventFactor * slowFactor * (this.scene.companions?.speed ?? 1);
       const targetX = movement.x * speed;
       const targetY = movement.y * speed;
-      // 0.09 s para ganhar velocidade e 0.13 s para parar: resposta imediata no mobile e PC.
-      const blend = movement.lengthSq() > 0 ? Math.min(1, delta / 90) : Math.min(1, delta / 130);
-      this.moveVelocity.x = Phaser.Math.Linear(this.moveVelocity.x, targetX, blend);
-      this.moveVelocity.y = Phaser.Math.Linear(this.moveVelocity.y, targetY, blend);
+      // Aceleração exponencial ágil (~50 ms) e parada firme (~60 ms) independente de FPS.
+      dampVelocity(this.moveVelocity.x, this.moveVelocity.y, targetX, targetY, delta, 50, 60, this.moveVelocity);
       this.body.setVelocity(this.moveVelocity.x, this.moveVelocity.y);
     }
     if (this.knockbackTimer > 0 || this.dodgeTimer > 0) {
@@ -285,11 +300,11 @@ export class Player extends Phaser.GameObjects.Container {
     const maxSpeed = 130 * this.speedMultiplier * (this.scene.companions?.speed ?? 1);
     this.moveSpeedRatio = Phaser.Math.Clamp(maxSpeed > 0 ? actualSpeed / maxSpeed : 0, 0, 1.6);
     if (this.moveSpeedRatio > 0.04 && this.knockbackTimer === 0) {
-      this.movePhase += (delta / 1000) * (7 + this.moveSpeedRatio * 8);
+      this.movePhase += (delta / 1000) * (6.8 + this.moveSpeedRatio * 7.6);
     }
     // Poeira do passo ao andar/correr (montado levanta mais poeira e respeita a cor do bioma).
+    const mounted = Boolean(this.scene.companions?.state?.mounted);
     if (movement.lengthSq() > 0 && this.knockbackTimer === 0) {
-      const mounted = this.scene.companions?.state?.mounted;
       this.stepDustMs = (this.stepDustMs ?? 0) - delta;
       if (this.stepDustMs <= 0) {
         this.stepDustMs = mounted ? 110 : 240;
@@ -302,7 +317,34 @@ export class Player extends Phaser.GameObjects.Container {
         this.scene.effects?.spawnStepDust(this.x, this.y + 10, mounted, dustTint);
       }
     }
-    this.poseGear(delta, this.moveSpeedRatio > 0.08 && this.knockbackTimer === 0);
+    // Movimento secundário fluido (respiração, inclinação suave na corrida, esquiva e golpe)
+    // composto via __animTiltRad / __animScaleX / __animScaleY no CameraRig sem drift.
+    const desiredScreenX = screenMove.lengthSq() > 0
+      ? screenMove.x
+      : (this.dodgeTimer > 0 ? (this.direction === 'left' ? -1 : this.direction === 'right' ? 1 : 0) : 0);
+    this.smoothMoveDirX = expDamp(this.smoothMoveDirX, desiredScreenX, 75, delta);
+    const stanceAttackT = this.animator?.stance?.attackT;
+    const attackProgress = stanceAttackT !== null && stanceAttackT !== undefined ? stanceAttackT / ATTACK_MS : -1;
+    const faceSign = this.direction === 'left' ? -1 : 1;
+    const motion = mounted
+      ? { scaleX: 1, scaleY: 1, tiltRad: 0, offsetX: 0, offsetY: 0 }
+      : computeActorMotion({
+          archetype: 'hero',
+          phase: this.movePhase,
+          speedRatio: this.moveSpeedRatio,
+          moveDirX: this.smoothMoveDirX,
+          faceSign,
+          timeMs: now,
+          attackProgress,
+          dodging: this.dodgeTimer > 0,
+          dodgeLandRatio: this.dodgeLandTimer / 130
+        });
+    const rx = this.sprite.__recoilScaleX ?? 1;
+    const ry = this.sprite.__recoilScaleY ?? 1;
+    this.__animTiltRad = motion.tiltRad;
+    this.__animScaleX = motion.scaleX * rx;
+    this.__animScaleY = motion.scaleY * ry;
+    this.poseGear(delta, this.moveSpeedRatio > 0.08 && this.knockbackTimer === 0, motion);
     this.setDepth(this.y + 30);
 
     // Drena o buffer de entrada assim que o cooldown correspondente zera (toques rápidos no celular e PC).

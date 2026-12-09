@@ -3,7 +3,15 @@ import { PixelCanvas } from '../art/pixel.js';
 import { MONSTER_SIZES, drawMonsterFrame } from '../art/monsters.js';
 import { BOSS_CONFIG } from '../data/boss.js';
 import { quantizePixels } from '../art/palette.js';
-import { COMBAT_FEEL_CONFIG, cameraPunch, impactRecoil } from './CombatFeel.js';
+import {
+  COMBAT_FEEL_CONFIG,
+  cameraPunch,
+  computeActorMotion,
+  dampVelocity,
+  expDamp,
+  impactRecoil,
+  resolveFlipXWithHysteresis
+} from './CombatFeel.js';
 import * as VfxBurst from './VfxBurst.js';
 
 const BOSS_TEXTURE = 'boss-biome-titan';
@@ -55,6 +63,15 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.ensureTexture();
     this.ensureProjectileTexture();
     this.sprite = scene.add.sprite(0, -3, BOSS_TEXTURE).setOrigin(0.5, 0.9);
+    this.sprite.__fluidManaged = true;
+    this.sprite.__baseScaleX = this.sprite.scaleX || 1;
+    this.sprite.__baseScaleY = this.sprite.scaleY || 1;
+    this.sprite.__recoilScaleX = 1;
+    this.sprite.__recoilScaleY = 1;
+    this.animPhase = 0;
+    this.smoothTiltX = 0;
+    this.activeDuration = 0;
+    this._velTmp = { x: 0, y: 0 };
     this.add(this.sprite);
     this.aura = scene.add.image(0, 0, 'vfx', 'ring-0')
       .setBlendMode(Phaser.BlendModes.ADD)
@@ -124,9 +141,12 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       if (distance <= BOSS_CONFIG.detectionRange) {
         const angle = Phaser.Math.Angle.Between(this.x, this.y, player.x, player.y);
         const velocity = distance < 90 ? 0 : this.speed;
-        this.body.setVelocity(Math.cos(angle) * velocity, Math.sin(angle) * velocity);
+        const out = dampVelocity(this.body.velocity.x, this.body.velocity.y, Math.cos(angle) * velocity, Math.sin(angle) * velocity, delta, 95, 110, this._velTmp);
+        this.body.setVelocity(out.x, out.y);
+        this.sprite.setFlipX(resolveFlipXWithHysteresis(player.x - this.x, this.sprite.flipX, 24));
       } else {
-        this.body.setVelocity(0, 0);
+        const out = dampVelocity(this.body.velocity.x, this.body.velocity.y, 0, 0, delta, 95, 110, this._velTmp);
+        this.body.setVelocity(out.x, out.y);
       }
       if (this.patternCooldown <= 0 && distance <= BOSS_CONFIG.attackRange) {
         this.startPattern(BOSS_CONFIG.patterns[this.patternIndex % BOSS_CONFIG.patterns.length]);
@@ -136,8 +156,43 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       this.updatePattern(delta, player);
     }
     this.updateProjectiles(delta, player);
+    this.updateFluidVisual(delta);
     this.drawWeakMarker();
     this.setDepth(this.y + 30);
+  }
+
+  /** Movimento secundário pesado do Titã: respiração profunda, marcha compassada, agachamento de preparo e avanço. */
+  updateFluidVisual(delta) {
+    const vx = this.body?.velocity?.x ?? 0;
+    const vy = this.body?.velocity?.y ?? 0;
+    const speedRatio = Phaser.Math.Clamp(Math.hypot(vx, vy) / Math.max(30, this.speed), 0, 1.4);
+    if (speedRatio > 0.05) this.animPhase += (delta / 1000) * (3.8 + speedRatio * 4.2);
+    const normX = Phaser.Math.Clamp(vx / Math.max(40, this.speed), -1, 1);
+    this.smoothTiltX = expDamp(this.smoothTiltX, normX, 110, delta);
+    const windupProgress = this.stage === 'telegraph' && this.telegraphTotal > 0
+      ? 1 - Math.max(0, this.timer) / this.telegraphTotal
+      : -1;
+    const attackProgress = this.stage === 'active' && this.activeDuration > 0
+      ? 1 - Math.max(0, this.timer) / this.activeDuration
+      : -1;
+    const motion = computeActorMotion({
+      archetype: 'heavy',
+      phase: this.animPhase,
+      speedRatio,
+      moveDirX: this.smoothTiltX,
+      faceSign: this.sprite.flipX ? -1 : 1,
+      timeMs: this.scene?.time?.now ?? 0,
+      windupProgress,
+      attackProgress
+    });
+    const bx = this.sprite.__baseScaleX ?? 1;
+    const by = this.sprite.__baseScaleY ?? 1;
+    const rx = this.sprite.__recoilScaleX ?? 1;
+    const ry = this.sprite.__recoilScaleY ?? 1;
+    this.sprite.setScale(bx * motion.scaleX * rx, by * motion.scaleY * ry);
+    this.sprite.setRotation(motion.tiltRad);
+    this.sprite.x = motion.offsetX;
+    this.sprite.y = -3 + motion.offsetY;
   }
 
   /** Círculo pulsante no ponto fraco do golem (dano dobrado ali). */
@@ -269,7 +324,8 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       this.drawTelegraph(progress);
       if (this.timer <= 0) {
         this.stage = 'active';
-        this.timer = this.pattern === 'charge' ? 450 : 220;
+        this.activeDuration = this.pattern === 'charge' ? 450 : 220;
+        this.timer = this.activeDuration;
         this.executePattern(player);
       }
       return;

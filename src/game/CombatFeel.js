@@ -110,6 +110,244 @@ export function rotateScreenVector(x, y, cameraRotationRad = 0) {
   };
 }
 
+/**
+ * Amortecimento exponencial independente de taxa de quadros (30/60/120+ FPS idênticos).
+ * `tauMs` é a constante de tempo (quanto menor, mais ágil a resposta).
+ */
+export function expDamp(current, target, tauMs, deltaMs) {
+  if (!Number.isFinite(deltaMs) || deltaMs <= 0) return current;
+  if (!Number.isFinite(tauMs) || tauMs <= 0) return target;
+  const alpha = 1 - Math.exp(-deltaMs / tauMs);
+  return current + (target - current) * alpha;
+}
+
+/**
+ * Interpolação exponencial de velocidade 2D: aceleração ágil (~50 ms) e parada firme (~60 ms)
+ * sem sensação de "patinar no gelo".
+ */
+export function dampVelocity(curX, curY, targetX, targetY, deltaMs, accelMs = 50, decelMs = 60, out = { x: 0, y: 0 }) {
+  const targetMoving = targetX * targetX + targetY * targetY > 1e-3;
+  const tau = targetMoving ? accelMs : decelMs;
+  let vx = expDamp(curX, targetX, tau, deltaMs);
+  let vy = expDamp(curY, targetY, tau, deltaMs);
+  if (!targetMoving && vx * vx + vy * vy < 4) {
+    vx = 0;
+    vy = 0;
+  }
+  out.x = vx;
+  out.y = vy;
+  return out;
+}
+
+/**
+ * Escolha de direção cardinal com histerese para evitar tremulação em diagonais de ~45° no joystick.
+ */
+export function chooseDirectionWithHysteresis(screenX, screenY, currentDir = 'down', margin = 0.14) {
+  const ax = Math.abs(screenX);
+  const ay = Math.abs(screenY);
+  if (ax < 1e-4 && ay < 1e-4) return currentDir;
+  const horiz = screenX < 0 ? 'left' : 'right';
+  const vert = screenY < 0 ? 'up' : 'down';
+  const isCurrentlyHoriz = currentDir === 'left' || currentDir === 'right';
+  if (isCurrentlyHoriz) {
+    if (ay > ax + margin) return vert;
+    return horiz;
+  }
+  if (ax > ay + margin) return horiz;
+  return vert;
+}
+
+/**
+ * Histerese de inversão horizontal (`flipX`) para monstros: evita trocar esquerda/direita
+ * quadro a quadro quando o alvo está quase alinhado verticalmente.
+ */
+export function resolveFlipXWithHysteresis(vx, currentFlipX = false, threshold = 14) {
+  if (!Number.isFinite(vx)) return currentFlipX;
+  if (vx <= -threshold) return true;
+  if (vx >= threshold) return false;
+  return currentFlipX;
+}
+
+/** Escala de velocidade da animação de caminhada proporcional à velocidade real do corpo. */
+export function walkTimeScale(speedRatio, minScale = 0.55, maxScale = 1.28) {
+  if (!Number.isFinite(speedRatio) || speedRatio <= 0.02) return 1;
+  const scaled = 0.52 + speedRatio * 0.68;
+  return Math.max(minScale, Math.min(maxScale, scaled));
+}
+
+const SLIME_ARCHETYPES = new Set(['slime', 'magmaSlime', 'iceElemental']);
+const FLIER_ARCHETYPES = new Set([
+  'bat', 'ghost', 'dragon', 'griffin', 'phoenix', 'snowOwl', 'djinn',
+  'ashWraith', 'voidStalker', 'soulReaper', 'waterSpirit', 'ghostCaptain',
+  'abyssLord', 'fireElemental'
+]);
+const QUADRUPED_ARCHETYPES = new Set([
+  'wolf', 'frostWolf', 'boar', 'bear', 'werewolf', 'wolfBoss',
+  'lavaHound', 'abyssHound', 'mammoth', 'rat', 'crab', 'spider',
+  'scarab', 'scorpion', 'frog', 'snake', 'cobra', 'salamander',
+  'sandworm', 'lavaWorm', 'boneWyrm', 'hydra'
+]);
+const HEAVY_ARCHETYPES = new Set([
+  'boss', 'titan', 'golem', 'sandGolem', 'treant', 'yeti', 'frostGiant',
+  'cinderGiant', 'orc', 'orcChief', 'obsidianKnight', 'hellWarden',
+  'gargoyle', 'emberKnight', 'emberKnightBoss'
+]);
+
+/** Classifica cada monstro/chefe num arquétipo de movimento secundário fluido. */
+export function monsterArchetypeFor(kind, definition = {}) {
+  if (SLIME_ARCHETYPES.has(kind)) return 'slime';
+  if (FLIER_ARCHETYPES.has(kind) || definition?.ignoresObstacles) return 'flier';
+  if (QUADRUPED_ARCHETYPES.has(kind)) return 'quadruped';
+  if (HEAVY_ARCHETYPES.has(kind) || definition?.boss) return 'heavy';
+  return 'biped';
+}
+
+const clampMotion = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/**
+ * Calcula animação secundária orgânica (respiração, salto elástico, voo, inclinação na corrida,
+ * antecipação no telegrafo e avanço no golpe) sempre centrada em (1, 1, 0, 0, 0) sem drift.
+ */
+export function computeActorMotion({
+  archetype = 'biped',
+  phase = 0,
+  speedRatio = 0,
+  moveDirX = 0,
+  faceSign = 1,
+  timeMs = 0,
+  windupProgress = -1,
+  attackProgress = -1,
+  dodging = false,
+  dodgeLandRatio = 0
+} = {}) {
+  const r = clampMotion(Number.isFinite(speedRatio) ? speedRatio : 0, 0, 1.4);
+  const mx = clampMotion(Number.isFinite(moveDirX) ? moveDirX : 0, -1, 1);
+  const fSign = faceSign < 0 ? -1 : 1;
+  let scaleX = 1;
+  let scaleY = 1;
+  let tiltRad = 0;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  // 1. Movimento base (parado / andando / voando / saltando) por arquétipo.
+  if (archetype === 'hero') {
+    if (dodging) {
+      scaleX = 1.13;
+      scaleY = 0.89;
+      tiltRad = clampMotion(mx * 0.085, -0.09, 0.09);
+      offsetY = -1.2;
+    } else if (r > 0.08) {
+      const step = Math.abs(Math.sin(phase));
+      offsetY = -step * 1.75 * Math.min(1.15, r);
+      const squash = (step - 0.5) * 0.055 * Math.min(1.1, r);
+      scaleY = 1 + squash;
+      scaleX = 1 - squash * 0.7;
+      tiltRad = clampMotion(mx * Math.min(1, r) * 0.052, -0.055, 0.055);
+    } else {
+      const breath = Math.sin(timeMs / 540);
+      scaleY = 1 + breath * 0.02;
+      scaleX = 1 - breath * 0.012;
+    }
+    if (dodgeLandRatio > 0) {
+      const land = clampMotion(dodgeLandRatio, 0, 1);
+      scaleX *= 1 + land * 0.09;
+      scaleY *= 1 - land * 0.08;
+    }
+  } else if (archetype === 'slime') {
+    if (r > 0.08) {
+      const hop = Math.max(0, Math.sin(phase));
+      const plant = Math.max(0, -Math.sin(phase));
+      offsetY = -hop * 6.2 * Math.min(1.15, r);
+      scaleY = 1 + hop * 0.14 * Math.min(1, r) - plant * 0.12 * Math.min(1, r);
+      scaleX = 1 - hop * 0.1 * Math.min(1, r) + plant * 0.13 * Math.min(1, r);
+      tiltRad = clampMotion(mx * 0.06, -0.07, 0.07);
+    } else {
+      const jelly = Math.sin(timeMs / 360 + phase);
+      scaleX = 1 + jelly * 0.055;
+      scaleY = 1 - jelly * 0.055;
+    }
+  } else if (archetype === 'flier') {
+    const hover = Math.sin(timeMs / 290 + phase);
+    const wing = Math.sin(timeMs / 170 + phase);
+    offsetY = -4.2 + hover * 3.1;
+    scaleY = 1 + wing * 0.036;
+    scaleX = 1 - wing * 0.022;
+    tiltRad = clampMotion(mx * (0.06 + r * 0.055), -0.12, 0.12);
+  } else if (archetype === 'quadruped') {
+    if (r > 0.08) {
+      const bound = Math.sin(phase);
+      const lift = Math.abs(bound);
+      offsetY = -lift * 2.6 * Math.min(1.15, r);
+      scaleX = 1 + lift * 0.065 * Math.min(1, r);
+      scaleY = 1 - lift * 0.048 * Math.min(1, r);
+      tiltRad = clampMotion(mx * 0.05 + bound * 0.028 * Math.min(1, r), -0.08, 0.08);
+    } else {
+      const breath = Math.sin(timeMs / 480 + phase);
+      scaleY = 1 + breath * 0.024;
+      scaleX = 1 - breath * 0.015;
+    }
+  } else if (archetype === 'heavy') {
+    if (r > 0.08) {
+      const stride = Math.sin(phase);
+      offsetY = -Math.abs(stride) * 2.1 * Math.min(1.1, r);
+      scaleY = 1 + (Math.abs(stride) - 0.5) * 0.05 * Math.min(1, r);
+      scaleX = 1 - (Math.abs(stride) - 0.5) * 0.04 * Math.min(1, r);
+      tiltRad = clampMotion(stride * 0.04 * Math.min(1, r) + mx * 0.025, -0.065, 0.065);
+    } else {
+      const breath = Math.sin(timeMs / 660 + phase);
+      scaleY = 1 + breath * 0.028;
+      scaleX = 1 - breath * 0.018;
+    }
+  } else {
+    // 'biped'
+    if (r > 0.08) {
+      const step = Math.abs(Math.sin(phase));
+      offsetY = -step * 2.0 * Math.min(1.15, r);
+      scaleY = 1 + (step - 0.5) * 0.05 * Math.min(1, r);
+      scaleX = 1 - (step - 0.5) * 0.036 * Math.min(1, r);
+      tiltRad = clampMotion(mx * Math.min(1, r) * 0.055, -0.06, 0.06);
+    } else {
+      const breath = Math.sin(timeMs / 520 + phase);
+      scaleY = 1 + breath * 0.022;
+      scaleX = 1 - breath * 0.014;
+    }
+  }
+
+  // 2. Antecipação durante telegrafo de ataque (encolhe e puxa para trás antes de bater).
+  if (windupProgress >= 0 && windupProgress <= 1) {
+    const p = clampMotion(windupProgress, 0, 1);
+    const coil = p * p;
+    scaleX *= 1 + coil * 0.11;
+    scaleY *= 1 - coil * 0.1;
+    tiltRad += -fSign * coil * 0.085;
+    offsetX += -fSign * coil * 2.4;
+    if (p > 0.72) {
+      offsetX += Math.sin(timeMs * 0.09) * 1.1;
+    }
+  }
+
+  // 3. Avanço explosivo no golpe e retorno elástico suave.
+  if (attackProgress >= 0 && attackProgress <= 1) {
+    const p = clampMotion(attackProgress, 0, 1);
+    if (p < 0.32) {
+      const t = p / 0.32;
+      scaleX *= 1 + t * 0.14;
+      scaleY *= 1 - t * 0.1;
+      tiltRad += fSign * t * 0.095;
+      offsetX += fSign * t * (archetype === 'hero' ? 2.6 : 4.2);
+    } else {
+      const settle = 1 - (p - 0.32) / 0.68;
+      const ease = settle * settle;
+      scaleX *= 1 + ease * 0.14;
+      scaleY *= 1 - ease * 0.1;
+      tiltRad += fSign * ease * 0.095;
+      offsetX += fSign * ease * (archetype === 'hero' ? 2.6 : 4.2);
+    }
+  }
+
+  return { scaleX, scaleY, tiltRad, offsetX, offsetY };
+}
+
 /** Força de separação suave para inimigos não se empilharem num único ponto. */
 export function computeSeparation(self, peers, radius = COMBAT_FEEL_CONFIG.ai.separationRadius, strength = COMBAT_FEEL_CONFIG.ai.separationStrength) {
   if (!peers || peers.length <= 1) return { x: 0, y: 0 };
@@ -317,6 +555,8 @@ export function microHitstop(scene, ms = COMBAT_FEEL_CONFIG.hitstop.normalMs) {
 
 /**
  * Recuo elástico curto (squash & stretch) no impacto preservando a escala exata original do pixel art.
+ * Quando o sprite usa composição fluida (`sprite.__fluidManaged`), escreve em `__recoilScaleX/__recoilScaleY`
+ * para nunca competir com respiração, caminhada ou escala 2.5D do CameraRig.
  */
 export function impactRecoil(scene, sprite, {
   scaleX = COMBAT_FEEL_CONFIG.recoil.hitScaleX,
@@ -324,9 +564,34 @@ export function impactRecoil(scene, sprite, {
   durationMs = COMBAT_FEEL_CONFIG.recoil.durationMs
 } = {}) {
   if (!scene?.tweens || !sprite || !sprite.active) return;
+  sprite.__recoilTween?.stop?.();
+  if (sprite.__fluidManaged) {
+    const state = { sx: scaleX, sy: scaleY };
+    sprite.__recoilScaleX = scaleX;
+    sprite.__recoilScaleY = scaleY;
+    sprite.__recoilTween = scene.tweens.add({
+      targets: state,
+      sx: 1,
+      sy: 1,
+      duration: durationMs,
+      ease: 'Back.easeOut',
+      onUpdate: () => {
+        if (!sprite.active) return;
+        sprite.__recoilScaleX = state.sx;
+        sprite.__recoilScaleY = state.sy;
+      },
+      onComplete: () => {
+        if (sprite.active) {
+          sprite.__recoilScaleX = 1;
+          sprite.__recoilScaleY = 1;
+        }
+        sprite.__recoilTween = null;
+      }
+    });
+    return;
+  }
   if (sprite.__baseScaleX === undefined) sprite.__baseScaleX = sprite.scaleX || 1;
   if (sprite.__baseScaleY === undefined) sprite.__baseScaleY = sprite.scaleY || 1;
-  sprite.__recoilTween?.stop?.();
   const bx = sprite.__baseScaleX;
   const by = sprite.__baseScaleY;
   sprite.setScale(bx * scaleX, by * scaleY);

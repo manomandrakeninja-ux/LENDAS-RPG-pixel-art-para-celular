@@ -3,14 +3,21 @@ import assert from 'node:assert/strict';
 import {
   COMBAT_FEEL_CONFIG,
   InputBuffer,
+  chooseDirectionWithHysteresis,
+  computeActorMotion,
   computeFlankOffset,
   computeObstacleAvoidance,
   computeSeparation,
+  dampVelocity,
+  expDamp,
   footstepSurfaceFor,
   inferElementForCombat,
+  monsterArchetypeFor,
+  resolveFlipXWithHysteresis,
   rotateScreenVector,
   shouldLeash,
-  telegraphDurationFor
+  telegraphDurationFor,
+  walkTimeScale
 } from '../src/game/CombatFeel.js';
 import { SHIELD_BLOCK, ShieldBlocker, blockedDamage } from '../src/game/ShieldBlock.js';
 import { touchButtonReadiness } from '../src/game/TouchControls.js';
@@ -151,4 +158,69 @@ test('inferElementForCombat e footstepSurfaceFor cobrem encantamentos, espécies
   assert.equal(footstepSurfaceFor({ region: 'canion' }).surface, 'stone');
   assert.equal(footstepSurfaceFor({ region: 'outono' }).dustTint, 0xc88a4b);
   assert.equal(footstepSurfaceFor({ region: 'cristal' }).dustTint, 0x8adcf0);
+});
+
+test('cinemática fluida: amortecimento independente de FPS, histerese de direção/flip e cadência sincronizada', () => {
+  // 1 passo de 32 ms == 2 passos de 16 ms em expDamp (framerate-independent).
+  const oneStep = expDamp(0, 100, 50, 32);
+  const twoSteps = expDamp(expDamp(0, 100, 50, 16), 100, 50, 16);
+  assert.ok(Math.abs(oneStep - twoSteps) < 1e-9, `expDamp drift: ${oneStep} vs ${twoSteps}`);
+
+  // Acelera rápido em direção ao alvo e para limpo sem patinar indefinidamente.
+  let vel = { x: 0, y: 0 };
+  for (let i = 0; i < 12; i += 1) vel = dampVelocity(vel.x, vel.y, 130, 0, 16, 50, 60);
+  assert.ok(vel.x > 120, 'atinge velocidade máxima rapidamente');
+  for (let i = 0; i < 20; i += 1) vel = dampVelocity(vel.x, vel.y, 0, 0, 16, 50, 60);
+  assert.deepEqual(vel, { x: 0, y: 0 }, 'para exatamente em zero');
+
+  // Histerese evita troca de direção em diagonais apertadas (~45°).
+  assert.equal(chooseDirectionWithHysteresis(0.7, 0.72, 'right', 0.14), 'right');
+  assert.equal(chooseDirectionWithHysteresis(0.3, 0.9, 'right', 0.14), 'down');
+  assert.equal(chooseDirectionWithHysteresis(-0.8, 0.2, 'right', 0.14), 'left');
+
+  // Histerese de flip horizontal para monstros alinhados verticalmente.
+  assert.equal(resolveFlipXWithHysteresis(5, true, 14), true);
+  assert.equal(resolveFlipXWithHysteresis(-5, false, 14), false);
+  assert.equal(resolveFlipXWithHysteresis(22, true, 14), false);
+  assert.equal(resolveFlipXWithHysteresis(-22, false, 14), true);
+
+  // Cadência de caminhada cresce monotonicamente dentro de [0.55, 1.28].
+  const slow = walkTimeScale(0.25);
+  const normal = walkTimeScale(0.9);
+  const sprint = walkTimeScale(1.5);
+  assert.ok(slow >= 0.55 && slow < normal && normal < sprint && sprint <= 1.28);
+});
+
+test('animação secundária por arquétipo: slime, voador, quadrúpede, pesado, herói e zero drift', () => {
+  assert.equal(monsterArchetypeFor('slime'), 'slime');
+  assert.equal(monsterArchetypeFor('bat'), 'flier');
+  assert.equal(monsterArchetypeFor('wolf'), 'quadruped');
+  assert.equal(monsterArchetypeFor('titan'), 'heavy');
+  assert.equal(monsterArchetypeFor('goblin'), 'biped');
+
+  // Slime salta para cima no pico da fase e estica verticalmente.
+  const slimeHop = computeActorMotion({ archetype: 'slime', phase: Math.PI / 2, speedRatio: 1, moveDirX: 1 });
+  assert.ok(slimeHop.offsetY < -4 && slimeHop.scaleY > 1.08 && slimeHop.scaleX < 0.95);
+
+  // Voador flutua acima do chão e inclina para o lado do movimento.
+  const flier = computeActorMotion({ archetype: 'flier', phase: 0, speedRatio: 1, moveDirX: 1, timeMs: 100 });
+  assert.ok(flier.offsetY < -1 && flier.tiltRad > 0.04);
+
+  // Telegrafo de ataque cria antecipação (encolhe Y, inclina para trás).
+  const windup = computeActorMotion({ archetype: 'heavy', faceSign: 1, windupProgress: 0.9, timeMs: 0 });
+  assert.ok(windup.scaleY < 0.95 && windup.tiltRad < -0.05 && windup.offsetX < 0);
+
+  // Golpe ativo estica e avança para frente.
+  const strike = computeActorMotion({ archetype: 'biped', faceSign: 1, attackProgress: 0.25, timeMs: 0 });
+  assert.ok(strike.scaleX > 1.08 && strike.tiltRad > 0.05 && strike.offsetX > 2);
+
+  // Herói em esquiva estica aerodinamicamente; parado sem movimento volta centrado em ~1 sem drift.
+  const heroDash = computeActorMotion({ archetype: 'hero', dodging: true, moveDirX: 1 });
+  assert.ok(heroDash.scaleX > 1.1 && heroDash.scaleY < 0.92 && heroDash.tiltRad > 0.05);
+  const heroNeutral = computeActorMotion({ archetype: 'hero', speedRatio: 0, timeMs: 0 });
+  assert.equal(heroNeutral.scaleX, 1);
+  assert.equal(heroNeutral.scaleY, 1);
+  assert.equal(heroNeutral.tiltRad, 0);
+  assert.equal(heroNeutral.offsetX, 0);
+  assert.equal(heroNeutral.offsetY, 0);
 });

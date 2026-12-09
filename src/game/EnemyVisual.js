@@ -454,10 +454,12 @@ function ensureCanvasTexture(scene, kind, elite) {
   }
 
   if (!scene.anims.exists(animationKey)) {
+    // Ciclo ping-pong suave [0,1,2,3,2,1] para monstros de 4 quadros (evita salto brusco do último para o primeiro).
+    const order = walkFrames === 4 ? [0, 1, 2, 3, 2, 1] : Array.from({ length: walkFrames }, (_, frame) => frame);
     scene.anims.create({
       key: animationKey,
-      frames: Array.from({ length: walkFrames }, (_, frame) => ({ key: textureKey, frame: `frame-${frame}` })),
-      frameRate: walkFrames > 2 ? 8 : 5,
+      frames: order.map((frame) => ({ key: textureKey, frame: `frame-${frame}` })),
+      frameRate: walkFrames >= 4 ? 10 : 6,
       repeat: -1
     });
   }
