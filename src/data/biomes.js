@@ -19,7 +19,7 @@ export const SPAWN_ZONES = {
     name: 'Pedreira',
     rect: { x: 1740, y: 430, width: 1040, height: 920 },
     enemies: {
-      day: ['boar', 'wolf'],
+      day: ['boar', 'wolf', 'bandit'],
       night: ['skeleton', 'werewolf']
     }
   },

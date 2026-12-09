@@ -17,6 +17,14 @@ export const CAMP_INCIDENT_DEFS = Object.freeze([
   Object.freeze({
     id: 'injured', name: 'Morador ferido', weight: 2, minDay: 2, building: false,
     desc: 'Um morador se feriu! Leve 1 comida para ele (E perto do marcador).', needsFood: true
+  }),
+  Object.freeze({
+    id: 'apothecarySpill', name: 'Frascos da botica', weight: 2, minDay: 3, building: false,
+    desc: 'A bancada de ervas de Lívia tombou na praça! Ajude a recolher os frascos com E.'
+  }),
+  Object.freeze({
+    id: 'banditScout', name: 'Batedor na cerca', weight: 2, minDay: 4, building: false,
+    desc: 'Um batedor dos bandidos foi visto espiando o acampamento! Afaste-o com E.'
   })
 ]);
 
@@ -44,6 +52,8 @@ export function rollIncident(dayCount, rng = Math.random, buildings = []) {
 export function incidentReward(id, rng = Math.random) {
   if (id === 'fire') return { coins: 15 + Math.floor(rng() * 15), xp: 20 };
   if (id === 'wolf') return { coins: 10 + Math.floor(rng() * 10), xp: 15 };
+  if (id === 'banditScout') return { coins: 16 + Math.floor(rng() * 14), xp: 26 };
+  if (id === 'apothecarySpill') return { coins: 12 + Math.floor(rng() * 10), xp: 24 };
   return { coins: 8 + Math.floor(rng() * 8), xp: 25 };
 }
 

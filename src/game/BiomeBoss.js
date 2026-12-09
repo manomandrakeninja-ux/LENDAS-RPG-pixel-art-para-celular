@@ -3,6 +3,8 @@ import { PixelCanvas } from '../art/pixel.js';
 import { MONSTER_SIZES, drawMonsterFrame } from '../art/monsters.js';
 import { BOSS_CONFIG } from '../data/boss.js';
 import { quantizePixels } from '../art/palette.js';
+import { COMBAT_FEEL_CONFIG, cameraPunch, impactRecoil } from './CombatFeel.js';
+import { spawnExplosion, spawnFuryRing, spawnPunchImpact } from './VfxBurst.js';
 
 const BOSS_TEXTURE = 'boss-biome-titan';
 
@@ -43,7 +45,10 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.pattern = null;
     this.stage = null;
     this.timer = 0;
+    this.telegraphTotal = 0;
     this.chargeAngle = 0;
+    this.volleyAngle = 0;
+    this.chargeTrailMs = 0;
     this.patternHit = false;
 
     this.ensureTexture();
@@ -66,6 +71,7 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     });
     // Ponto fraco pulsante (BOSS_CONFIG.weakPoint): círculo no peito do golem.
     this.weakMarker = scene.add.graphics();
+    this.weakMarker.skipBillboard = true;
     this.add(this.weakMarker);
     if (this.dead) this.setVisible(false);
   }
@@ -148,32 +154,91 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.stage = 'telegraph';
     this.patternHit = false;
     this.timer = pattern === 'charge' ? 700 : pattern === 'slam' ? 800 : 500;
+    this.telegraphTotal = this.timer;
+    this.chargeTrailMs = 0;
+    if (this.scene?.player) {
+      const toPlayer = Phaser.Math.Angle.Between(this.x, this.y, this.scene.player.x, this.scene.player.y);
+      this.chargeAngle = toPlayer;
+      this.volleyAngle = toPlayer;
+    }
     this.patternHistory.push(pattern);
     this.createTelegraph(pattern);
+    this.scene.audio?.playTelegraph?.();
     return true;
   }
 
   createTelegraph(pattern) {
     const scene = this.scene;
-    if (pattern === 'charge') {
-      const line = scene.add.rectangle(this.x, this.y, 210, 18, 0xe45d4f, 0.28)
-        .setStrokeStyle(2, 0xffb06f)
-        .setDepth(this.y + 28);
-      this.telegraph = line;
-    } else if (pattern === 'slam') {
-      const circle = scene.add.circle(this.x, this.y, 145, 0xe45d4f, 0.2)
-        .setStrokeStyle(3, 0xffb06f)
-        .setDepth(this.y + 27);
-      this.telegraph = circle;
-    } else {
-      const lines = scene.add.container(this.x, this.y).setDepth(this.y + 28);
-      for (let index = -1; index <= 1; index += 1) {
-        const line = scene.add.rectangle(0, 0, 150, 7, 0xe45d4f, 0.3)
-          .setStrokeStyle(1, 0xffb06f)
-          .setRotation(index * 0.22);
-        lines.add(line);
+    const gfx = scene.add.graphics().setDepth(this.y + 27);
+    gfx.skipBillboard = true;
+    scene.hudCamera?.ignore(gfx);
+    this.telegraph = gfx;
+    this.drawTelegraph(0);
+  }
+
+  drawTelegraph(progress) {
+    const g = this.telegraph;
+    if (!g || !this.active) return;
+    const p = Phaser.Math.Clamp(progress, 0, 1);
+    const urgent = p >= 0.72;
+    const lineCol = urgent ? 0xfff0a0 : 0xffb06f;
+    const fillCol = urgent ? 0xff4c3b : 0xe45d4f;
+    g.clear();
+    g.setDepth(this.y + 27);
+    if (this.pattern === 'charge') {
+      const len = 210;
+      const halfW = 11;
+      const angle = this.chargeAngle;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const px = -sin * halfW;
+      const py = cos * halfW;
+      const endX = this.x + cos * len;
+      const endY = this.y + sin * len;
+      // Faixa externa do trajeto da investida.
+      g.fillStyle(fillCol, 0.22);
+      g.beginPath();
+      g.moveTo(this.x + px, this.y + py);
+      g.lineTo(endX + px, endY + py);
+      g.lineTo(endX - px, endY - py);
+      g.lineTo(this.x - px, this.y - py);
+      g.closePath();
+      g.fillPath();
+      g.lineStyle(urgent ? 3 : 2, lineCol, 0.7 + p * 0.3);
+      g.strokePath();
+      // Barra interna de progresso avançando até o instante do avanço.
+      const fillLen = Math.max(12, len * p);
+      const fx = this.x + cos * fillLen;
+      const fy = this.y + sin * fillLen;
+      g.fillStyle(urgent ? 0xffc864 : fillCol, 0.38);
+      g.beginPath();
+      g.moveTo(this.x + px * 0.75, this.y + py * 0.75);
+      g.lineTo(fx + px * 0.75, fy + py * 0.75);
+      g.lineTo(fx - px * 0.75, fy - py * 0.75);
+      g.lineTo(this.x - px * 0.75, this.y - py * 0.75);
+      g.closePath();
+      g.fillPath();
+    } else if (this.pattern === 'slam') {
+      const maxR = 145;
+      g.lineStyle(urgent ? 4 : 3, lineCol, 0.7 + p * 0.3);
+      g.strokeCircle(this.x, this.y, maxR);
+      g.fillStyle(fillCol, 0.14 + p * 0.22);
+      g.fillCircle(this.x, this.y, Math.max(14, maxR * p));
+      if (urgent) {
+        g.lineStyle(2, 0xffffff, 0.8);
+        g.strokeCircle(this.x, this.y, maxR * p);
       }
-      this.telegraph = lines;
+    } else {
+      const span = this.enraged ? 2 : 1;
+      const baseAngle = this.volleyAngle;
+      for (let index = -span; index <= span; index += 1) {
+        const angle = baseAngle + index * 0.22;
+        const len = 155;
+        const endX = this.x + Math.cos(angle) * len;
+        const endY = this.y + Math.sin(angle) * len;
+        g.lineStyle(urgent ? 4 : 2.5, lineCol, 0.45 + p * 0.5);
+        g.lineBetween(this.x, this.y - 4, endX, endY - 4);
+      }
     }
   }
 
@@ -185,16 +250,14 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
   updatePattern(delta, player) {
     this.timer -= delta;
     if (this.stage === 'telegraph') {
-      if (this.pattern === 'charge') {
+      const progress = this.telegraphTotal > 0 ? 1 - Math.max(0, this.timer) / this.telegraphTotal : 1;
+      // Trava a mira nos últimos 160 ms do aviso para o jogador conseguir esquivar lateralmente.
+      if (this.pattern === 'charge' && this.timer > 160) {
         this.chargeAngle = Phaser.Math.Angle.Between(this.x, this.y, player.x, player.y);
-        if (this.telegraph?.setRotation) {
-          this.telegraph.setRotation(this.chargeAngle);
-          this.telegraph.setPosition(
-            this.x + Math.cos(this.chargeAngle) * 100,
-            this.y + Math.sin(this.chargeAngle) * 100
-          );
-        }
+      } else if (this.pattern === 'volley' && this.timer > 120) {
+        this.volleyAngle = Phaser.Math.Angle.Between(this.x, this.y, player.x, player.y);
       }
+      this.drawTelegraph(progress);
       if (this.timer <= 0) {
         this.stage = 'active';
         this.timer = this.pattern === 'charge' ? 450 : 220;
@@ -204,7 +267,13 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     }
 
     if (this.pattern === 'charge') {
-      this.body.setVelocity(Math.cos(this.chargeAngle) * 470, Math.sin(this.chargeAngle) * 470);
+      const chargeSpeed = this.enraged ? 515 : 470;
+      this.body.setVelocity(Math.cos(this.chargeAngle) * chargeSpeed, Math.sin(this.chargeAngle) * chargeSpeed);
+      this.chargeTrailMs += delta;
+      if (this.chargeTrailMs >= 70) {
+        this.chargeTrailMs = 0;
+        this.scene.effects?.spawnDust?.(this.x, this.y + 8, 3, 0xff8b42);
+      }
       if (!this.patternHit && Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y) < 62) {
         this.patternHit = true;
         player.damage(this.damage, this, { fullDamage: true });
@@ -222,6 +291,8 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       const ring = this.scene.add.circle(this.x, this.y, 28, 0xffb060, 0.36)
         .setStrokeStyle(4, 0xffe1a0)
         .setDepth(this.y + 29);
+      ring.skipBillboard = true;
+      this.scene.hudCamera?.ignore(ring);
       this.scene.tweens.add({
         targets: ring,
         radius: 155,
@@ -229,21 +300,28 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
         duration: 420,
         onComplete: () => ring.destroy()
       });
+      spawnExplosion(this.scene, this.x, this.y, { scale: 1.6 });
+      spawnPunchImpact(this.scene, this.x, this.y, { strong: true, scale: 1.55, tint: 0xff9a4a });
+      this.scene.effects?.spawnImpact?.(this.x, this.y, { tint: 0xff9a4a, strong: true });
       if (Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y) < 155) {
         player.damage(this.damage, this, { fullDamage: true });
       }
       this.scene.cameras.main.shake(240, 0.008, true);
     } else if (this.pattern === 'volley') {
-      const baseAngle = Phaser.Math.Angle.Between(this.x, this.y, player.x, player.y);
-      for (let index = -1; index <= 1; index += 1) {
+      const baseAngle = this.volleyAngle || Phaser.Math.Angle.Between(this.x, this.y, player.x, player.y);
+      const span = this.enraged ? 2 : 1;
+      for (let index = -span; index <= span; index += 1) {
         const angle = baseAngle + index * 0.22;
         const projectile = this.scene.add.image(this.x, this.y - 6, 'boss-projectile')
           .setDepth(this.y + 31)
           .setScale(1.5);
+        projectile.skipBillboard = true;
+        this.scene.hudCamera?.ignore(projectile);
+        const speed = this.enraged ? 305 : 280;
         this.projectiles.push({
           image: projectile,
-          velocityX: Math.cos(angle) * 280,
-          velocityY: Math.sin(angle) * 280,
+          velocityX: Math.cos(angle) * speed,
+          velocityY: Math.sin(angle) * speed,
           age: 0
         });
       }
@@ -258,6 +336,7 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
       projectile.image.y += projectile.velocityY * seconds;
       if (Phaser.Math.Distance.Between(projectile.image.x, projectile.image.y, player.x, player.y) < 27) {
         player.damage(this.damage, this, { fullDamage: true });
+        spawnExplosion(this.scene, projectile.image.x, projectile.image.y, { scale: 0.72 });
         projectile.image.destroy();
         this.projectiles = this.projectiles.filter((entry) => entry !== projectile);
       } else if (projectile.age > 1400) {
@@ -273,19 +352,43 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.pattern = null;
     this.stage = null;
     this.timer = 0;
-    this.patternCooldown = BOSS_CONFIG.patternCooldownMs;
+    this.patternCooldown = this.enraged
+      ? Math.round(BOSS_CONFIG.patternCooldownMs * 0.78)
+      : BOSS_CONFIG.patternCooldownMs;
     this.body.setVelocity(0, 0);
   }
 
-  hit(amount) {
+  hit(amount, angle = null) {
     if (this.dead || this.locked) return false;
     this.health = Math.max(0, this.health - Math.max(0, Number(amount) || 0));
     this.scene.onBossDamaged?.(this);
     this.sprite.setTintFill(0xffffff);
+    impactRecoil(this.scene, this.sprite, { scaleX: 1.08, scaleY: 0.93, durationMs: 75 });
+    if (angle !== null) {
+      const heavy = amount >= 60;
+      this.scene.effects?.spawnDirectionalHit?.(this.x, this.y - 16, angle, { tint: 0xffd76b, count: 8, crit: heavy });
+      cameraPunch(this.scene, angle, COMBAT_FEEL_CONFIG.cameraPunch.normalPx);
+      if (heavy) this.scene.audio?.playCrit?.();
+    }
     this.scene.time.delayedCall(80, () => {
       if (this.active) this.sprite.clearTint();
     });
+    // Fase 2 (<= 50% de vida): ativa Fúria com onda visual, velocidade maior e ataques mais intensos.
+    if (!this.enraged && this.health > 0 && this.health <= this.maxHealth * 0.5) {
+      this.enraged = true;
+      this.speed = Math.round(BOSS_CONFIG.speed * 1.18);
+      this.aura?.setTint(0xff9636);
+      spawnFuryRing(this.scene, this.x, this.y, { scale: 1.65 });
+      spawnExplosion(this.scene, this.x, this.y - 10, { scale: 1.25 });
+      this.scene.effects?.spawnImpact?.(this.x, this.y - 10, { tint: 0xff9636, strong: true });
+      this.scene.cameras?.main?.shake?.(260, 0.009, true);
+      this.scene.audio?.playRoar?.();
+      this.scene.ui?.showMessage?.('🔥 Golem de Fogo entrou em FÚRIA!');
+    }
     if (this.health <= 0) {
+      this.clearTelegraph();
+      spawnExplosion(this.scene, this.x, this.y - 12, { scale: 1.85 });
+      this.scene.audio?.playEnemyDefeat?.();
       this.dead = true;
       this.body.setVelocity(0, 0);
       this.body.enable = false;

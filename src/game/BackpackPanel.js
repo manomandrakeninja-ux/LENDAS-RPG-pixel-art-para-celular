@@ -47,6 +47,7 @@ export class BackpackPanel {
     this.handleClick = (event) => {
       const pinButton = event.target.closest('button[data-bag="pin"]');
       if (pinButton) {
+        this.scene.audio?.playClick?.();
         const type = pinButton.dataset.type;
         if (this.pinned.has(type)) this.pinned.delete(type);
         else this.pinned.add(type);
@@ -57,6 +58,7 @@ export class BackpackPanel {
       }
       const filterButton = event.target.closest('button[data-filter]');
       if (filterButton) {
+        this.scene.audio?.playClick?.();
         this.filter = filterButton.dataset.filter;
         for (const el of this.root.querySelectorAll('button[data-filter]')) el.classList.toggle('is-active', el === filterButton);
         this.lastKey = '';
@@ -64,7 +66,12 @@ export class BackpackPanel {
         return;
       }
       const button = event.target.closest('button[data-bag]');
-      if (!button || button.disabled) return;
+      if (!button) return;
+      if (button.disabled) {
+        this.scene.audio?.playDeny?.();
+        return;
+      }
+      this.scene.audio?.playClick?.();
       if (button.dataset.bag === 'equipment') {
         // Equipamento: fecha a mochila e abre o painel das peças vestidas.
         this.close();
@@ -93,6 +100,7 @@ export class BackpackPanel {
     scene.events.once('shutdown', () => {
       this.root.removeEventListener('click', this.handleClick);
       this.closeButton.removeEventListener('click', this.handleClose);
+      for (const type of ['pointerdown', 'mousedown', 'touchstart']) this.root.removeEventListener(type, this.stopDown);
       this.root.hidden = true;
     });
   }

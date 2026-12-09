@@ -1,26 +1,27 @@
 import { sunShadow } from '../data/sunlight.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { fitScreenRect } from './cameraZoom.js';
+import { VillageAtmosphere } from '../art/villageAtmosphere.js';
 
-// Sombras que acompanham o sol: de manhã apontam para oeste e ficam compridas,
-// ao meio-dia encolhem, à tarde viram para leste; à noite quase somem.
-// Também dá um leve tom de cor à manhã (dourado) e ao fim da tarde (laranja).
+// Sombras direcionais que acompanham o sol, sombras de contato nítidas, iluminação atmosférica quente
+// (luz dourada da manhã/tarde + calor sutil do dia na vila) e composição da praça da vila.
+// Compatível com rotação de câmera 2.5D (`skipBillboard = true` em sombras de chão) e limpeza limpa no shutdown.
 
-// Roxo-azulado da paleta-mestre (#1a1932): a sombra longa não fica cinza neutro.
+// Roxo-azulado da paleta-mestre (#1a1932): a sombra longa nunca fica cinza lavada.
 const SHADOW_COLOR = 0x1a1932;
-// A sombra longa fica mais curta e mais clara; quem "assenta" o objeto é a sombra de contato.
-const LONG_LENGTH = 0.8;
-const LONG_ALPHA = 0.78;
-// Sombra de contato: elipse de 2 tons (núcleo #1a1932 a ~56 %, borda #2a2f4e a ~34 %).
-const CONTACT_CORE = [26, 25, 50, 0.56];
+// A sombra longa reforça a direção do sol; quem ancora o objeto no chão é a sombra de contato.
+const LONG_LENGTH = 0.82;
+const LONG_ALPHA = 0.82;
+// Sombra de contato: elipse quantizada em 2 tons (núcleo #1a1932 a ~58 %, borda #2a2f4e a ~34 %).
+const CONTACT_CORE = [26, 25, 50, 0.58];
 const CONTACT_EDGE = [42, 47, 78, 0.34];
-// Herói: 3 tons e mais largo que a sombra já desenhada no sprite, para não sumir sob ela.
+// Herói: 3 tons para destacar os pés sobre qualquer terreno.
 const CONTACT_STRONG_CORE = [14, 7, 27, 0.72];
 const CONTACT_STRONG_MID = [26, 25, 50, 0.58];
-// Texturas que já trazem a sombra de contato desenhada no sprite.
+// Texturas que já trazem sombra de contato desenhada no sprite.
 const BAKED_CONTACT = new Set(['buildings']);
 
-/** Gera (uma vez) a textura da elipse de contato com w x h pixels. */
+/** Gera (uma vez) a textura da elipse de contato em pixel art com w × h pixels. */
 export function contactTexture(scene, width, height, strong = false) {
   const w = Math.max(4, Math.round(width));
   const h = Math.max(3, Math.round(height));
@@ -51,16 +52,34 @@ export class ShadowSystem {
     this.contacts = new Map();
     this.footprints = new Map();
     this.timer = 0;
+    this.atmosphereTimer = 0;
+    this.cameraAngle = 0;
     this.current = sunShadow(8);
-    this.grade = scene.add.rectangle(0, 0, scene.scale.width, scene.scale.height, 0xffc890, 0)
+    this.grade = scene.add.rectangle(0, 0, scene.scale.width, scene.scale.height, 0xffd28a, 0)
       .setOrigin(0).setScrollFactor(0).setDepth(OVERLAY_DEPTH + 3996);
-    scene.scale.on('resize', () => fitScreenRect(this.grade, scene.cameras.main, scene.scale.width, scene.scale.height));
+    this.grade.skipBillboard = true;
+    this.onResize = () => {
+      if (!this.grade?.active || !scene.cameras?.main) return;
+      fitScreenRect(this.grade, scene.cameras.main, scene.scale.width, scene.scale.height);
+    };
+    scene.scale.on('resize', this.onResize);
     fitScreenRect(this.grade, scene.cameras.main, scene.scale.width, scene.scale.height);
+
+    // Praça de calçamento, adereços da vila, piscinas de lampião e poeira dourada.
+    this.villageAtmosphere = new VillageAtmosphere(scene, this);
+
+    scene.events?.once?.('shutdown', () => this.destroy());
   }
 
-  /** Modo Leve: sem a sombra comprida do sol (ficam só as sombras de contato) e atualização mais espaçada. */
+  /** Permite ao CameraRig informar o ângulo atual da câmera (radianos). */
+  setCameraAngle(rad = 0) {
+    this.cameraAngle = Number.isFinite(rad) ? rad : 0;
+  }
+
+  /** Modo Leve: sem sombra comprida do sol nem partículas extras (ficam só as sombras de contato). */
   setProfile(profile) {
     this.simple = Boolean(profile.simpleShadows);
+    this.villageAtmosphere?.setSimple?.(this.simple);
     this.timer = 0;
   }
 
@@ -71,6 +90,7 @@ export class ShadowSystem {
         .setOrigin(image.originX, image.originY)
         .setTintFill(SHADOW_COLOR)
         .setDepth(-998);
+      shadow.skipBillboard = true;
       this.scene.hudCamera?.ignore(shadow);
       this.apply(shadow);
       this.entries.set(image, shadow);
@@ -121,6 +141,7 @@ export class ShadowSystem {
     const width = Math.min(foot.w, foot.width * 1.25 + 4) * Math.abs(image.scaleX);
     const height = Math.min(12, Math.max(4, width * 0.26));
     const contact = this.scene.add.image(0, 0, contactTexture(this.scene, width, height)).setDepth(-997.5);
+    contact.skipBillboard = true;
     this.scene.hudCamera?.ignore(contact);
     this.contacts.set(image, contact);
     this.placeContact(image, contact, foot);
@@ -137,6 +158,7 @@ export class ShadowSystem {
   attachContact(container, { width = 30, y = 6, strong = true } = {}) {
     if (!container?.addAt) return null;
     const contact = this.scene.add.image(0, y, contactTexture(this.scene, width, Math.max(4, Math.round(width * 0.32)), strong));
+    contact.skipBillboard = true;
     container.addAt(contact, 0);
     return contact;
   }
@@ -153,18 +175,27 @@ export class ShadowSystem {
   apply(shadow) {
     const { angle, length, alpha } = this.current;
     const hidden = this.scene.regionWorld?.underground;
-    shadow.setScale(1, -length * LONG_LENGTH).setRotation(angle).setAlpha(hidden ? 0 : alpha * LONG_ALPHA);
+    const camRot = this.scene.cameras?.main?.rotation ?? this.cameraAngle ?? 0;
+    shadow.setScale(1, -length * LONG_LENGTH).setRotation(angle - camRot * 0.15).setAlpha(hidden ? 0 : alpha * LONG_ALPHA);
   }
 
   update(delta, timeState) {
+    // Atualiza piscinas de lampião e partículas leves a ~15 Hz (suave e super barato no celular).
+    this.atmosphereTimer -= delta;
+    if (this.atmosphereTimer <= 0) {
+      this.atmosphereTimer = this.simple ? 250 : 66;
+      this.villageAtmosphere?.update?.(this.scene.time?.now ?? 0, timeState);
+    }
+
     this.timer -= delta;
     if (this.timer > 0 || !timeState) return;
     this.timer = this.simple ? 1000 : 500;
     const hour = timeState.hour + (timeState.minute ?? 0) / 60;
     this.current = sunShadow(hour);
-    // Prédios do acampamento também fazem sombra (e trocam de desenho ao subir de nível).
+    // Prédios e postes do acampamento também projetam sombra (e trocam de desenho ao evoluir).
     const buildings = Object.values(this.scene.camp?.buildings ?? {}).flatMap((building) => building.sprites ?? [building.sprite]);
-    this.register(buildings.filter((sprite) => sprite?.texture?.key === 'buildings'));
+    const lamps = this.scene.camp?.lampVisuals ?? [];
+    this.register([...buildings.filter((sprite) => sprite?.texture?.key === 'buildings'), ...lamps]);
     for (const [image, shadow] of this.entries) {
       if (!image.active) {
         shadow.destroy();
@@ -179,17 +210,33 @@ export class ShadowSystem {
       const contact = this.contacts.get(image);
       if (contact) this.placeContact(image, contact);
     }
-    // Luz da manhã dourada e da tarde alaranjada (a noite fica com o LightingSystem).
-    let tint = 0xffc890;
+    // Luz atmosférica quente: manhã dourada, sol acolhedor no prado durante o dia e pôr do sol âmbar.
+    let tint = 0xffe29a;
     let strength = 0;
-    if (hour >= 6 && hour < 8.5) {
-      tint = 0xffb8a0;
-      strength = 0.1 * (1 - (hour - 6) / 2.5);
-    } else if (hour >= 15.5 && hour < 18) {
+    if (hour >= 6 && hour < 9) {
+      tint = 0xffc088;
+      strength = 0.035 + 0.065 * (1 - (hour - 6) / 3);
+    } else if (hour >= 9 && hour < 15.5) {
+      tint = 0xffe49c;
+      strength = 0.035;
+    } else if (hour >= 15.5 && hour < 18.5) {
       tint = 0xff9a50;
-      strength = 0.1 * ((hour - 15.5) / 2.5);
+      strength = 0.035 + 0.095 * ((hour - 15.5) / 3);
     }
     if (this.scene.regionWorld?.underground) strength = 0;
     this.grade.setFillStyle(tint, strength);
+  }
+
+  destroy() {
+    if (this.onResize) {
+      this.scene.scale?.off?.('resize', this.onResize);
+      this.onResize = null;
+    }
+    this.villageAtmosphere?.destroy?.();
+    this.villageAtmosphere = null;
+    for (const shadow of this.entries.values()) shadow?.destroy?.();
+    for (const contact of this.contacts.values()) contact?.destroy?.();
+    this.entries.clear();
+    this.contacts.clear();
   }
 }

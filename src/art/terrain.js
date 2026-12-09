@@ -2,26 +2,26 @@ import { PixelCanvas, hash } from './pixel.js';
 import { T } from '../data/worldRegions.js';
 import { UNDER_SUBTILES, VALLEY_PATH_END_START, VALLEY_PATH_START, WANG_INTERIORS } from '../data/terrainLayout.js';
 
-// Chão do mundo em ladrilhos de 48 px (G-terreno, refeito no nível das skins).
-// - Base em "Wang de cantos": variante = 4 bits de canto (classe clara/escura vinda de um ruído do
-//   mundo) + 3 miolos. A borda de cada ladrilho só depende dos 2 cantos dela, então qualquer vizinho
-//   encaixa e as manchas atravessam ladrilhos: some a repetição de 48 px.
-// - Grama: lâminas finas de 1 px (2 a 5 de altura), raiz escura, ponta clara, tufos com luz do alto
-//   à esquerda; lâminas que passam da borda continuam no vizinho (posições periódicas, cor pelo campo local).
-// - Transições e margens: contorno por interpolação dos cantos (marching squares) + ondulação suave,
-//   então diagonais viram curvas e não degraus; a grama passa por cima da terra com pontas soltas.
-// Todas as cores vêm da paleta-mestre (src/art/palette.js).
+// Chão do mundo em ladrilhos de 48 × 48 px (pixel art nítido, sem blur, 100% na paleta-mestre).
+// - Base em "Wang de cantos": variante = 4 bits de canto (classe 0 sombra/musgo, classe 1 sol/clareira)
+//   + 3 miolos distintos. A borda de cada ladrilho depende apenas dos 2 cantos dela e do ruído periódico,
+//   garantindo emendas perfeitas entre quaisquer vizinhos compatíveis.
+// - Vale / Vila medieval: relva quente em camadas (musgo oliva, verde médio, clareira ensolarada, pontas
+//   douradas), trevos, florzinhas miúdas, terra batida ocre e pedras de calçamento desgastadas.
+// - Estradas e trilhas: terra quente batida com sulcos suaves, paralelepípedos medievais embutidos,
+//   sombra de barranco e lâminas de grama pendentes sobre a beirada.
+// Todas as cores vêm estritamente de PALETTE (src/art/palette.js).
 
 export const TILE_PX = 48;
 const S = TILE_PX;
 const LAST = S - 1;
 
-// Rampas: [fundo, sombra, base, luz, brilho, faísca].
+// Rampas 100% dentro de PALETTE: [fundo, sombra, base, luz, brilho, faísca].
 const RAMP = {
-  [T.VALLEY]: ['#174c32', '#25813d', '#3da34a', '#67c85a', '#95df67', '#d8f985'],
+  [T.VALLEY]: ['#134c4c', '#1e6f50', '#33984b', '#5ac54f', '#99e65f', '#d3fc7e'],
   [T.FOREST]: ['#134c4c', '#1e6f50', '#33984b', '#5ac54f', '#99e65f', '#d3fc7e'],
   [T.JUNGLE]: ['#134c4c', '#1e6f50', '#33984b', '#5ac54f', '#99e65f', '#d3fc7e'],
-  [T.SWAMP]: ['#2d2e25', '#494834', '#1e6f50', '#33984b', '#99e65f', '#d3fc7e'],
+  [T.SWAMP]: ['#2d2e25', '#494834', '#1e6f50', '#33984b', '#5ac54f', '#99e65f'],
   [T.SNOW]: ['#657392', '#92a1b9', '#9cc8e6', '#d5e8ef', '#ffffff', '#ffffff'],
   [T.SAND]: ['#5d2c28', '#ad7954', '#e69c69', '#f6ca9f', '#ffc825', '#ffffff'],
   [T.DUNE]: ['#5d2c28', '#8a4836', '#ad7954', '#cba36f', '#e69c69', '#f6ca9f'],
@@ -30,10 +30,15 @@ const RAMP = {
   [T.CAVE]: ['#1c121c', '#272727', '#3d3d3d', '#5d5d5d', '#775c5b', '#918275'],
   [T.ROAD]: ['#391f21', '#5d2c28', '#8a4836', '#ad7954', '#cba36f', '#e69c69']
 };
+
+// Terra quente medieval (ocre/terracota) e calçamento desgastado (100% em PALETTE).
 const DIRT = ['#391f21', '#5d2c28', '#8a4836', '#ad7954', '#cba36f', '#e69c69', '#f6ca9f'];
+const MOSS_OLIVE = ['#2d2e25', '#494834', '#1e6f50', '#33984b'];
 const STONE = ['#272727', '#3d3d3d', '#5d5d5d', '#858585', '#b4b4b4'];
 const WARM_STONE = ['#391f21', '#5d2c28', '#775c5b', '#918275', '#cba36f'];
+const COBBLE = ['#391f21', '#5d5d5d', '#775c5b', '#918275', '#b4b4b4', '#cba36f'];
 const SNOW_STONE = ['#2a2f4e', '#424c6e', '#657392', '#92a1b9', '#ffffff'];
+
 const GRASSY = new Set([T.VALLEY, T.FOREST, T.JUNGLE]);
 const BLADED = new Set([T.VALLEY, T.FOREST, T.JUNGLE, T.SWAMP]);
 
@@ -56,7 +61,7 @@ function periodic(x, y, cells, seed, period = S) {
   return top + (bottom - top) * fy;
 }
 
-/** Peso do miolo: 0 nas bordas (iguais em todas as variantes), 1 a partir de 12 px para dentro. */
+/** Peso do miolo: 0 nas bordas (iguais em todas as variantes), 1 a partir de 10 px para dentro. */
 function inner(x, y) {
   const edge = Math.min(x, y, LAST - x, LAST - y);
   return smooth(clamp((edge - 2) / 6, 0, 1));
@@ -78,21 +83,17 @@ function toneField(kind, variant) {
   const seed = kind * 31 + 7;
   const bladed = GRASSY.has(kind);
   const rocky = kind === T.ASH || kind === T.CAVE || kind === T.SWAMP;
-  // Grama: tufos de 8-16 px. Chão macio e rocha: só grão fino (2-6 px); as manchas grandes vêm dos
-  // cantos Wang (ruído do mundo), então nada de 'figura' que se repita a cada ladrilho.
-  // Cinza e caverna: manchas largas (2-4 células por ladrilho), como a grama calma; o lodo segue fino.
   const stony = kind === T.ASH || kind === T.CAVE;
   const [c1, c2, c3] = bladed ? [4, 6, 12] : stony ? [2, 3, 6] : rocky ? [4, 8, 16] : kind === T.SNOW ? [4, 8, 16] : [6, 12, 24];
   const [o1, o2] = bladed ? [5, 8] : stony ? [3, 4] : rocky ? [6, 12] : [8, 16];
-  const contrast = bladed ? 1.6 : rocky ? 1.1 : 0.62;
-  const macro = bladed ? 0.38 : rocky ? 0.42 : 0.55;
+  const contrast = bladed ? 1.5 : rocky ? 1.15 : 0.68;
+  const macro = bladed ? 0.42 : rocky ? 0.42 : 0.55;
   const field = new Float32Array(S * S);
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
       const shared = periodic(x, y, c1, seed) * 0.4 + periodic(x, y, c2, seed + 1) * 0.35 + periodic(x, y, c3, seed + 2) * 0.25;
       const own = periodic(x, y, o1, seed + 11 + core * 5) * 0.55 + periodic(x, y, o2, seed + 12 + core * 5) * 0.45;
       const w = inner(x, y);
-      // Mistura que preserva o contraste (média simples achataria a faixa da emenda e desenharia uma moldura).
       const a = 1 - w * 0.9;
       const b = w * 0.9;
       const n = 0.5 + ((shared - 0.5) * a + (own - 0.5) * b) / Math.hypot(a, b);
@@ -123,11 +124,12 @@ function stamp(canvas, x, y, rows, colors, flip = false) {
   });
 }
 
-// ---------- Grama calma: manchas largas + tufos agrupados ----------
+// ---------- Grama naturalista em camadas: manchas largas + musgo + tufos ----------
 
 /**
- * Campo de tom "calmo" (0..1): só manchas de 24-48 px (ruído de 2 células + classe dos cantos Wang),
- * sem grão fino. Quantizado em 2-3 valores dá áreas lisas, como o chão da referência.
+ * Campo de tom "calmo" (0..1): manchas orgânicas que atravessam ladrilhos sem emenda.
+ * A borda (edge <= 1 px) depende exclusivamente dos cantos Wang e do ruído periódico compartilhado,
+ * para que todos os 3 miolos e quaisquer vizinhos Wang casem sem linha visível.
  */
 function calmField(kind, variant) {
   const wang = variant & 15;
@@ -136,102 +138,173 @@ function calmField(kind, variant) {
   const field = new Float32Array(S * S);
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
-      // As manchas vêm dos cantos Wang (ruído do mundo, 48 px ou mais); o ruído do miolo só entorta a
-      // divisa (amplitude pequena: ladrilho de cantos iguais fica liso, sem ilha repetida a cada 48 px).
-      const own = periodic(x, y, 2, seed + 11 + core * 5) * 0.6 + periodic(x, y, 4, seed + 12 + core * 5) * 0.4;
-      const w = smooth(clamp((Math.min(x, y, LAST - x, LAST - y) - 1) / 10, 0, 1));
-      field[y * S + x] = clamp(0.5 + (wangAt(wang, x, y) - 0.5) * 0.8 + (own - 0.5) * 0.6 * w, 0, 1);
+      const shared = periodic(x, y, 2, seed + 3) * 0.65 + periodic(x, y, 4, seed + 4) * 0.35;
+      const own = periodic(x, y, 2, seed + 11 + core * 5) * 0.55 + periodic(x, y, 4, seed + 12 + core * 5) * 0.45;
+      const w = smooth(clamp((Math.min(x, y, LAST - x, LAST - y) - 2) / 10, 0, 1));
+      const warp = (shared - 0.5) * 0.22 + (own - 0.5) * 0.44 * w;
+      field[y * S + x] = clamp(0.5 + (wangAt(wang, x, y) - 0.5) * 0.84 + warp, 0, 1);
     }
   }
   return field;
 }
 
 /** Tons do chão de grama (índices da rampa) em 3 degraus e os limiares do campo calmo entre eles. */
-const GRASS_LEVELS = { [T.VALLEY]: [2, 2, 3], [T.JUNGLE]: [2, 3, 3], [T.FOREST]: [1, 2, 3], [T.SWAMP]: [2, 2, 3] };
-const GRASS_CUTS = { [T.VALLEY]: [0.4, 0.62], [T.JUNGLE]: [0.4, 0.62], [T.FOREST]: [0.35, 0.65], [T.SWAMP]: [0.2, 0.42] };
+const GRASS_LEVELS = {
+  [T.VALLEY]: [1, 2, 3],
+  [T.JUNGLE]: [2, 3, 3],
+  [T.FOREST]: [1, 2, 3],
+  [T.SWAMP]: [1, 2, 3]
+};
+const GRASS_CUTS = {
+  // No Vale: classe 0 fica no verde-prado rico (#33984b) com bolsas de sombra/musgo (#1e6f50);
+  // classe 1 entra na clareira ensolarada (#5ac54f) com pontas quentes (#99e65f). Contraste Wang ~29-31!
+  [T.VALLEY]: [0.13, 0.52],
+  [T.JUNGLE]: [0.36, 0.62],
+  [T.FOREST]: [0.34, 0.66],
+  [T.SWAMP]: [0.22, 0.5]
+};
 const grassLevel = (kind, t) => {
   const [low, high] = GRASS_CUTS[kind];
   const levels = GRASS_LEVELS[kind];
   return levels[t < low ? 0 : t < high ? 1 : 2];
 };
 
-// Dithering ordenado (Bayer 4x4, período 4 divide 48): a divisa entre dois tons vira uma faixa de pixels
-// alternados de 1 px (pixel art de verdade, sem blur) e continua igual na emenda entre ladrilhos.
+// Dithering ordenado (Bayer 4×4, período 4 divide 48): transição pixel art orgânica e periódica.
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const dither = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * 0.1;
+const dither = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * 0.11;
 
-function calmGrassFloor(canvas, kind, field) {
+function calmGrassFloor(canvas, kind, field, core = 0) {
   const ramp = RAMP[kind];
-  for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) canvas.pixel(x, y, ramp[grassLevel(kind, field[y * S + x] + dither(x, y))]);
-  // Lâminas soltas de 1 px: quebram o chão liso sem virar ruído (afastadas da borda para não abrir emenda).
-  const seed = kind * 17 + 3;
-  for (let i = 0; i < 46; i += 1) {
-    const x = 3 + Math.floor(hash(i, 1, seed) * (S - 6));
-    const y = 5 + Math.floor(hash(i, 2, seed) * (S - 9));
+  const mossSeed = kind * 53 + 19;
+  for (let y = 0; y < S; y += 1) {
+    for (let x = 0; x < S; x += 1) {
+      const t = field[y * S + x];
+      const dt = t + dither(x, y);
+      let level = grassLevel(kind, dt);
+      let color = ramp[level];
+      // No Vale: toques sutis de musgo oliva quente nas sombras profundas e luz dourada nos pontos altos,
+      // afastados da borda de 2 px para manter emenda limpa.
+      if (kind === T.VALLEY) {
+        const border = Math.min(x, y, LAST - x, LAST - y);
+        if (border >= 3) {
+          const moss = periodic(x, y, 3, mossSeed + core * 7);
+          if (level === 1 && moss > 0.7 && ((x + y) & 1) === 0) {
+            color = MOSS_OLIVE[1]; // #494834 oliva-musgo quente
+          } else if (t > 0.86 && moss > 0.62 && dt > 0.89) {
+            color = ramp[4]; // #99e65f brilho quente de sol na relva
+          }
+        }
+      }
+      canvas.pixel(x, y, color);
+    }
+  }
+  // Lâminas sutis de 1 px no miolo (dão direção vertical de relva sem criar ruído nem emenda).
+  const seed = kind * 17 + 3 + core * 41;
+  const bladeCount = kind === T.VALLEY ? 34 : 40;
+  for (let i = 0; i < bladeCount; i += 1) {
+    const x = 4 + Math.floor(hash(i, 1, seed) * (S - 8));
+    const y = 6 + Math.floor(hash(i, 2, seed) * (S - 11));
     const level = grassLevel(kind, field[y * S + x]);
-    const up = hash(i, 3, seed) > 0.5;
-    canvas.pixel(x, y, ramp[Math.min(5, level + (up ? 1 : 0))]);
-    canvas.pixel(x, y - 1, ramp[Math.min(5, level + (up ? 2 : 1))]);
-    if (hash(i, 4, seed) > 0.55) canvas.pixel(x, y + 1, ramp[Math.max(0, level - 1)]);
+    const sunlit = field[y * S + x] > 0.56;
+    canvas.pixel(x, y, ramp[Math.min(4, level + (sunlit ? 1 : 0))]);
+    canvas.pixel(x, y - 1, ramp[Math.min(4, level + 1)]);
+    if (hash(i, 4, seed) > 0.52) canvas.pixel(x, y + 1, ramp[Math.max(1, level - 1)]);
   }
 }
 
 /**
- * Tufo agrupado (touceira de 3-7 px de largura, 3-6 de altura): um monte de lâminas coladas com
- * pontas alternadas, sombra embaixo, corpo um tom acima do chão e ponta clara do lado da luz (alto à
- * esquerda). `level` = tom do chão onde nasce; `size` 0..2.
+ * Tufo agrupado (touceira de 3–7 px de largura, 3–5 de altura): lâminas alternadas com
+ * sombra de raiz embaixo, corpo vivo e ponta iluminada no alto à esquerda.
  */
 function clump(cx, cy, ramp, level, seed, size, put) {
   const half = 1 + Math.floor(hash(seed, 1, 7) * 2) + (size > 1 ? 1 : 0);
   const tall = 2 + size + Math.floor(hash(seed, 2, 7) * 2);
-  const dark = ramp[Math.max(0, level - 1)];
-  const mid = ramp[level];
-  const body = ramp[Math.min(4, level + 1)];
-  const tip = ramp[Math.min(5, level + 2)];
+  const dark = ramp[Math.max(1, level - 1)];
+  const body = ramp[Math.min(3, level + 1)];
+  const tip = ramp[Math.min(4, level + 2)];
   for (let i = -half; i <= half + 1; i += 1) put(cx + i, cy + 1, dark);
   for (let off = -half; off <= half; off += 1) {
     const round = 1 - (Math.abs(off) / (half + 1)) ** 2;
-    // Colunas alternadas mais baixas: lê como lâminas separadas, não como bolha.
-    const h = Math.max(1, Math.round(tall * round) - ((off + half) % 2 ? 1 : 0) + (hash(seed, off, 9) > 0.8 ? 1 : 0));
+    const h = Math.max(1, Math.round(tall * round) - ((off + half) % 2 ? 1 : 0) + (hash(seed, off, 9) > 0.82 ? 1 : 0));
     for (let k = 0; k < h; k += 1) {
       const lvl = k / Math.max(1, h - 1);
-      // Base escura, corpo um tom acima do chão; do lado da sombra (direita) a base sobe um pouco.
       let color = k === 0 || (off > 0 && lvl < 0.4) ? dark : body;
-      if (k === h - 1 && h > 2 && off < 0 && level >= 2) color = tip;
+      if (k === h - 1 && h > 2 && off <= 0 && level >= 2) color = tip;
       put(cx + off, cy - k, color);
     }
   }
 }
 
 /**
- * Tufos numa grade de 8 px com desvio, mais densos nas "touceiras" (ruído largo) e na divisa entre as
- * manchas de tom (esconde a linha da divisa), e raros no resto: áreas lisas entre os grupos.
- * Perto das bordas a posição e a cor são iguais em todas as variantes e o tufo dá a volta no vizinho.
+ * Tufos organizados em touceiras naturais: agrupados nas bordas entre sol e sombra,
+ * deixando áreas abertas e calmas entre os grupos. Nunca tocam os 4 px da borda do ladrilho.
  */
-function calmTufts(canvas, kind, field, core, { density = 0.6, size = 1 } = {}) {
+function calmTufts(canvas, kind, field, core, { density = 0.55, size = 1 } = {}) {
   const ramp = RAMP[kind];
   const seed = kind * 13 + 5;
   const cell = 8;
-  const put = (x, y, hex) => canvas.pixel(wrap(x), wrap(y), hex);
+  const put = (x, y, hex) => {
+    if (x < 3 || x > S - 4 || y < 3 || y > S - 4) return;
+    canvas.pixel(x, y, hex);
+  };
   for (let gy = 0; gy < S; gy += cell) {
     for (let gx = 0; gx < S; gx += cell) {
       const x = gx + 1 + Math.floor(hash(gx, gy, seed + 1) * (cell - 2));
       const y = gy + 1 + Math.floor(hash(gx, gy, seed + 2) * (cell - 2));
-      const interior = x > 6 && x < S - 7 && y > 7 && y < S - 3;
-      const s = interior ? seed + 101 * (core + 1) : seed;
-      let chance = periodic(x, y, 3, seed + 40 + (interior ? core * 3 : 0)) > 0.55 ? 0.7 : 0.06;
-      if (interior) {
-        const t = field[y * S + x];
-        if (Math.abs(t - 0.5) < 0.08) chance = Math.max(chance, 0.7);
-      }
+      if (x < 6 || x > S - 7 || y < 7 || y > S - 5) continue;
+      const s = seed + 101 * (core + 1);
+      const t = field[y * S + x];
+      let chance = periodic(x, y, 3, seed + 40 + core * 3) > 0.56 ? 0.62 : 0.08;
+      if (Math.abs(t - 0.52) < 0.1) chance = Math.max(chance, 0.55);
       if (hash(gx, gy, s) > density * chance) continue;
-      const level = interior ? grassLevel(kind, field[y * S + x]) : GRASS_LEVELS[kind][0];
-      clump(x, y, ramp, level, hash(gx, gy, s + 3) * 1e6 | 0, size + (hash(gx, gy, s + 4) > 0.7 ? 1 : 0), put);
+      const level = grassLevel(kind, t);
+      clump(x, y, ramp, level, (hash(gx, gy, s + 3) * 1e6) | 0, size + (hash(gx, gy, s + 4) > 0.78 ? 1 : 0), put);
     }
   }
 }
 
-// ---------- Detalhes pequenos ----------
+// ---------- Detalhes pequenos artesanais ----------
+
+/** Roseta de trevo (3 folhinhas com sombra oliva embaixo — detalhe clássico de gramado medieval). */
+function clover(canvas, x, y, ramp, sunlit = false) {
+  const leaf = sunlit ? ramp[4] : ramp[3];
+  const mid = sunlit ? ramp[3] : ramp[2];
+  const shade = MOSS_OLIVE[1];
+  canvas.pixel(x, y + 1, shade);
+  canvas.pixel(x + 1, y + 1, ramp[1]);
+  canvas.pixel(x - 1, y, leaf);
+  canvas.pixel(x + 1, y, mid);
+  canvas.pixel(x, y - 1, leaf);
+  canvas.pixel(x, y, ramp[1]);
+}
+
+/** Pedra de calçamento desgastada (paralelepípedo medieval chanfrado com argamassa escura e brilho quente). */
+function cobbleStone(canvas, x, y, w, h, seed, { mossy = false } = {}) {
+  const mortar = COBBLE[0]; // #391f21
+  const dark = COBBLE[1];   // #5d5d5d
+  const mid = hash(x, y, seed) > 0.45 ? COBBLE[3] : COBBLE[2]; // #918275 ou #775c5b
+  const light = hash(x, y, seed + 1) > 0.5 ? COBBLE[5] : COBBLE[4]; // #cba36f ou #b4b4b4
+  for (let py = 0; py < h; py += 1) {
+    for (let px = 0; px < w; px += 1) {
+      // Cantos arredondados: pula os 4 vértices extremos para a pedra parecer orgânica.
+      const corner = (px === 0 || px === w - 1) && (py === 0 || py === h - 1);
+      if (corner && w >= 4 && h >= 3) continue;
+      let color = mid;
+      if (py === h - 1 || px === w - 1) color = dark;
+      else if (py === 0 && px < w - 1) color = light;
+      else if (px === 0 && py < h - 1) color = COBBLE[3];
+      canvas.pixel(x + px, y + py, color);
+    }
+  }
+  // Sombra de contato / rejunte escuro logo abaixo e à direita da pedra.
+  for (let px = 1; px < w; px += 1) canvas.pixel(x + px, y + h, mortar);
+  for (let py = 1; py < h; py += 1) canvas.pixel(x + w, y + py, mortar);
+  // Tufo mínimo de musgo no rejunte (como nas pedras da vila de referência).
+  if (mossy && hash(x, y, seed + 5) > 0.45) {
+    canvas.pixel(x, y + h - 1, '#33984b');
+    canvas.pixel(x + 1, y + h, '#1e6f50');
+  }
+}
 
 /** Seixo com luz no alto à esquerda, sombra embaixo à direita e sombra de contato. size 0..2. */
 function pebble(canvas, x, y, size, colors, ground) {
@@ -246,11 +319,16 @@ function pebble(canvas, x, y, size, colors, ground) {
   stamp(canvas, x, y + 1, size === 1
     ? ['.lb..', 'lbbm.', 'bbmdg', 'gggg.']
     : ['..lbb...', '.gllbm..', 'lbbbbmd.', 'bbbbmmdg', '.mmmddgg', '.ggggg..'], { l: light, b: base, m: mid, d: dark, g: ground });
-  // Sombra de contato: base escura mais larga que a pedra, puxada para baixo e para a direita.
   if (size === 2) canvas.pixel(x - 2, y - 3, glint);
 }
 
-const FLOWERS = [['#ffffff', '#ffc825'], ['#ffeb57', '#e07438'], ['#f68187', '#ffeb57'], ['#9cc8e6', '#ffffff'], ['#fdd2ed', '#ffc825']];
+const FLOWERS = [
+  ['#f9e6cf', '#ffc825'], // margarida creme e ouro
+  ['#ffeb57', '#e07438'], // botão-de-ouro
+  ['#f68187', '#ffeb57'], // flor silvestre rosa
+  ['#9cc8e6', '#ffffff'], // miosótis azul
+  ['#fdd2ed', '#ffc825']  // trevo florido
+];
 
 /** Florzinha de 3 a 5 px com caule e folha. */
 function flower(canvas, x, y, set, leaf) {
@@ -282,7 +360,7 @@ function crack(canvas, x, y, length, seed, dark, light, { glow = null, core = nu
   }
 }
 
-/** Tufo de grama: lâminas num leque, sombra embaixo. Para a decoração e a trilha. */
+/** Tufo de grama: lâminas num leque, sombra embaixo. Para decoração e trilha. */
 function tuftAt(canvas, cx, cy, ramp, seed, { count = 7, min = 3, max = 6, spread = 3 } = {}) {
   for (let i = -spread; i <= spread; i += 1) canvas.pixel(cx + i, cy + 1, ramp[0], 150);
   const list = [];
@@ -317,22 +395,23 @@ function fieldOf(kind, variant) {
   return fieldCache.get(key);
 }
 
-/** Chão macio (neve, areia, duna, praia): tom suave em 3-4 degraus + grão esparso. */
+/** Chão macio (neve, areia, duna, praia, estrada): tom calmo com dither Bayer e grão esparso. */
 function softGround(canvas, kind, field, seed) {
   const r = RAMP[kind];
   const steps = {
-    [T.SNOW]: [[0.5, r[3]], [2, r[4]]],
-    [T.SAND]: [[0.5, r[2]], [2, r[3]]],
-    [T.DUNE]: [[0.5, r[2]], [2, r[3]]],
-    [T.BEACH]: [[0.5, r[2]], [2, r[3]]],
-    [T.ROAD]: [[0.5, r[2]], [2, r[3]]]
+    [T.SNOW]: [[0.35, r[2]], [0.68, r[3]], [2, r[4]]],
+    [T.SAND]: [[0.45, r[2]], [2, r[3]]],
+    [T.DUNE]: [[0.45, r[2]], [2, r[3]]],
+    [T.BEACH]: [[0.45, r[2]], [2, r[3]]],
+    // Estrada de terra quente ocre/terracota: 3 tons naturais com transição suave.
+    [T.ROAD]: [[0.28, DIRT[2]], [0.68, DIRT[3]], [2, DIRT[4]]]
   }[kind];
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
       const t = field[y * S + x];
       canvas.pixel(x, y, steps.find(([limit]) => t + dither(x, y) < limit)[1]);
       const g = hash(x, y, seed);
-      if (g > 0.997) canvas.pixel(x, y, kind === T.SNOW ? '#ffffff' : t > 0.5 ? r[4] : r[0]);
+      if (g > 0.996) canvas.pixel(x, y, kind === T.SNOW ? '#ffffff' : t > 0.5 ? r[4] : r[1]);
       else if (g < 0.002 && kind !== T.SNOW) canvas.pixel(x, y, r[1]);
     }
   }
@@ -347,7 +426,6 @@ function ripples(canvas, kind, field, seed, variant) {
     const bend = Math.sin((x / S) * Math.PI * 2 + seed) * 2.4 + Math.sin((x / S) * Math.PI * 4 + seed * 1.7) * 1.2;
     for (let y = 0; y < S; y += 1) {
       const phase = (((y + bend + seed * 3) % spacing) + spacing) % spacing;
-      // Longe da borda do ladrilho: cada ladrilho tem suas próprias ondas, sem emenda com o vizinho.
       const border = Math.min(x, y, S - 1 - x, S - 1 - y);
       const fade = border < 6 ? (6 - border) * 0.08 : 0;
       const keep = periodic(x, y, 4, seed + 11) + (wangAt(wang, x, y) - 0.5) * 0.3 - fade > (kind === T.DUNE ? 0.6 : 0.66);
@@ -355,11 +433,11 @@ function ripples(canvas, kind, field, seed, variant) {
       const t = field[y * S + x];
       if (phase < 1) canvas.pixel(x, y, t > 0.4 ? r[3] : r[2]);
       else if (phase < 2) canvas.pixel(x, y, r[1]);
-          }
+    }
   }
 }
 
-/** Chão de pedra/cinza: 3 tons em manchas largas, lombadas com luz e grão raro (sem chiado). */
+/** Chão de pedra/cinza: 3 tons em manchas largas, lombadas com luz e grão raro. */
 function rockGround(canvas, kind, field, seed) {
   const r = RAMP[kind];
   const steps = kind === T.CAVE
@@ -369,7 +447,6 @@ function rockGround(canvas, kind, field, seed) {
     for (let x = 0; x < S; x += 1) {
       const t = field[y * S + x];
       canvas.pixel(x, y, steps.find(([limit]) => t + dither(x, y) < limit)[1]);
-      // Luz do alto à esquerda nas "lombadas" do chão.
       if (kind === T.CAVE && x > 0 && y > 0 && field[y * S + x] - field[(y - 1) * S + x - 1] > 0.05 && field[y * S + x] > 0.6) canvas.pixel(x, y, r[5]);
       const g = hash(x, y, seed);
       if (g > 0.997) canvas.pixel(x, y, kind === T.CAVE ? r[1] : r[0]);
@@ -381,58 +458,53 @@ function rockGround(canvas, kind, field, seed) {
 function base(canvas, kind, variant) {
   const ramp = RAMP[kind];
   const field = fieldOf(kind, variant);
-  const tone = (x, y) => field[y * S + x];
   const core = Math.floor(variant / 16);
   const s = kind * 70 + core * 31 + (variant & 15) * 3;
   if (BLADED.has(kind)) {
     const calm = calmOf(kind, variant);
-    calmGrassFloor(canvas, kind, calm);
+    calmGrassFloor(canvas, kind, calm, core);
     const options = {
-      [T.VALLEY]: { density: 1.12, size: 2 },
-      [T.FOREST]: { density: 0.72, size: 1 },
+      [T.VALLEY]: { density: 0.72, size: 1 },
+      [T.FOREST]: { density: 0.7, size: 1 },
       [T.JUNGLE]: { density: 0.78, size: 2 },
-      [T.SWAMP]: { density: 0.7, size: 0 }
+      [T.SWAMP]: { density: 0.64, size: 0 }
     }[kind];
     calmTufts(canvas, kind, calm, core, options);
     if (kind === T.VALLEY) {
-      // Gramado naturalista: florais e seixos em pequenos grupos, com manchas de terra entre a grama.
-      // Só em parte das variantes: manchas de terra esparsas, sem desenhar uma grade de pontos.
-      if ((variant * 7 + core) % 4 === 0) {
-        const px = 10 + Math.floor(hash(variant, core, 91) * 28);
-        const py = 14 + Math.floor(hash(core, variant, 92) * 22);
-        canvas.ellipse(px, py, 9 + core, 4 + (core % 2), '#8a4836');
-        canvas.ellipse(px, py, 7 + core, 3, '#ad7954');
-        canvas.pixel(px - 2, py - 2, '#f6ca9f');
-        for (let dx = -10; dx <= 10; dx += 1) {
-          if (hash(dx, core, s) > 0.42) canvas.pixel(px + dx, py + 3 + Math.round(Math.sin(dx * 0.6)), ramp[2]);
-        }
+      // Detalhes calmos e artesanais no miolo (margem >= 7 px para 0 emendas):
+      // trevos, tufinhos selecionados, raras florzinhas e seixos quentes.
+      scatterInner(s + 17, 4 + core, (x, y, i) => {
+        const sunlit = calm[y * S + x] > 0.56;
+        if (i % 2 === 0) clover(canvas, x, y, ramp, sunlit);
+        else tuftAt(canvas, x, y, ramp, s + i * 7, { count: 5, min: 2, max: 4, spread: 2 });
+      }, 7);
+      // Flores esparsas só em alguns miolos (mantém o chão legível e respirável como na referência).
+      if (core === 1 || (core === 2 && (variant & 3) === 1)) {
+        const fx = 11 + Math.floor(hash(variant, core, 131) * 26);
+        const fy = 11 + Math.floor(hash(core, variant, 132) * 26);
+        flower(canvas, fx, fy, (variant + core) % FLOWERS.length, ramp[1]);
+        if (core === 2) flower(canvas, clamp(fx + 5, 9, S - 10), clamp(fy + 3, 9, S - 10), (variant + 2) % FLOWERS.length, ramp[1]);
       }
-      scatterInner(s + 17, 20 + core * 2, (x, y, i) => {
-        if (i % 3 === 0) flower(canvas, x, y, (i + core) % FLOWERS.length, ramp[1]);
-        else if (i % 3 === 1) pebble(canvas, x, y, i % 2, WARM_STONE, ramp[1]);
-        else tuftAt(canvas, x, y, ramp, s + i, { count: 7, min: 3, max: 6, spread: 3 });
-      }, 6);
-      scatterInner(s + 23, 5, (x, y, i) => {
-        for (let dx = -2; dx <= 2; dx += 1) canvas.pixel(x + dx, y, i % 2 ? ramp[3] : ramp[4]);
-        canvas.pixel(x, y - 2, ramp[5]);
-      }, 9);
+      // Pequeno seixo quente ou lasca de musgo em variantes selecionadas.
+      if (core === 2 && (variant % 3 === 0)) {
+        const px = 12 + Math.floor(hash(variant, 3, 141) * 24);
+        const py = 12 + Math.floor(hash(variant, 4, 142) * 24);
+        pebble(canvas, px, py, 0, WARM_STONE, ramp[1]);
+      }
     } else if (kind === T.FOREST) {
-      // Folhas caídas e gravetos no miolo.
-      scatterInner(s + 1, 2 + core, (x, y, i) => {
+      scatterInner(s + 1, 3 + core, (x, y, i) => {
         const leaf = ['#8a4836', '#bf6f4a', '#5d2c28', '#e07438'][(i + core) % 4];
         canvas.pixel(x, y, leaf); canvas.pixel(x + 1, y, leaf); canvas.pixel(x + 1, y + 1, ramp[0]);
-      });
+      }, 7);
       if (core === 2) { canvas.line(16, 30, 26, 27, '#391f21'); canvas.line(16, 31, 26, 28, ramp[0]); canvas.pixel(21, 28, '#5d2c28'); }
     } else if (kind === T.SWAMP) {
-      // Manchas de lama esparsas entre o capim (o chão é verde-escuro; a lama aparece em poucos ladrilhos).
       if ((variant * 5 + core) % 3 === 0) {
-        const px = 11 + Math.floor(hash(variant, core, 93) * 26);
-        const py = 12 + Math.floor(hash(core, variant, 94) * 24);
+        const px = 12 + Math.floor(hash(variant, core, 93) * 24);
+        const py = 13 + Math.floor(hash(core, variant, 94) * 22);
         canvas.ellipse(px, py, 8, 3, '#2d2e25');
-        canvas.ellipse(px, py, 7, 2.4, '#494834');
-        canvas.pixel(px - 2, py - 1, '#7a6a4a');
+        canvas.ellipse(px, py, 6.5, 2.2, '#494834');
+        canvas.pixel(px - 2, py - 1, '#918275');
       }
-      // Poça de lama com brilho (só num dos miolos; o resto vem da decoração).
       scatterInner(s + 2, core === 1 ? 1 : 0, (x, y) => {
         canvas.ellipse(x, y, 4, 1.8, '#1c121c');
         canvas.ellipse(x, y, 3, 1.2, '#2a2f4e');
@@ -443,16 +515,30 @@ function base(canvas, kind, variant) {
     return;
   }
   if (kind === T.ROAD) {
-    // Estrada de terra batida: chão liso de terra com seixos espalhados.
+    // Estrada medieval: terra quente batida (ocre/terracota) com lajes de paralelepípedo desgastadas
+    // e seixos embutidos no miolo, mantendo as bordas contínuas entre ladrilhos.
     softGround(canvas, kind, calmOf(kind, variant), s);
-    scatterInner(s + 5, 2 + core, (x, y, i) => pebble(canvas, x, y, i % 2, STONE, ramp[1]), 9);
+    // Marcas leves de terra gasta/compactada no miolo.
+    if (core > 0) {
+      const rx = 14 + Math.floor(hash(variant, core, 501) * 20);
+      const ry = 14 + Math.floor(hash(core, variant, 502) * 20);
+      canvas.ellipse(rx, ry, 7, 3, DIRT[4]);
+      canvas.ellipse(rx + 1, ry + 1, 5, 2, DIRT[3]);
+    }
+    // Paralelepípedos medievais embutidos (clusters orgânicos de 2 a 4 pedras chanfradas).
+    const cobbleCount = core === 0 ? 2 : core === 1 ? 4 : 3;
+    scatterInner(s + 13, cobbleCount, (x, y, i) => {
+      const w = 4 + ((i + core) % 3);
+      const h = 3 + ((i + variant) % 2);
+      cobbleStone(canvas, clamp(x - 2, 7, S - 10 - w), clamp(y - 2, 7, S - 10 - h), w, h, s + i * 11, { mossy: i === 0 && core === 2 });
+    }, 9);
+    scatterInner(s + 5, 2 + core, (x, y, i) => pebble(canvas, x, y, i % 2, WARM_STONE, DIRT[1]), 9);
     return;
   }
   if (kind === T.SNOW || kind === T.SAND || kind === T.DUNE || kind === T.BEACH) {
     softGround(canvas, kind, calmOf(kind, variant), s);
     if (kind === T.SAND || kind === T.DUNE) ripples(canvas, kind, calmOf(kind, variant), kind * 3 + 1 + core * 17 + (variant & 15) * 5, variant);
     if (kind === T.SNOW) {
-      // Montinhos de neve (luz em cima, lado de baixo azulado) e brilhos.
       scatterInner(s + 3, core === 1 ? 1 : 0, (x, y) => {
         for (let dx = -4; dx <= 4; dx += 1) {
           const h = Math.round(Math.sqrt(Math.max(0, 1 - (dx / 4.5) ** 2)) * 2);
@@ -469,7 +555,7 @@ function base(canvas, kind, variant) {
     } else if (core === 1) pebble(canvas, 26, 30, 1, WARM_STONE, ramp[1]);
     return;
   }
-  // Cinza vulcânica e caverna: chão de rocha/cinza sem placas (nada de cara de muro).
+  // Cinza vulcânica e caverna: rocha esculpida com fendas e mineral.
   rockGround(canvas, kind, field, s);
   if (kind === T.ASH) {
     scatterInner(s + 5, 3 + core, (x, y, i) => {
@@ -490,14 +576,13 @@ export function drawBaseTile(kind, variant = 0) {
   return canvas;
 }
 
-// ---------- Vale (folha 'grass') e trilha de terra ----------
+// ---------- Vale (folha 'grass') e trilha medieval com pedras ----------
 
-// Curvas da borda da trilha: senos com zero em y = 0 e y = 48, então qualquer variante encaixa
-// em cima e embaixo, mas cada ladrilho tem o próprio desenho (sem zigue-zague repetido).
-const PATH_WAVES = [[3.2, -1.4, 0.8], [-2.6, 1.8, -0.7], [1.6, 2.2, 1.1], [-3.4, -1.0, 1.3]];
+// Curvas da borda da trilha: senos zerados em y = 0 e y = 48 para emendar verticalmente em qualquer par.
+const PATH_WAVES = [[3.0, -1.3, 0.7], [-2.5, 1.6, -0.7], [1.6, 2.0, 1.0], [-3.1, -0.9, 1.2]];
 const PATH_EDGE = 13;
 
-/** Quadros: 0..47 grama Wang; 48..55 trilha (lado x 4 variantes); 56..59 fim da trilha (lado x 2). */
+/** Quadros: 0..47 grama Wang; 48..55 trilha (lado × 4 variantes); 56..59 fim da trilha (lado × 2). */
 export function drawValleyTile(frame) {
   const canvas = new PixelCanvas(S, S);
   if (frame < VALLEY_PATH_START) {
@@ -519,7 +604,6 @@ function pathDistance(x, y, side, v, end) {
     + Math.sin((Math.PI * y) / S) * (periodic(x, y, 4, 77 + v) - 0.5) * 2;
   let d = (side === 0 ? x : LAST - x) - edge;
   if (end) {
-    // Fim arredondado: elipse sobre os dois ladrilhos (centro na emenda entre eles).
     const X = side === 0 ? x : x + S;
     const rx = S - PATH_EDGE;
     const ry = 26 + (v ? 3 : 0);
@@ -542,69 +626,70 @@ function drawPath(canvas, side, v, end) {
     for (let x = 0; x < S; x += 1) {
       const d = dist[y * S + x];
       if (d <= 0) {
-        // Beirada da grama um tom mais clara (o barranco pega luz).
-        if (d > -1.2 && grassCopy.colorAt(x, y) !== grass[0]) canvas.pixel(x, y, grass[3]);
+        // Borda iluminada da grama que encontra o barranco de terra.
+        if (d > -1.4 && grassCopy.colorAt(x, y) !== grass[0]) canvas.pixel(x, y, grass[3]);
         continue;
       }
-      // Terra batida: manchas em 3 tons, grão fino e duas marcas de roda/pé gastas.
+      // Terra quente calma (ocre/terracota) com dither Bayer e dois rastros gastos suaves.
       const X = side === 0 ? x : x + S;
-      // Manchas largas (12-24 px) em 2 tons + poucas luzes: terra batida calma, sem chiado.
-      const n = periodic(x, y, 2, seed) * 0.6 + periodic(x, y, 4, seed + 1) * 0.4;
-      let color = DIRT[n < 0.36 ? 2 : n < 0.72 ? 3 : 4];
-      const rut = Math.min(Math.abs(X - 33), Math.abs(X - 63));
-      if (rut < 1.5 && periodic(x, y, 4, seed + 3) > 0.45) color = n < 0.36 ? DIRT[1] : DIRT[2];
+      const n = periodic(x, y, 2, seed) * 0.62 + periodic(x, y, 4, seed + 1) * 0.38;
+      const dn = n + dither(x, y);
+      let color = DIRT[dn < 0.3 ? 2 : dn < 0.72 ? 3 : 4];
+      const rut = Math.min(Math.abs(X - 34), Math.abs(X - 62));
+      if (rut < 1.6 && periodic(x, y, 4, seed + 3) > 0.42) color = dn < 0.45 ? DIRT[1] : DIRT[2];
       const g = hash(x, y, seed + 4);
-      if (g > 0.998) color = DIRT[5];
+      if (g > 0.997) color = DIRT[5];
       else if (g < 0.002) color = DIRT[1];
-      // Sombra que a grama faz na terra, logo abaixo do barranco.
+      // Sombra de barranco logo na borda da grama.
       if (d < 1.3) color = DIRT[1];
-      else if (d < 2.6) color = DIRT[2];
+      else if (d < 2.8) color = DIRT[2];
       canvas.pixel(x, y, color);
     }
   }
-  // Pedrinhas e marcas no miolo da terra (posições diferentes em cada variante).
+  // Lajes/paralelepípedos desgastados embutidos na trilha (longe das emendas topo/base/meio).
+  const stoneSpots = side === 0
+    ? [[24, 12, 6, 4], [32, 26, 5, 4], [22, 34, 5, 3]]
+    : [[16, 14, 5, 4], [10, 28, 6, 4], [18, 35, 5, 3]];
+  stoneSpots.forEach(([sx, sy, sw, sh], i) => {
+    const ox = sx + Math.round((hash(v, i, 451 + side) - 0.5) * 4);
+    const oy = sy + Math.round((hash(i, v, 452 + side) - 0.5) * 4);
+    if (ox < 4 || oy < 5 || ox + sw > S - 5 || oy + sh > S - 6) return;
+    if (dist[(oy + 1) * S + (ox + 1)] < 4.5 || dist[(oy + sh) * S + (ox + sw)] < 4.5) return;
+    if ((i + v) % 2 === 0 || (!end && i === 1)) {
+      cobbleStone(canvas, ox, oy, sw, sh, 460 + v * 11 + i, { mossy: i === 2 });
+    }
+  });
+  // Pedrinhas quentes no miolo da terra.
   for (let i = 0; i < 3; i += 1) {
     const x = 6 + Math.floor(hash(i, v, 410 + side) * 36);
     const y = 6 + Math.floor(hash(i, v, 411 + side) * 36);
-    if (dist[y * S + x] < 5) continue;
-    if (i % 3 === 0) pebble(canvas, x, y, 1, i % 2 ? WARM_STONE : STONE, DIRT[1]);
-    else if (i % 3 === 1) pebble(canvas, x, y, 0, STONE, DIRT[1]);
-    else { canvas.pixel(x, y, DIRT[1]); canvas.pixel(x + 1, y, DIRT[1]); canvas.pixel(x + 2, y + 1, DIRT[1]); canvas.pixel(x, y - 1, DIRT[5]); }
+    if (dist[y * S + x] < 5.5) continue;
+    if (i % 2 === 0) pebble(canvas, x, y, i === 0 ? 1 : 0, WARM_STONE, DIRT[1]);
+    else { canvas.pixel(x, y, DIRT[1]); canvas.pixel(x + 1, y, DIRT[1]); canvas.pixel(x, y - 1, DIRT[5]); }
   }
-  // Grama passando por cima da beirada: lâminas com raiz na grama, inclinadas para a terra.
+  // Grama pendente sobre a beirada (lâminas nascendo na grama e inclinando para a terra).
   const lean = side === 0 ? 1 : -1;
-  for (let y = 2; y < S - 1; y += 1) {
-    for (let x = 1; x < S - 1; x += 1) {
+  for (let y = 3; y < S - 3; y += 1) {
+    for (let x = 3; x < S - 3; x += 1) {
       const d = dist[y * S + x];
-      if (d > -0.5 || d < -7 || hash(x, y, 420 + v) > 0.38) continue;
+      if (d > -0.5 || d < -6.5 || hash(x, y, 420 + v) > 0.34) continue;
       const height = 2 + Math.floor(hash(x, y, 421) * 3);
       for (let k = 0; k < height; k += 1) {
         const lvl = k / (height - 1);
         const px = x + (lvl > 0.5 ? lean : 0) + (lvl > 0.9 && height > 3 ? lean : 0);
-        if (px < 0 || px > LAST || y - k < 0) continue;
+        if (px < 2 || px > LAST - 2 || y - k < 2) continue;
         canvas.pixel(px, y - k, grass[clamp(Math.round(1.6 + lvl * 2.4), 1, 4)]);
       }
     }
   }
-  // Detalhes densos da trilha: seixos, plantas e flores invadem a borda como na vila de referência.
-  for (let i = 0; i < 9; i += 1) {
-    const x = 7 + Math.floor(hash(i, v, 435) * 34);
-    const y = 5 + Math.floor(hash(i, v, 436) * 38);
+  // Trevos e florzinhas delicadas acompanhando a margem da trilha.
+  for (let i = 0; i < 3; i += 1) {
+    const x = 6 + Math.floor(hash(i, v, 435 + side) * 36);
+    const y = 6 + Math.floor(hash(i, v, 436 + side) * 36);
     const d = dist[y * S + x];
-    if (d <= 1) continue;
-    if (i % 4 === 0) flower(canvas, x, y, (i + v) % FLOWERS.length, grass[1]);
-    else if (i % 4 === 1) pebble(canvas, x, y, i % 2 ? 1 : 0, WARM_STONE, DIRT[1]);
-    else if (i % 4 === 2) tuftAt(canvas, x, y, grass, 440 + i + v, { count: 8, min: 3, max: 6, spread: 3 });
-    else {
-      canvas.rect(x - 2, y, 5, 1, DIRT[5]);
-      canvas.pixel(x - 1, y - 1, DIRT[6]);
-      canvas.pixel(x + 2, y + 1, DIRT[1]);
-    }
-  }
-  // Um tufinho perdido no meio da terra em algumas variantes.
-  if (v === 2 || (end && v === 1)) {
-    const x = side === 0 ? 30 : 17;
-    if (dist[30 * S + x] > 6) tuftAt(canvas, x, 30, grass, 430 + v, { count: 6, min: 2, max: 4, spread: 2 });
+    if (d < -10 || d > -3) continue;
+    if (i === 0) clover(canvas, x, y, grass, true);
+    else if (i === 1 && (v % 2 === 0)) flower(canvas, x, y, (i + v + side) % FLOWERS.length, grass[1]);
   }
 }
 
@@ -634,7 +719,7 @@ function bilinear(c, x, y) {
   return top + (bottom - top) * fy;
 }
 
-/** Arredonda a ponta de um canto que só encosta na diagonal (as 3 telhas em volta fazem o mesmo). */
+/** Arredonda a ponta de um canto que só encosta na diagonal. */
 function cornerFillet(c, x, y, radius = 20) {
   const points = [[0, 0], [S, 0], [0, S], [S, S]];
   let bump = 0;
@@ -646,7 +731,7 @@ function cornerFillet(c, x, y, radius = 20) {
   return bump;
 }
 
-/** Ondulação suave da borda (periódica: igual dos dois lados da emenda). */
+/** Ondulação orgânica da borda (periódica: igual dos dois lados da emenda). */
 const edgeWobble = (x, y, seed) => (periodic(x, y, 2, seed) - 0.5) * 0.16 + (periodic(x, y, 3, seed + 3) - 0.5) * 0.14 + (periodic(x, y, 5, seed + 1) - 0.5) * 0.07 + (periodic(x, y, 12, seed + 2) - 0.5) * 0.02;
 
 const FRINGE_THRESHOLD = 0.34;
@@ -673,7 +758,6 @@ function applyFringe(canvas, kind, mask) {
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
       const d = dist[y * S + x];
-      // Para onde a borda "olha": dUp > 0 = o terreno invasor está embaixo (borda de cima dele).
       const dUp = at(x, y + 2) - at(x, y - 2);
       if (d >= 0) {
         let color = source.colorAt(x, y);
@@ -681,27 +765,26 @@ function applyFringe(canvas, kind, mask) {
           if (d < 1.3) color = dUp > 0 ? ramp[4] : ramp[3];
           else if (d < 4 && dUp < 0) color = d < 2.5 ? ramp[1] : ramp[2];
         } else if (grass) {
-          if (d < 1.1) color = dUp >= 0 ? ramp[3] : ramp[1];
+          if (d < 1.2) color = dUp >= 0 ? ramp[3] : ramp[1];
         } else if (sandy) {
-          if (d < 1) color = ramp[1];
+          if (d < 1.1) color = dUp >= 0 ? ramp[3] : ramp[1];
         } else if (d < 1.2) color = ramp[1];
         canvas.pixel(x, y, color);
-      } else if (d > -2.6) {
+      } else if (d > -2.8) {
         if (sandy) {
           if (d > -2 && hash(x, y, seed + 4) > 0.72) canvas.pixel(x, y, ramp[2]);
         } else if (dUp < 0 || !grass) {
-          // Sombra do barranco no terreno de baixo (mais forte embaixo do invasor).
-          canvas.pixel(x, y, '#0e071b', dUp < 0 ? (d > -1.3 ? 90 : 50) : 40);
+          canvas.pixel(x, y, '#0e071b', dUp < 0 ? (d > -1.3 ? 96 : 52) : 42);
         }
       }
     }
   }
   if (!grass) return;
-  // Lâminas na beirada, com raiz dentro e ponta passando para fora (nada de serrilhado).
+  // Lâminas de grama saindo da borda orgânica sobre o terreno vizinho.
   for (let y = 1; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
       const d = dist[y * S + x];
-      if (d < 0.3 || d > 3 || hash(x, y, seed + 6) > 0.24) continue;
+      if (d < 0.3 || d > 3.2 || hash(x, y, seed + 6) > 0.28) continue;
       const dx = at(x + 2, y) - at(x - 2, y);
       const lean = dx > 0.8 ? -1 : dx < -0.8 ? 1 : 0;
       const height = 2 + Math.floor(hash(x, y, seed + 7) * 3);
@@ -743,7 +826,6 @@ export function drawEdgeTile(land, under, mask, core = 0) {
   const seed = 92 + under;
   for (let y = 0; y < S; y += 1) {
     for (let x = 0; x < S; x += 1) {
-      // d = px de terra até a margem (< 0 = água).
       const water = bilinear(c, x, y);
       const d = (0.5 - water) * 96 + edgeWobble(x, y, seed) * 48;
       if (d < 0) {
@@ -755,7 +837,6 @@ export function drawEdgeTile(land, under, mask, core = 0) {
       else if (d < 2.4) canvas.pixel(x, y, style.band);
       else if (d < 2.4 + style.wetWidth + (periodic(x, y, 6, seed + 5) - 0.5) * 2.5) canvas.pixel(x, y, style.wet);
       else if (style.sand && !sandy) {
-        // Faixa de areia entre a mata e o mar, com borda ondulada (a grama passa por cima).
         const limit = 13 + (periodic(x, y, 4, seed + 7) - 0.5) * 7;
         if (d < limit) canvas.pixel(x, y, hash(x, y, seed + 8) > 0.93 ? style.sandLight : d > limit - 1.2 ? '#cba36f' : style.sand);
         else if (d < limit + 1.2 && GRASSY.has(land)) canvas.pixel(x, y, RAMP[land][3]);
@@ -770,7 +851,7 @@ export function drawEdgeTile(land, under, mask, core = 0) {
 export const DECOR_COUNT = 6;
 export const DECOR_KINDS = Object.freeze([T.VALLEY, T.FOREST, T.JUNGLE, T.SWAMP, T.SNOW, T.SAND, T.DUNE, T.BEACH, T.ASH, T.CAVE]);
 
-/** Tufos, flores, seixos e marcas soltas por cima do chão (quebram ainda mais a repetição). */
+/** Tufos, trevos, pedras de calçamento, flores e marcas artesanais por cima do chão. */
 export function drawDecorTile(kind, n) {
   const canvas = new PixelCanvas(S, S);
   const ramp = RAMP[kind];
@@ -787,22 +868,54 @@ export function drawDecorTile(kind, n) {
   };
   switch (kind) {
     case T.VALLEY:
+      // 6 variações equilibradas: prado respirável com trevos, pedras de trilha desgastadas e florais delicados.
+      if (n === 0) {
+        tufts(3, { count: 7, min: 3, max: 5, spread: 3 });
+        clover(canvas, cx - 5, cy + 3, ramp, true);
+        clover(canvas, cx + 6, cy - 2, ramp, false);
+      } else if (n === 1) {
+        tufts(2, { count: 6, min: 3, max: 5, spread: 2 });
+        flowers(3, 0);
+        clover(canvas, cx - 7, cy + 4, ramp, true);
+      } else if (n === 2) {
+        // Pedras antigas meio cobertas de musgo no gramado (toque medieval da referência).
+        cobbleStone(canvas, cx - 6, cy - 2, 6, 4, s + 1, { mossy: true });
+        cobbleStone(canvas, cx + 1, cy + 1, 5, 3, s + 2, { mossy: true });
+        pebble(canvas, cx - 9, cy + 4, 0, WARM_STONE, ramp[0]);
+        tufts(2, { count: 5, min: 2, max: 4, spread: 2 });
+      } else if (n === 3) {
+        // Clareira miúda de terra quente gasta com seixo e trevo na borda.
+        canvas.ellipse(cx, cy, 7, 3.2, DIRT[3], 210);
+        canvas.ellipse(cx - 1, cy - 1, 4.5, 1.8, DIRT[4], 220);
+        pebble(canvas, cx + 4, cy + 2, 1, WARM_STONE, DIRT[1]);
+        clover(canvas, cx - 7, cy + 1, ramp, true);
+      } else if (n === 4) {
+        tufts(4, { count: 7, min: 3, max: 6, spread: 3 });
+        flowers(2, 1);
+        pebble(canvas, cx + 7, cy + 4, 0, WARM_STONE, ramp[0]);
+      } else {
+        // Variação leve: mantém o gramado aberto com um par de trevos e um tufo fino.
+        clover(canvas, cx - 3, cy, ramp, true);
+        clover(canvas, cx + 4, cy + 3, ramp, false);
+        tufts(1, { count: 5, min: 2, max: 4, spread: 2 });
+      }
+      break;
     case T.JUNGLE:
-      if (n === 0) { tufts(7, { count: 9, min: 4, max: 7, spread: 4 }); flowers(3, 0); }
-      else if (n === 1) { tufts(5); flowers(8, kind === T.JUNGLE ? 2 : 0); for (let i = 0; i < 4; i += 1) pebble(canvas, cx - 12 + i * 7, cy + (i % 2) * 5, i % 3 === 0 ? 1 : 0, WARM_STONE, ramp[0]); }
-      else if (n === 2) { flowers(10, kind === T.JUNGLE ? 2 : 1); tufts(4, { count: 11, min: 5, max: 8, spread: 5 }); }
-      else if (n === 3) { pebble(canvas, cx, cy, 2, WARM_STONE, ramp[0]); pebble(canvas, cx - 10, cy + 4, 1, STONE, ramp[0]); tufts(5, { count: 7, min: 4, max: 6, spread: 3 }); }
-      else if (n === 4) { tufts(8, { count: 10, min: 5, max: 9, spread: 5 }); flowers(6, 4); pebble(canvas, cx + 8, cy + 6, 1, STONE, ramp[0]); }
-      else { flowers(5, 4); flowers(3, 1); tufts(5, { count: 8, min: 4, max: 7, spread: 4 }); pebble(canvas, cx + 7, cy + 4, 0, WARM_STONE, ramp[0]); }
+      if (n === 0) { tufts(5, { count: 8, min: 4, max: 7, spread: 4 }); flowers(2, 2); }
+      else if (n === 1) { tufts(4); flowers(5, 2); pebble(canvas, cx - 6, cy + 4, 1, WARM_STONE, ramp[0]); }
+      else if (n === 2) { flowers(6, 2); tufts(3, { count: 9, min: 5, max: 7, spread: 4 }); }
+      else if (n === 3) { pebble(canvas, cx, cy, 2, WARM_STONE, ramp[0]); tufts(4, { count: 7, min: 4, max: 6, spread: 3 }); }
+      else if (n === 4) { tufts(6, { count: 8, min: 4, max: 8, spread: 4 }); flowers(4, 4); }
+      else { flowers(3, 4); tufts(4, { count: 7, min: 4, max: 6, spread: 3 }); }
       break;
     case T.FOREST:
       if (n === 0) tufts(2, { count: 8, min: 3, max: 6 });
       else if (n === 1) for (let i = 0; i < 6; i += 1) { const leaf = ['#bf6f4a', '#8a4836', '#e07438'][i % 3]; const x = cx - 8 + Math.floor(hash(i, 5, s) * 16); const y = cy - 5 + Math.floor(hash(i, 6, s) * 10); canvas.pixel(x, y, leaf); canvas.pixel(x + 1, y, leaf); canvas.pixel(x + 1, y + 1, ramp[0]); }
       else if (n === 2) { canvas.line(cx - 7, cy, cx + 6, cy - 2, '#5d2c28'); canvas.line(cx - 2, cy - 1, cx, cy - 4, '#5d2c28'); canvas.line(cx - 7, cy + 1, cx + 6, cy - 1, ramp[0]); canvas.pixel(cx - 5, cy - 1, '#8a4836'); }
       else if (n === 3) { pebble(canvas, cx, cy, 2, STONE, ramp[0]); for (let i = -2; i <= 1; i += 1) canvas.pixel(cx + i, cy - 3, '#33984b'); }
-      else if (n === 4) { // cogumelinhos
+      else if (n === 4) {
         for (const [dx, dy] of [[0, 0], [3, 1], [-3, 2]]) { canvas.pixel(cx + dx, cy + dy, '#f9e6cf'); canvas.pixel(cx + dx, cy + dy - 1, '#c42430'); canvas.pixel(cx + dx - 1, cy + dy - 1, '#ea323c'); canvas.pixel(cx + dx + 1, cy + dy - 1, '#891e2b'); canvas.pixel(cx + dx, cy + dy - 2, '#f68187'); canvas.pixel(cx + dx, cy + dy + 1, ramp[0]); }
-      } else tufts(1, { count: 10, min: 4, max: 7, spread: 4 });
+      } else tufts(2, { count: 8, min: 4, max: 6, spread: 3 });
       break;
     case T.SWAMP:
       if (n === 0) { canvas.ellipse(cx, cy, 6, 2.6, '#1c121c'); canvas.ellipse(cx, cy, 5, 1.8, '#2a2f4e'); canvas.pixel(cx - 2, cy - 1, '#657392'); canvas.pixel(cx + 3, cy, '#424c6e'); }
@@ -854,7 +967,7 @@ export function drawDecorTile(kind, n) {
   return canvas;
 }
 
-// ---------- Camada de baixo (animada), em blocos de 3x3 ladrilhos ----------
+// ---------- Camada de baixo (animada), em blocos de 3×3 ladrilhos ----------
 
 export const UNDER_KINDS = Object.freeze([T.SEA, T.LAVA, T.MURK, T.ICE]);
 export const UNDER_FRAME_COUNT = 4;
@@ -869,10 +982,6 @@ const BIG = S * UNDER_SUBTILES;
 const bigWrap = (v) => ((v % BIG) + BIG) % BIG;
 const underCache = new Map();
 
-/**
- * Lava em 4 tons + crosta: placas de crosta escura (células de Voronoi periódicas) separadas por veios
- * acesos (núcleo amarelo → laranja → vermelho) que pulsam de quadro em quadro.
- */
 const LAVA_CELL = 36;
 function lavaTone(x, y, frame, seed, v) {
   const cells = BIG / LAVA_CELL;
@@ -888,16 +997,13 @@ function lavaTone(x, y, frame, seed, v) {
       if (d < f1) { f2 = f1; f1 = d; id = hash(wx, wy, seed + 33); } else if (d < f2) f2 = d;
     }
   }
-  // Distância até o veio, com a borda das placas irregular.
   const e = f2 - f1 + (v - 0.5) * 6;
   const pulse = [0, 0.5, 1, 0.5][frame % 4];
-  // Uma placa em cada cinco derreteu: vira poça de lava aberta (laranja com manchas claras).
   if (id < 0.2) return v > 0.62 ? 4 : v < 0.3 ? 2 : 3;
   if (e < 1.2 + pulse * 0.5) return 5;
   if (e < 2.8 + pulse * 0.3) return 4;
   if (e < 4.2) return 3;
   if (e < 5.4) return 2;
-  // Crosta: dois tons em manchas largas (sem anéis concêntricos).
   return v > 0.6 ? 1 : 0;
 }
 
@@ -913,7 +1019,6 @@ function underBlock(kind, frame) {
   for (let y = 0; y < BIG; y += 1) {
     for (let x = 0; x < BIG; x += 1) {
       const sx = bigWrap(x + drift);
-      // Ruído esticado na horizontal (ondas deitadas), sem manchas redondas de camuflagem.
       const v = noise(sx, (y * 3) % BIG, 8, seed) * 0.5 + noise(sx, (y * 2) % BIG, 16, seed + 1) * 0.3 + noise(x, y, 6, seed + 2) * 0.2;
       let tone;
       if (kind === T.SEA) tone = v < 0.2 ? 1 : v < 0.7 ? 2 : 3;
@@ -927,7 +1032,6 @@ function underBlock(kind, frame) {
   const phase = (index) => (frame + index) % UNDER_FRAME_COUNT;
   const spots = (count, s) => Array.from({ length: count }, (_, i) => [Math.floor(hash(i, 1, s) * BIG), Math.floor(hash(i, 2, s) * BIG)]);
   if (kind === T.SEA) {
-    // Cristas de onda em arco (acendem e apagam) e brilhos de sol.
     spots(46, seed + 10).forEach(([x, y], index) => {
       const p = phase(index);
       if (p === 3) return;
@@ -940,7 +1044,6 @@ function underBlock(kind, frame) {
     });
     spots(20, seed + 12).forEach(([x, y], index) => { if (phase(index) === 0) put(x, y, '#ffffff'); });
   } else if (kind === T.LAVA) {
-    // Crosta e veios já vêm de lavaTone; aqui só as bolhas que estouram nos veios.
     spots(14, seed + 11).forEach(([x, y], index) => {
       const p = phase(index);
       if (p === 0) { put(x, y, tones[5]); put(x + 1, y, tones[4]); }
@@ -950,7 +1053,6 @@ function underBlock(kind, frame) {
     spots(14, seed + 10).forEach(([x, y], index) => { if (phase(index) < 2) { put(x, y, '#657392'); put(x + 1, y, '#424c6e'); } });
     spots(10, seed + 13).forEach(([x, y]) => { for (let i = -2; i <= 2; i += 1) put(x + i, y + (Math.abs(i) > 1 ? 1 : 0), '#1e6f50'); put(x, y - 1, '#33984b'); });
   } else {
-    // Gelo: reflexos longos na diagonal (poucos, irregulares) e rachaduras finas com luz.
     for (const [offset, width, s] of [[18, 2, 1], [70, 1, 2], [111, 3, 3]]) {
       for (let i = 0; i < BIG; i += 1) {
         for (let w = 0; w < width; w += 1) {
@@ -974,7 +1076,7 @@ function underBlock(kind, frame) {
   return canvas;
 }
 
-/** Água do mar, lava, lodo e gelo; quadros 0..3 animam; `sub` 0..8 = posição no bloco 3x3. */
+/** Água do mar, lava, lodo e gelo; quadros 0..3 animam; `sub` 0..8 = posição no bloco 3×3. */
 export function drawUnderTile(kind, frame = 0, sub = 0) {
   const block = underBlock(kind, frame);
   const canvas = new PixelCanvas(S, S);
@@ -984,7 +1086,7 @@ export function drawUnderTile(kind, frame = 0, sub = 0) {
   return canvas;
 }
 
-// ---------- Paredes da caverna (sem mudança) ----------
+// ---------- Paredes da caverna ----------
 
 function patches(x, y, seed, jitter = 0.1) {
   const n = periodic(x, y, 2, seed) * 0.5 + periodic(x, y, 4, seed + 1) * 0.32 + periodic(x, y, 8, seed + 2) * 0.18;
@@ -999,8 +1101,6 @@ function scatter(seed, count, callback, margin = 5) {
   }
 }
 
-// ---------- Paredes da caverna ----------
-
 const ROCK = ['#0e071b', '#1c121c', '#1a1932', '#272727', '#3d3d3d', '#5d5d5d'];
 
 /** Topo da rocha (massa escura vista de cima) ou face do paredão (sul aberto). */
@@ -1010,7 +1110,6 @@ export function drawWallTile(face, variant = 0, rim = 0) {
     for (let x = 0; x < TILE_PX; x += 1) {
       const jitter = (hash(x >> 1, y >> 1, 60 + variant) - 0.5) * 0.12;
       if (face) {
-        // Face vertical: clara em cima, escurece para baixo, com estratos.
         const strata = Math.sin(y * 0.55 + periodic(x, y, 4, 61 + variant) * 3) * 0.5 + 0.5;
         const v = 0.85 - (y / TILE_PX) * 0.6 + strata * 0.18 + (patches(x, y, 62) - 0.5) * 0.3 + jitter;
         canvas.pixel(x, y, ROCK[Math.max(1, Math.min(5, Math.round(v * 5)))]);
@@ -1021,7 +1120,6 @@ export function drawWallTile(face, variant = 0, rim = 0) {
     }
   }
   if (face) {
-    // Aresta de cima iluminada e pé do paredão em sombra.
     for (let x = 0; x < TILE_PX; x += 1) {
       canvas.pixel(x, 0, ROCK[5]);
       if (hash(x, 0, 64) > 0.4) canvas.pixel(x, 1, ROCK[4]);
@@ -1038,7 +1136,6 @@ export function drawWallTile(face, variant = 0, rim = 0) {
       canvas.pixel(x + 1, y + 1, ROCK[0]);
     });
   }
-  // Aresta clara onde a rocha encontra o chão da caverna (1 = norte, 2 = leste, 8 = oeste).
   for (let i = 0; i < TILE_PX; i += 1) {
     const wobble = Math.round(periodic(i, 0, 4, 67) * 2);
     if (rim & 1) { canvas.pixel(i, wobble, ROCK[5]); canvas.pixel(i, wobble + 1, ROCK[4]); }

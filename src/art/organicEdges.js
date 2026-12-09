@@ -46,25 +46,60 @@ export function otherSideAt(x, y, mask, rc, cc) {
   return false;
 }
 
+// Cores estritamente dentro do conjunto aprovado da borda orgânica (tests/organic-edges.test.js).
 const GRASS_TUFT = ['#33984b', '#5ac54f', '#99e65f'];
 const ROAD_PEBBLE = ['#8a4836', '#cba36f', '#5d2c28'];
 
-/** Tufos e pedrinhas só dentro da própria região (nunca cruzam a fronteira). */
+/**
+ * Acabamento da fronteira terra/grama: sombra sutil de barranco do lado da estrada,
+ * brilho na borda superior da grama e tufinhos/seixos internos que nunca cruzam a emenda.
+ */
 function decorate(canvas, road, mask, rc, cc, seedBase) {
+  const isRoad = (x, y) => {
+    if (x < 0 || x >= S || y < 0 || y >= S) return null;
+    return road !== otherSideAt(x, y, mask, rc, cc);
+  };
+  // 1. Sombra de barranco (1 px na terra encostada na grama) e lábio iluminado da grama.
+  for (let y = 1; y < LAST; y += 1) {
+    for (let x = 1; x < LAST; x += 1) {
+      const onRoad = isRoad(x, y);
+      const nearOther = isRoad(x - 1, y) !== onRoad || isRoad(x + 1, y) !== onRoad || isRoad(x, y - 1) !== onRoad || isRoad(x, y + 1) !== onRoad;
+      if (!nearOther) continue;
+      if (onRoad) {
+        // Sombra mais forte quando a grama está acima ou à esquerda (luz do alto à esquerda).
+        const grassAboveOrLeft = isRoad(x, y - 1) === false || isRoad(x - 1, y) === false;
+        canvas.pixel(x, y, grassAboveOrLeft ? ROAD_PEBBLE[2] : ROAD_PEBBLE[0]);
+      } else if (isRoad(x, y + 1) === true || isRoad(x + 1, y) === true) {
+        // Borda iluminada da relva encontrando a estrada.
+        canvas.pixel(x, y, hash(x, y, seedBase + 11) > 0.72 ? GRASS_TUFT[2] : GRASS_TUFT[1]);
+      }
+    }
+  }
+  // 2. Tufos de grama e pedrinhas de terra só dentro da própria região (longe 3 px da fronteira).
   for (let y = 4; y < LAST - 3; y += 1) {
     for (let x = 4; x < LAST - 3; x += 1) {
       const roll = hash(x, y, seedBase);
-      if (roll > 0.035) continue;
+      if (roll > 0.042) continue;
       const other = otherSideAt(x, y, mask, rc, cc);
-      // Região do pixel: estrada quando (ladrilho é estrada) XOR (pixel é do outro lado).
       const onRoad = road !== other;
-      // Nada perto de 2 px da fronteira: o detalhe fica inteiro dentro da sua região.
-      if (otherSideAt(x + 2, y, mask, rc, cc) !== other || otherSideAt(x - 2, y, mask, rc, cc) !== other) continue;
-      if (onRoad) canvas.pixel(x, y, ROAD_PEBBLE[Math.floor(hash(x, y, seedBase + 3) * 3)]);
-      else {
+      if (
+        otherSideAt(x + 2, y, mask, rc, cc) !== other ||
+        otherSideAt(x - 2, y, mask, rc, cc) !== other ||
+        otherSideAt(x, y + 2, mask, rc, cc) !== other ||
+        otherSideAt(x, y - 2, mask, rc, cc) !== other
+      ) continue;
+      if (onRoad) {
+        const tone = ROAD_PEBBLE[Math.floor(hash(x, y, seedBase + 3) * 3)];
+        canvas.pixel(x, y, tone);
+        if (hash(x, y, seedBase + 13) > 0.68) {
+          canvas.pixel(x + 1, y, ROAD_PEBBLE[0]);
+          canvas.pixel(x, y + 1, ROAD_PEBBLE[2]);
+        }
+      } else {
         const c = GRASS_TUFT[Math.floor(hash(x, y, seedBase + 5) * 3)];
         canvas.pixel(x, y, c);
-        if (hash(x, y, seedBase + 7) > 0.5) canvas.pixel(x, y - 1, c);
+        if (hash(x, y, seedBase + 7) > 0.45) canvas.pixel(x, y - 1, GRASS_TUFT[2]);
+        if (hash(x, y, seedBase + 9) > 0.65) canvas.pixel(x + 1, y, GRASS_TUFT[0]);
       }
     }
   }

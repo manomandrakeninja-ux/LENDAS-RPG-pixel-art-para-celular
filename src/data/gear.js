@@ -228,7 +228,10 @@ const LEGENDARY = [
   { id: 'dragonClaw', name: 'Garra do Dragão', slot: 'weapon', look: 'claw', level: 120, attack: legendaryAttack(120), fireResistance: 0.15, boss: 'dragon', sword: 'dragon', colors: ['#5a0c0c', '#ffb04a'] },
   { id: 'dragonHeart', name: 'Coração de Dragão', slot: 'amulet', look: 'amulet', level: 120, maxHealth: 250, fireResistance: 0.1, boss: 'dragon', colors: ['#5a0c0c', '#ff4a2a'] },
   { id: 'abyssBlade', name: 'Lâmina do Abismo', slot: 'weapon', look: 'sword', level: 150, attack: legendaryAttack(150), fireResistance: 0.2, boss: 'abyssLord', sword: 'titan', colors: ['#240a14', '#ff3a4a'] },
-  { id: 'kingRing', name: 'Anel do Faraó', slot: 'ring', look: 'ring', level: 95, attack: 20, defense: 12, boss: 'pharaoh', colors: ['#c8a030', '#3aa0ff'] }
+  { id: 'kingRing', name: 'Anel do Faraó', slot: 'ring', look: 'ring', level: 95, attack: 20, defense: 12, boss: 'pharaoh', colors: ['#c8a030', '#3aa0ff'] },
+  { id: 'malcorSabre', name: 'Sabre de Malcor', slot: 'weapon', look: 'sabre', level: 160, attack: legendaryAttack(160), speedPercent: 0.08, boss: 'banditBoss', sword: 'titan', colors: ['#7a2a24', '#f2c85b'] },
+  { id: 'griffinTalon', name: 'Garra do Grifo', slot: 'weapon', look: 'claw', level: 180, attack: legendaryAttack(180), speedPercent: 0.08, fireResistance: 0.15, boss: 'griffin', sword: 'titan', colors: ['#c99636', '#fff2c2'] },
+  { id: 'portalSigil', name: 'Selo do Portal Dourado', slot: 'ring', look: 'ring', level: 180, attack: 36, defense: 24, maxHealth: 180, boss: 'griffin', colors: ['#d9a030', '#9ad8ff'] }
 ].map((item) => ({ ...item, region: regionForLevel(item.level) }));
 
 const WARD_AMULET = {

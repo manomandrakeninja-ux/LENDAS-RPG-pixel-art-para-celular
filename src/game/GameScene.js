@@ -25,6 +25,13 @@ import { DayNightCycle } from './DayNightCycle.js';
 import { DeathBackpackManager } from './DeathBackpack.js';
 import { EnemyDirector } from './EnemyDirector.js';
 import { PixelEffects } from './Effects.js';
+import {
+  ensureVfxBurstAnims,
+  spawnExplosion,
+  spawnFuryRing,
+  spawnLevelUpPillar,
+  spawnPortalSwirl
+} from './VfxBurst.js';
 import { Inventory } from './Inventory.js';
 import { LightingSystem } from './LightingSystem.js';
 import { Player } from './Player.js';
@@ -86,6 +93,7 @@ import { VillagerManager } from './Villagers.js';
 import { SettingsPanel } from './SettingsPanel.js';
 import { loadSettings } from './Settings.js';
 import { fitScreenRect, viewReach, zoomFor } from './cameraZoom.js';
+import { CameraRig } from './CameraRig.js';
 import { WorldTexts } from './worldText.js';
 import { rollMonsterChest } from '../data/monsterChests.js';
 import { MISSIONS } from '../data/campaign.js';
@@ -140,6 +148,7 @@ export class GameScene extends Phaser.Scene {
     document.getElementById('game-over').hidden = true;
     document.getElementById('epic-banner').hidden = true;
     createGameAnimations(this);
+    ensureVfxBurstAnims(this);
     const saveResult = loadSaveDetailed();
     const saved = saveResult.data;
     // Avisa quando o save foi gravado pela última vez (só se havia save).
@@ -325,11 +334,18 @@ export class GameScene extends Phaser.Scene {
       .setName('HUD')
       .setRoundPixels(true);
     const uiObjects = new Set(this.ui.fixed);
+    if (this.activeSkills?.container) uiObjects.add(this.activeSkills.container);
     this.cameras.main.ignore([...uiObjects]);
     this.hudCamera.ignore(this.children.list.filter((child) => !uiObjects.has(child)));
+    this.syncActiveSkillsHudVisibility();
     // Seta verde na borda da tela apontando para o waypoint (Shift+clique no mapa) quando ele está fora da tela.
+    // Fica na câmera do HUD (sem zoom/rotação) para apontar sempre na borda real da tela.
     this.waypointArrow = this.add.graphics().setDepth(9999).setScrollFactor(0).setVisible(false);
-    this.hudCamera.ignore(this.waypointArrow);
+    this.cameras.main.ignore(this.waypointArrow);
+    // Rig de câmera 2D top-down rotacionável (rotação suave, billboard de sprites e profundidade projetada).
+    this.cameraRig = new CameraRig(this);
+    this.cameraRig.fitOverlayRects();
+    this.bindCameraApi();
     // Textos do mundo com tamanho constante na tela (inverso do zoom).
     this.worldTexts = new WorldTexts(this);
     // Campanha "As Cinzas do Primeiro Mundo": 100 missões, moradores, regiões e diárias.
@@ -469,7 +485,9 @@ export class GameScene extends Phaser.Scene {
     // Monta o painel de ajuda (?).
     this.helpRoot = document.getElementById('help-overlay');
     this.helpKeys = document.getElementById('help-keys');
-    document.getElementById('help-close')?.addEventListener('click', () => this.toggleHelp(false));
+    this.helpCloseEl = document.getElementById('help-close');
+    this.handleHelpClose = () => this.toggleHelp(false);
+    this.helpCloseEl?.addEventListener('click', this.handleHelpClose);
     this.input.keyboard.on('keydown-ESC', () => { if (this.helpOpen) this.toggleHelp(false); });
     this.input.keyboard.on('keydown-TWO', () => this.useHotkey('2'));
     this.input.keyboard.on('keydown-THREE', () => this.useHotkey('3'));
@@ -485,7 +503,7 @@ export class GameScene extends Phaser.Scene {
     this.gameOverButton.addEventListener('click', this.handleGameOverRestart);
 
     this.handleCanvasPointerDown = (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.shiftKey || this.cameraRig?.wasDragGesture?.()) return;
       this.audio.unlock();
       this.audio.startAmbience();
       const rect = this.game.canvas.getBoundingClientRect();
@@ -506,10 +524,17 @@ export class GameScene extends Phaser.Scene {
       }
       if (this.gameOver) return;
       const worldPoint = this.cameras.main.getWorldPoint(x, y);
+      const localHit = { x: 0, y: 0 };
       const clickedBuilding = Object.entries(this.camp.buildings).find(([, building]) =>
-        (building.sprites ?? [building.sprite]).some((sprite) => sprite?.visible &&
-          Math.abs(worldPoint.x - sprite.x) <= 34 &&
-          worldPoint.y <= sprite.y + 10 && worldPoint.y >= sprite.y - 58)
+        (building.sprites ?? [building.sprite]).some((sprite) => {
+          if (!sprite?.visible) return false;
+          const dx = worldPoint.x - sprite.x;
+          const dy = worldPoint.y - sprite.y;
+          const pt = this.cameraRig
+            ? this.cameraRig.worldToScreenVec(dx, dy, localHit)
+            : (localHit.x = dx, localHit.y = dy, localHit);
+          return Math.abs(pt.x) <= 34 && pt.y <= 10 && pt.y >= -58;
+        })
       );
       if (clickedBuilding) {
         this.openBuilding(clickedBuilding[0]);
@@ -523,14 +548,23 @@ export class GameScene extends Phaser.Scene {
     };
     this.game.canvas.addEventListener('pointerdown', this.handleCanvasPointerDown);
 
-    this.scale.on('resize', () => {
+    this.handleScaleResize = () => {
       this.hudCamera.setViewport(0, 0, this.scale.width, this.scale.height);
       this.cameras.main.setZoom(this.worldZoom());
       this.applyCameraZoom();
       this.lighting.resize();
       this.ui.resize();
-    });
+      this.syncActiveSkillsHudVisibility();
+    };
+    this.scale.on('resize', this.handleScaleResize);
 
+    this.detachHiddenResume = () => {
+      if (!this.hiddenResumeHandler) return;
+      this.input?.keyboard?.off('keydown', this.hiddenResumeHandler);
+      window.removeEventListener('pointerdown', this.hiddenResumeHandler, true);
+      window.removeEventListener('touchstart', this.hiddenResumeHandler, true);
+      this.hiddenResumeHandler = null;
+    };
     this.handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         this.save();
@@ -538,14 +572,19 @@ export class GameScene extends Phaser.Scene {
         if (!this.isUiPaused() && !this.gameOver && !this.wasAutoPausedHidden) {
           this.wasAutoPausedHidden = true;
           this.physics.world.pause();
-          this.ui.showMessage('⏸ Jogo pausado (aba oculta). Voltou? Aperte qualquer tecla.');
-          this.hiddenKeyHandler = (event) => {
+          this.ui.showMessage('⏸ Jogo pausado (aba oculta). Toque na tela ou aperte qualquer tecla.');
+          this.detachHiddenResume();
+          this.hiddenResumeHandler = () => {
             if (document.visibilityState !== 'visible') return;
             this.wasAutoPausedHidden = false;
-            if (this.physics.world.isPaused) this.physics.world.resume();
-            this.input.keyboard.off('keydown', this.hiddenKeyHandler);
+            if (!this.isUiPaused() && !this.hitstopActive && this.physics?.world?.isPaused) {
+              this.physics.world.resume();
+            }
+            this.detachHiddenResume();
           };
-          this.input.keyboard.on('keydown', this.hiddenKeyHandler);
+          this.input.keyboard.on('keydown', this.hiddenResumeHandler);
+          window.addEventListener('pointerdown', this.hiddenResumeHandler, true);
+          window.addEventListener('touchstart', this.hiddenResumeHandler, true);
         }
       }
     };
@@ -559,6 +598,10 @@ export class GameScene extends Phaser.Scene {
       window.removeEventListener('keyup', this.handleMovementKey, true);
     });
     this.events.once('shutdown', () => {
+      this.cameraRig?.destroy();
+      this.scale.off('resize', this.handleScaleResize);
+      this.helpCloseEl?.removeEventListener('click', this.handleHelpClose);
+      this.detachHiddenResume?.();
       this.game.canvas.removeEventListener('pointerdown', this.handleCanvasPointerDown);
       this.gameOverButton.removeEventListener('click', this.handleGameOverRestart);
       this.lan?.disconnect();
@@ -598,6 +641,47 @@ export class GameScene extends Phaser.Scene {
     if (window.__lendasSplash?.active) this.scene.pause();
   }
 
+  /** Oculta a barra fixa de teclas 6-9 no celular em pé para não colidir com a bússola de câmera. */
+  syncActiveSkillsHudVisibility() {
+    const container = this.activeSkills?.container;
+    if (!container) return;
+    const compactMobile = this.scale.width <= 560 && Boolean(this.touch?.enabled);
+    container.setVisible(!compactMobile);
+  }
+
+  /** Expõe atalhos de câmera na cena e em window.__LENDAS__ para HUD, testes e console. */
+  bindCameraApi() {
+    const api = {
+      rotateCameraBy: (deg, immediate = false) => this.rotateCameraBy(deg, immediate),
+      setCameraAngleDeg: (deg, immediate = false) => this.setCameraAngleDeg(deg, immediate),
+      resetCameraAngle: (immediate = false) => this.resetCameraAngle(immediate),
+      getCameraAngleDeg: () => this.getCameraAngleDeg(),
+      getCameraAngleRad: () => this.getCameraAngleRad()
+    };
+    if (this.game) Object.assign(this.game, api);
+    if (typeof window !== 'undefined' && window.__LENDAS__) Object.assign(window.__LENDAS__, api);
+  }
+
+  rotateCameraBy(deg = 45, immediate = false) {
+    return this.cameraRig?.rotateBy(deg, immediate) ?? 0;
+  }
+
+  setCameraAngleDeg(deg = 0, immediate = false) {
+    return this.cameraRig?.setAngleDeg(deg, immediate) ?? false;
+  }
+
+  resetCameraAngle(immediate = false) {
+    return this.cameraRig?.reset(immediate) ?? 0;
+  }
+
+  getCameraAngleDeg() {
+    return this.cameraRig?.angleDeg ?? 0;
+  }
+
+  getCameraAngleRad() {
+    return this.cameraRig?.angle ?? 0;
+  }
+
   /** Zoom do mundo: 2 em telas até ~1440 px de altura, mais em telas maiores (2K/4K). */
   worldZoom() {
     return zoomFor(this.zoomLevel ?? loadSettings().zoom, this.scale.width, this.scale.height);
@@ -609,8 +693,12 @@ export class GameScene extends Phaser.Scene {
     const camera = this.cameras.main;
     camera.setZoom(this.worldZoom());
     const { width, height } = this.scale;
-    for (const rect of [this.duskTint, this.damageFlash, this.shadows?.grade]) {
-      if (rect) fitScreenRect(rect, camera, width, height);
+    if (this.cameraRig) {
+      this.cameraRig.fitOverlayRects();
+    } else {
+      for (const rect of [this.duskTint, this.damageFlash, this.shadows?.grade]) {
+        if (rect) fitScreenRect(rect, camera, width, height);
+      }
     }
     this.lighting?.place();
   }
@@ -829,6 +917,7 @@ export class GameScene extends Phaser.Scene {
     if (ratio <= 0.5 && !boss.enraged && boss.health > 0) {
       boss.enraged = true;
       boss.sprite?.setTint?.(0xff8a5a);
+      spawnFuryRing(this, boss.x, boss.y - 8, { scale: 1.5 });
       this.showEpic?.('O COLOSSO DESPERTA', `O ${BOSS_CONFIG.name} entra em fúria!`, 2600);
     }
   }
@@ -935,8 +1024,10 @@ export class GameScene extends Phaser.Scene {
       // Eventos visuais de ambiente (não dão recompensa, só atmosphere).
       try { this.updateAmbientEvents(delta); } catch (e) { console.error('[LENDAS] ambientEvents:', e); }
     }
-    // Ambiente sonoro segue a região e o dia/noite (vento + pássaros/grilos).
-    this.audio.setAmbience(this.regionWorld.currentRegion(), this.timeState.isNight);
+    // Ambiente sonoro segue a região, o dia/noite e a proximidade da fogueira do acampamento.
+    const campDist = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.camp.x, this.camp.y);
+    const nearCampFactor = this.regionWorld?.underground ? 0 : Phaser.Math.Clamp(1 - (campDist - 120) / 360, 0, 1);
+    this.audio.setAmbience(this.regionWorld.currentRegion(), this.timeState.isNight, { nearCamp: nearCampFactor });
     // Auto-save a cada 3 minutos (só no overworld, sem pausa/menu aberto).
     if (!paused && !this.regionWorld?.underground && !this.overlayBlocked()) {
       this.autoSaveMs -= delta;
@@ -1003,11 +1094,23 @@ export class GameScene extends Phaser.Scene {
     this.musicClock = (this.musicClock ?? 0) + delta;
     if (this.musicClock > 1500) {
       this.musicClock = 0;
+      const activeBoss = this.campaign?.nearestBoss?.() ?? (this.boss && !this.boss.dead &&
+        Phaser.Math.Distance.Between(this.boss.x, this.boss.y, this.player.x, this.player.y) < 420 ? this.boss : null);
+      const musicState = activeBoss || this.raid?.active || this.arena?.active
+        ? 'boss'
+        : this.nearestEnemy(240)
+          ? 'combat'
+          : this.camp.isNear(this.player.x, this.player.y)
+            ? 'village'
+            : null;
+      this.audio.setMusicState?.(musicState);
       this.audio.playMusic(this.regionWorld?.regionOf?.(this.player.x, this.player.y) ?? 'vale');
     }
     this.companions?.update(delta, paused);
     this.achievements?.update();
     this.arena?.update(delta);
+    // Sincroniza rotação suave da câmera, billboard 2D e profundidade projetada após atualizar todas as entidades.
+    this.cameraRig?.update(delta);
 
     const resource = this.world.nearbyResource(this.player.x, this.player.y);
     const structureCandidate = this.harvestStructures.nearest(this.player.x, this.player.y);
@@ -1018,9 +1121,10 @@ export class GameScene extends Phaser.Scene {
       ? Phaser.Math.Distance.Between(this.player.x, this.player.y, structureCandidate.x, structureCandidate.y)
       : Infinity;
     const nearestStructure = structureDistance <= resourceDistance ? structureCandidate : null;
-    for (const entry of [...this.world.resources, ...this.world.nightResources]) {
-      entry.hint.setVisible(entry === resource && !nearestStructure);
-    }
+    this.world.forEachResource((entry) => {
+      const show = entry === resource && !nearestStructure;
+      if (entry.hint.visible !== show) entry.hint.setVisible(show);
+    });
     this.harvestStructures.updateHints(nearestStructure);
     if (this.harvestStructures.discoverNear(this.player.x, this.player.y)) this.save();
     if (this.worldMap.isOpen) {
@@ -1219,7 +1323,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   attackNearby() {
-    if (this.player.attackCooldown > 0 || (this.player.paralyzedMs ?? 0) > 0 || this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.buildingMenu?.isOpen || this.itemInfo?.isOpen || this.settingsPanel?.isOpen || this.campaign?.ui?.isBlocking || this.gameOver) return;
+    if ((this.player.paralyzedMs ?? 0) > 0 || this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.buildingMenu?.isOpen || this.itemInfo?.isOpen || this.settingsPanel?.isOpen || this.campaign?.ui?.isBlocking || this.gameOver) return;
+    if (this.player.attackCooldown > 0) {
+      this.player.bufferAction?.('attack');
+      return;
+    }
     this.player.attackCooldown = COMBAT_CONFIG.basicAttackCooldownMs;
     this.audio.playSwing();
     if (this.mining) this.cancelMining();
@@ -1272,12 +1380,17 @@ export class GameScene extends Phaser.Scene {
     }
     this.effects.spawnImpact(target.x, target.y - 10, { tint: finisher || jewelCrit ? 0xffd76b : 0xffe0a0, strong: finisher || killed || jewelCrit });
     this.audio.playHit();
-    // Crítico de joia: hitstop curto + texto dourado "CRÍTICO".
+    // Crítico de joia: hitstop curto + texto dourado "CRÍTICO" + micro-recuo de câmera.
     if (jewelCrit) {
       this.hitstop(60);
+      this.audio.playCrit?.();
+      this.cameraRig?.punch?.(angle, 6, 120);
       this.effects.spawnDamage(target.x, target.y - 26, 'CRÍTICO!', '#ffd76b');
     }
-    if (finisher || killed) this.hitstop(killed ? 70 : 50);
+    if (finisher || killed) {
+      this.hitstop(killed ? 70 : 50);
+      this.cameraRig?.punch?.(angle, killed ? 7 : 5, 110);
+    }
     this.effects.spawnDamage(target.x, target.y - 18, damage, finisher ? '#ffe28a' : undefined);
     this.applyWeaponEffects(target, damage, killed);
     const shake = finisher ? COMBAT_CONFIG.screenShake.enemyDefeated : COMBAT_CONFIG.screenShake.enemyHit;
@@ -1317,6 +1430,7 @@ export class GameScene extends Phaser.Scene {
     const target = candidates[0];
     if (!target) return false;
     const arrow = this.add.rectangle(this.player.x, this.player.y - 8, 8, 2, 0xf3e3b0).setDepth(OVERLAY_DEPTH + 9000);
+    arrow.skipBillboard = true;
     this.hudCamera?.ignore(arrow);
     arrow.rotation = Phaser.Math.Angle.Between(this.player.x, this.player.y - 8, target.x, target.y - 8);
     const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, target.x, target.y);
@@ -1359,10 +1473,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   specialAttack() {
-    if (this.player.specialCooldown > 0 ||
-        (this.player.paralyzedMs ?? 0) > 0 ||
-        this.player.stamina < COMBAT_CONFIG.specialStaminaCost ||
+    if ((this.player.paralyzedMs ?? 0) > 0 ||
         this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.ui.campOpen || this.buildingMenu?.isOpen || this.isUiPaused()) return;
+    if (this.player.specialCooldown > 0) {
+      if (this.player.specialCooldown <= 240) this.player.bufferAction?.('special');
+      return;
+    }
+    if (this.player.stamina < COMBAT_CONFIG.specialStaminaCost) return;
     this.player.specialCooldown = 4800;
     this.player.stamina -= COMBAT_CONFIG.specialStaminaCost;
     this.player.addShoutCharge(COMBAT_CONFIG.shout.chargePerSpecial);
@@ -1411,6 +1528,7 @@ export class GameScene extends Phaser.Scene {
     player.shoutCooldown = shout.cooldownMs;
     player.showAttack();
     this.effects.spawnShout(player.x, player.y, shout.range);
+    spawnFuryRing(this, player.x, player.y - 4, { scale: 1.45 });
     this.cameras.main.shake(shout ? COMBAT_CONFIG.screenShake.shout.duration : 420, COMBAT_CONFIG.screenShake.shout.intensity, true);
     this.hitstop(90);
     this.audio.playSpecial?.() ?? this.audio.playHit?.();
@@ -1475,22 +1593,28 @@ export class GameScene extends Phaser.Scene {
 
   /** Etiqueta "Nome • NvX" sobre cada elite visível (estilo nameplate de RPG). */
   updateEliteLabels() {
-    const view = this.cameras.main.worldView;
+    const cam = this.cameras.main;
+    const reach = this.viewReach() + 80;
+    const rot = cam.rotation || 0;
+    const upX = Math.sin(rot) * 44;
+    const upY = -Math.cos(rot) * 44;
     const seen = new Set();
     for (const enemy of this.enemies) {
       if (!enemy.active || enemy.dead || !enemy.isElite) continue;
-      if (enemy.x < view.x - 60 || enemy.x > view.right + 60 || enemy.y < view.y - 60 || enemy.y > view.bottom + 60) continue;
+      if (Phaser.Math.Distance.Between(enemy.x, enemy.y, cam.midPoint.x, cam.midPoint.y) > reach) continue;
       seen.add(enemy);
       let label = this.eliteLabels.get(enemy);
       if (!label) {
-        label = this.add.text(enemy.x, enemy.y - 44, '', {
+        label = this.add.text(enemy.x + upX, enemy.y + upY, '', {
           fontFamily: 'Press Start 2P', fontSize: '8px', color: '#ffd76b',
           stroke: '#140f14', strokeThickness: 3
-        }).setOrigin(0.5);
+        }).setOrigin(0.5).setDepth(OVERLAY_DEPTH + 4250);
+        this.hudCamera?.ignore(label);
         this.eliteLabels.set(enemy, label);
       }
       label.setText(`${enemy.name} • Nv${enemy.level}`);
-      label.setPosition(enemy.x, enemy.y - 44);
+      label.setPosition(enemy.x + upX, enemy.y + upY);
+      label.setRotation(-rot);
       label.setVisible(true);
     }
     for (const [enemy, label] of this.eliteLabels) {
@@ -1812,17 +1936,23 @@ export class GameScene extends Phaser.Scene {
       arrow?.setVisible(false);
       return;
     }
-    const view = this.cameras.main.worldView;
     const margin = 46;
-    const inside = waypoint.x > view.x + margin && waypoint.x < view.right - margin
-      && waypoint.y > view.y + margin && waypoint.y < view.bottom - margin;
+    const cam = this.cameras.main;
+    const screenPt = this.cameraRig
+      ? this.cameraRig.worldToScreen(waypoint.x, waypoint.y)
+      : {
+          x: (waypoint.x - cam.worldView.x) * (cam.zoom || 1),
+          y: (waypoint.y - cam.worldView.y) * (cam.zoom || 1)
+        };
+    const inside = screenPt.x > margin && screenPt.x < this.scale.width - margin
+      && screenPt.y > margin && screenPt.y < this.scale.height - margin;
     if (inside) {
       arrow.setVisible(false);
       return;
     }
     const cx = this.scale.width / 2;
     const cy = this.scale.height / 2;
-    const angle = Math.atan2(waypoint.y - this.player.y, waypoint.x - this.player.x);
+    const angle = Math.atan2(waypoint.y - this.player.y, waypoint.x - this.player.x) + (cam.rotation || 0);
     // Ponto na borda do retângulo da tela na direção do waypoint (interseção raio × borda).
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
@@ -1856,6 +1986,8 @@ export class GameScene extends Phaser.Scene {
       const kb = this.keybinds ?? loadKeybinds();
       const rows = [
         ['WASD / setas', 'Mover'],
+        [', / . ou [ / ]', 'Girar câmera (±45° · arraste com botão direito)'],
+        ['0', 'Resetar câmera para o Norte (0°)'],
         [`${keyLabel(kb.attack)}`, 'Atacar'],
         [`${keyLabel(kb.special)}`, 'Golpe especial'],
         [`${keyLabel(kb.dodge)}`, 'Esquiva'],
@@ -1913,7 +2045,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.lastRecallAt = now;
+    spawnPortalSwirl(this, this.player.x, this.player.y);
     this.regionWorld?.fastTravelTo({ type: 'camp', name: 'Acampamento', cost: 0 });
+    spawnPortalSwirl(this, this.player.x, this.player.y);
   }
 
   /** Evento aleatório do overworld: moedas, XP, cura, vento a favor ou um presságio. */
@@ -2363,7 +2497,10 @@ export class GameScene extends Phaser.Scene {
     amount = boosted;
     const result = this.progression.addXp(amount);
     this.player.recalculateEquipment(this.camp.equipment);
-    if (result.leveledUp) this.audio.playLevelUp();
+    if (result.leveledUp) {
+      this.audio.playLevelUp();
+      spawnLevelUpPillar(this, this.player.x, this.player.y);
+    }
     if (result.leveledUp) this.achievements?.checkAchievements();
     if (result.leveledUp && shouldShowWardTip(levelBefore, this.progression.level)) {
       this.showEpic(WARD_TIP_TITLE, WARD_TIP_TEXT, 7000);
@@ -2432,6 +2569,7 @@ export class GameScene extends Phaser.Scene {
     boss.body?.disableBody?.(true, true);
     boss.setVisible(false);
     this.effects.spawnDeath(boss.x, boss.y - 10, 0xe56a4c);
+    spawnExplosion(this, boss.x, boss.y - 12, { scale: 1.65 });
     const rareAccepted = this.inventory.add(BOSS_CONFIG.rareItem, BOSS_CONFIG.rareItemAmount);
     if (!rareAccepted) {
       this.deathBackpacks.create(boss.x, boss.y, {
@@ -2445,6 +2583,7 @@ export class GameScene extends Phaser.Scene {
     this.camp.equipment.unlockRecipe(BOSS_CONFIG.recipeId);
     this.player.recalculateEquipment(this.camp.equipment);
     this.ui.showMessage(`${BOSS_CONFIG.name} derrotado! Núcleo do Titã e receita rara obtidos.`);
+    this.audio.playEnemyDefeat?.();
     this.audio.playCollect();
     this.cameras.main.shake(420, 0.012, true);
     this.save();
@@ -2497,6 +2636,7 @@ export class GameScene extends Phaser.Scene {
     this.ui.showMessage(Object.keys(result.remaining).length > 0
       ? INVENTORY_CONFIG.fullMessage
       : gained ? `${enemy.name} derrotado • ${gained}` : `${enemy.name} derrotado`);
+    this.audio.playEnemyDefeat?.();
     this.audio.playCollect();
     this.cameras.main.shake(
       COMBAT_CONFIG.screenShake.enemyDefeated.duration,
@@ -2622,7 +2762,8 @@ export class GameScene extends Phaser.Scene {
         this.effects.spawnHarvest(resource.x, resource.y - 8, RESOURCE_TYPES[resource.type]?.accent ?? 0x9ed36e);
         this.campaign?.onGathered({ [resource.type]: amount });
         this.world.harvest(resource);
-        this.audio.playCollect();
+        if (resource.type === 'herbs') this.audio.playHerb?.();
+        else this.audio.playCollect();
         this.ui.showMessage(`Coletou ${amount} ${RESOURCE_TYPES[resource.type]?.label.toLowerCase() ?? resource.type}!`);
         this.save();
       };
@@ -2824,16 +2965,23 @@ export class GameScene extends Phaser.Scene {
     if (!mining || !this.miningBar) return;
     const ratio = Phaser.Math.Clamp(mining.elapsed / mining.duration, 0, 1);
     const width = 40;
-    const x = Math.round(this.player.x - width / 2);
-    // Acima da cabeça (Fase 22c): a folha 56x64 é mais alta que o cavaleiro antigo; y - 42 caía no rosto.
-    const y = Math.round((this.player.headTopY?.() ?? this.player.y - 52) - 10);
+    const rot = this.cameras.main.rotation || 0;
+    const headDist = Math.abs((this.player.headTopY?.() ?? this.player.y - 52) - this.player.y) + 10;
+    const upX = Math.sin(rot);
+    const upY = -Math.cos(rot);
+    const bx = this.player.x + upX * headDist;
+    const by = this.player.y + upY * headDist;
+    this.miningBar.setPosition(bx, by).setRotation(-rot);
     this.miningBar.clear();
-    this.miningBar.fillStyle(0x1d1612, 0.9).fillRect(x - 2, y - 2, width + 4, 9);
-    this.miningBar.fillStyle(0x4a3a2c, 1).fillRect(x, y, width, 5);
-    this.miningBar.fillStyle(0xf0a840, 1).fillRect(x, y, Math.round(width * ratio), 5);
-    this.miningBar.fillStyle(0xffe6a0, 1).fillRect(x, y, Math.round(width * ratio), 1);
+    this.miningBar.fillStyle(0x1d1612, 0.9).fillRect(-width / 2 - 2, -2, width + 4, 9);
+    this.miningBar.fillStyle(0x4a3a2c, 1).fillRect(-width / 2, 0, width, 5);
+    this.miningBar.fillStyle(0xf0a840, 1).fillRect(-width / 2, 0, Math.round(width * ratio), 5);
+    this.miningBar.fillStyle(0xffe6a0, 1).fillRect(-width / 2, 0, Math.round(width * ratio), 1);
     const seconds = Math.max(0, (mining.duration - mining.elapsed) / 1000);
-    this.miningLabel.setText(`${seconds.toFixed(1)}s`).setPosition(this.player.x, y - 3);
+    this.miningLabel
+      .setText(`${seconds.toFixed(1)}s`)
+      .setPosition(bx + upX * 5, by + upY * 5)
+      .setRotation(-rot);
   }
 
   cancelMining(message = null) {
@@ -2882,7 +3030,9 @@ export class GameScene extends Phaser.Scene {
     for (const label of labels) {
       let alpha = 1;
       if (mode !== 'always') {
-        const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, label.x, label.y + 30);
+        const ax = label.__camAnchorX ?? label.x;
+        const ay = label.__camAnchorY ?? (label.y + 30);
+        const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, ax, ay);
         alpha = distance <= 120 ? 1 : distance >= 180 ? 0 : 1 - (distance - 120) / 60;
       }
       if (Math.abs(label.alpha - alpha) > 0.02) label.setAlpha(alpha);
@@ -3160,12 +3310,15 @@ export class GameScene extends Phaser.Scene {
         result = { ok: true, message: 'Você cozinhou uma poção de vida.' };
       }
     } else if (action === 'accept-quest') {
-      result = this.travelers.acceptQuest()
+      const accepted = this.travelers.acceptQuest();
+      if (accepted) this.audio.playQuestAccept?.();
+      result = accepted
         ? { ok: true, message: 'Missão aceita. Volte à fogueira quando terminar.' }
         : { ok: false, message: 'Termine a missão atual primeiro.' };
     } else if (action === 'claim-quest') {
       const reward = this.travelers.claim(camp.paymentSources(), (cost) => camp.pay(cost));
       if (reward) {
+        this.audio.playQuestComplete?.();
         this.economy.addCoins(reward.coins);
         const { remaining } = camp.store(reward.items);
         if (Object.keys(remaining).length > 0) this.giveToBackpack(remaining);
@@ -3604,9 +3757,10 @@ export class GameScene extends Phaser.Scene {
       else if (progress < 0.7) dark = 0.55;
       else dark = 0.55 * Math.max(0, 1 - (progress - 0.7) / 0.3);
       this.eclipseOverlay.setFillStyle(0x080818, dark);
-      // Segue a câmera.
-      this.eclipseOverlay.setPosition(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2);
-      this.eclipseOverlay.setSize(cam.width, cam.height);
+      // Segue a câmera cobrindo também os cantos rotacionados.
+      const diag = Math.ceil(Math.hypot(cam.width, cam.height) / (cam.zoom || 1)) + 8;
+      this.eclipseOverlay.setPosition(cam.midPoint.x, cam.midPoint.y);
+      this.eclipseOverlay.setSize(diag, diag);
       if (progress >= 1) {
         this.eclipseOverlay.destroy();
         this.eclipseOverlay = null;
@@ -3659,6 +3813,7 @@ export class GameScene extends Phaser.Scene {
     const sprite = this.add.image(startX, startY, key)
       .setDepth(OVERLAY_DEPTH + 4201)
       .setScale(2);
+    sprite.skipBillboard = true;
     this.hudCamera?.ignore(sprite);
     this.activeMeteorSprite = {
       sprite, x: startX, y: startY,
@@ -3690,10 +3845,13 @@ export class GameScene extends Phaser.Scene {
 
   spawnEclipse() {
     const cam = this.cameras.main;
+    const diag = Math.ceil(Math.hypot(cam.width, cam.height) / (cam.zoom || 1)) + 8;
     this.eclipseOverlay = this.add.rectangle(
-      cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2,
-      cam.width, cam.height, 0x080818, 0
+      cam.midPoint.x, cam.midPoint.y,
+      diag, diag, 0x080818, 0
     ).setScrollFactor(1).setDepth(OVERLAY_DEPTH + 4500);
+    this.eclipseOverlay.skipBillboard = true;
+    this.hudCamera?.ignore(this.eclipseOverlay);
     this.eclipseT = 0;
     this.ui?.showMessage('🌑 ECLIPSE SOLAR! O dia escurece por alguns segundos...');
     this.audio?.playRoar?.();

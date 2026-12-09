@@ -11,10 +11,19 @@ export const DEFAULT_KEYBINDS = Object.freeze({
   attack: 'KeyJ', special: 'KeyQ', dodge: 'Space', interact: 'KeyE', potion: 'Digit1'
 });
 
-// Teclas já usadas pelo jogo (movimento, painéis, hotkeys 2-5, menu).
+// Teclas fixas de rotação da câmera top-down (não conflitam com ações nem movimento).
+export const CAMERA_KEYBINDS = Object.freeze({
+  rotateLeft: 'Comma',
+  rotateRight: 'Period',
+  rotateLeftAlt: 'BracketLeft',
+  rotateRightAlt: 'BracketRight',
+  reset: 'Digit0'
+});
+
+// Teclas já usadas pelo jogo (movimento, painéis, hotkeys 2-5, câmera, menu).
 const RESERVED = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyM', 'KeyB', 'KeyV', 'KeyK', 'KeyI', 'KeyC', 'KeyF', 'KeyR', 'KeyL', 'KeyG', 'KeyT',
-  'Escape', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
+  'Escape', 'Digit0', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
 ]);
 
 /** Código aceito como tecla de ação: letra, dígito, espaço, Shift ou Tab. */

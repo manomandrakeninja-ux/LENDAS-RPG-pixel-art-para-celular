@@ -148,14 +148,20 @@ export class World {
     return { type, x, y, amount, definition: amountConfig, node, glow, bob, hint };
   }
 
+  /** Percorre todos os recursos (dia e noite) sem alocar array temporário por quadro. */
+  forEachResource(callback) {
+    for (let i = 0; i < this.resources.length; i += 1) callback(this.resources[i]);
+    for (let i = 0; i < this.nightResources.length; i += 1) callback(this.nightResources[i]);
+  }
+
   /** Modo Leve: o balanço dos recursos fica parado. */
   setBackgroundAnimations(on) {
-    for (const resource of [...this.resources, ...this.nightResources]) {
+    this.forEachResource((resource) => {
       const bob = resource.bob;
-      if (!bob || !resource.node?.active) continue;
+      if (!bob || !resource.node?.active) return;
       if (on) bob.resume?.();
       else bob.pause?.();
-    }
+    });
   }
 
   revealAround(x, y) {
@@ -200,22 +206,31 @@ export class World {
   nearbyResource(x, y, range = 58) {
     let closest = null;
     let distance = range;
-    for (const resource of [...this.resources, ...this.nightResources]) {
-      if (!resource.node.visible) continue;
-      const current = Phaser.Math.Distance.Between(x, y, resource.x, resource.y);
-      if (current < distance) {
-        closest = resource;
-        distance = current;
+    const check = (list) => {
+      for (let i = 0; i < list.length; i += 1) {
+        const resource = list[i];
+        if (!resource.node.visible) continue;
+        const current = Phaser.Math.Distance.Between(x, y, resource.x, resource.y);
+        if (current < distance) {
+          closest = resource;
+          distance = current;
+        }
       }
-    }
+    };
+    check(this.resources);
+    check(this.nightResources);
     return closest;
   }
 
   /** Todos os recursos visíveis num raio, do mais perto ao mais longe (loot rápido com R). */
   nearbyResources(x, y, range = 100) {
-    return [...this.resources, ...this.nightResources]
-      .filter((resource) => resource.node.visible && Phaser.Math.Distance.Between(x, y, resource.x, resource.y) <= range)
-      .sort((a, b) => Phaser.Math.Distance.Between(x, y, a.x, a.y) - Phaser.Math.Distance.Between(x, y, b.x, b.y));
+    const found = [];
+    this.forEachResource((resource) => {
+      if (resource.node.visible && Phaser.Math.Distance.Between(x, y, resource.x, resource.y) <= range) {
+        found.push(resource);
+      }
+    });
+    return found.sort((a, b) => Phaser.Math.Distance.Between(x, y, a.x, a.y) - Phaser.Math.Distance.Between(x, y, b.x, b.y));
   }
 
   harvest(resource) {

@@ -106,3 +106,13 @@ export function emissiveHalo(data, width, height, keep, { frameWidth = width, ra
   }
   return out;
 }
+
+/**
+ * Tremulação orgânica de chama/lampião em 2 harmônicos determinísticos (sem aleatório por quadro),
+ * devolvendo fator multiplicativo em torno de 1 para alfa/escala de halos emissivos.
+ */
+export function lanternFlicker(timeMs, seed = 0, amplitude = 0.08) {
+  const t = timeMs / 1000;
+  const wave = Math.sin(t * 6.4 + seed) * 0.62 + Math.sin(t * 15.7 + seed * 2.1) * 0.38;
+  return 1 + wave * amplitude;
+}

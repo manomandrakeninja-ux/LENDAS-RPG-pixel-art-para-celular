@@ -111,7 +111,11 @@
   z-index: 22;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
   background: radial-gradient(circle at 50% 40%, rgba(30, 20, 12, 0.55), rgba(8, 5, 3, 0.82));
 }
 
@@ -188,6 +192,10 @@
   min-height: 0;
   padding: 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #8a6b43 #14161e;
   color: var(--parchment);
   font: 8px/1.7 var(--pixel-font);
 }
@@ -203,6 +211,10 @@
 .quest-campaign__detail {
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #8a6b43 #14161e;
 }
 
 .quest-chapters {
@@ -242,8 +254,9 @@
   gap: 8px;
   align-items: center;
   width: 100%;
+  min-height: 46px;
   margin-bottom: 6px;
-  padding: 8px;
+  padding: 8px 10px;
   border: 2px solid #120c08;
   border-radius: 9px;
   background: linear-gradient(#5a3e2a, #45301f);
@@ -251,6 +264,7 @@
   font: 8px/1.4 var(--pixel-font);
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .quest-item[aria-selected="true"] {
@@ -548,8 +562,8 @@
   position: absolute;
   z-index: 24;
   left: 50%;
-  bottom: 84px;
-  width: min(760px, calc(100% - 24px));
+  bottom: max(84px, calc(env(safe-area-inset-bottom) + 64px));
+  width: min(760px, calc(100% - max(24px, env(safe-area-inset-left) + env(safe-area-inset-right))));
   transform: translateX(-50%);
 }
 
@@ -584,7 +598,11 @@
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
   background: rgba(8, 5, 3, 0.55);
 }
 
@@ -777,13 +795,15 @@ body.is-phone .quest-tracker h3 {
 }
 
 .quest-chapters-list button {
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 2px solid #b49a74;
   border-radius: 8px;
   background: rgba(107, 74, 48, 0.12);
   color: var(--ink);
   font: 7px/1.2 var(--pixel-font);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 @media (max-width: 720px), (max-height: 560px) {

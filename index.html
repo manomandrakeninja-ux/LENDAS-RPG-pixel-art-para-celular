@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="LENDAS" />
-    <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="./favicon.png" type="image/png" sizes="32x32" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>LENDAS — RPG de exploração</title>
@@ -44,10 +44,10 @@
       .splash__bottom {
         position: absolute;
         left: 50%;
-        bottom: max(28px, env(safe-area-inset-bottom));
+        bottom: max(22px, env(safe-area-inset-bottom));
         display: grid;
-        gap: 14px;
-        width: min(520px, calc(100% - 48px));
+        gap: clamp(10px, 2vw, 14px);
+        width: min(520px, calc(100% - max(32px, env(safe-area-inset-left) + env(safe-area-inset-right))));
         transform: translateX(-50%);
         text-align: center;
       }
@@ -74,8 +74,8 @@
       .splash__status {
         margin: 0;
         color: #fff1ce;
-        font: 12px/1.6 'Press Start 2P', monospace;
-        letter-spacing: 2px;
+        font: clamp(10px, 2.4vw, 12px)/1.6 'Press Start 2P', monospace;
+        letter-spacing: 1.5px;
         text-shadow: 2px 2px 0 #1a120d, 0 0 12px rgba(0, 0, 0, 0.9);
       }
 
@@ -84,17 +84,17 @@
         max-width: 520px;
         padding: 10px 14px;
         border-radius: 10px;
-        background: rgba(10, 8, 5, 0.72);
-        border: 1px solid rgba(232, 199, 121, 0.35);
+        background: rgba(14, 12, 10, 0.82);
+        border: 1px solid rgba(232, 199, 121, 0.45);
         color: #ffedbe;
-        font: 12px/1.7 'Press Start 2P', monospace;
+        font: clamp(9px, 2.1vw, 11px)/1.7 'Press Start 2P', monospace;
         text-shadow: 1px 1px 0 #1a120d;
       }
       
       .splash__version {
-        margin: 10px 0 0;
+        margin: 6px 0 0;
         color: #ffe9c4;
-        font: 10px/1.4 'Press Start 2P', monospace;
+        font: clamp(8px, 1.8vw, 10px)/1.4 'Press Start 2P', monospace;
         letter-spacing: 1px;
         text-shadow: 2px 2px 0 #1a120d;
       }
@@ -200,7 +200,7 @@
             <span><i class="world-map__legend-mark world-map__legend-mark--dungeon"></i>Masmorra do Dragão</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--quest"></i>Missão (dourado = rastreada)</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--npc"></i>Morador</span>
-            <span class="world-map__legend-tip">Roda do mouse ou + / − para zoom</span>
+            <span class="world-map__legend-tip">Arraste para mover • + / −, roda ou pinça para zoom</span>
           </aside>
         </div>
       </section>
@@ -255,6 +255,15 @@
           <button type="button" class="touch-round touch-round--dodge" data-touch="dodge" aria-label="Esquivar">ESQUIVA</button>
           <button type="button" class="touch-round touch-round--special" data-touch="special" aria-label="Golpe especial">ESPECIAL</button>
         </div>
+      </div>
+      <!-- Controle de ângulo da câmera 2D (gira ±45° e reseta Norte 0°) -->
+      <div id="camera-compass" class="camera-compass" role="group" aria-label="Controle de câmera">
+        <button id="camera-rotate-left" class="camera-compass__btn" type="button" aria-label="Girar câmera à esquerda" title="Girar câmera à esquerda (, ou [)">⟲</button>
+        <button id="camera-reset" class="camera-compass__dial" type="button" aria-label="Resetar câmera para o Norte (0°)" title="Voltar ao Norte (0)">
+          <span id="camera-compass-needle" class="camera-compass__needle" aria-hidden="true">▲</span>
+          <span id="camera-compass-deg" class="camera-compass__deg">N</span>
+        </button>
+        <button id="camera-rotate-right" class="camera-compass__btn" type="button" aria-label="Girar câmera à direita" title="Girar câmera à direita (. ou ])">⟳</button>
       </div>
       <button id="store-all-action" class="store-all-action" type="button" hidden>GUARDAR TUDO</button>
       <button id="world-action" class="world-action" type="button">ATACAR</button>

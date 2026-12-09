@@ -340,10 +340,19 @@
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45) !important;
 }
 
-:is(.building-menu__content, .backpack-panel__footer, .item-info__card, .equipment__actions, .quest-actions) button:disabled,
-.store-all-action:disabled {
-  opacity: 0.5;
+:is(.building-menu__content, .backpack-panel__footer, .item-info__card, .equipment__actions, .quest-actions) button:disabled {
+  opacity: 0.55;
   color: #b9a57f !important;
+  cursor: default;
+}
+
+/* Botão GUARDAR TUDO / MOCHILA VAZIA desabilitado: mantém alto contraste sobre grama clara. */
+.store-all-action:disabled {
+  opacity: 0.9 !important;
+  border-image-source: url('./ui-skin/btn-slate.png') !important;
+  filter: saturate(0.55) brightness(0.84);
+  color: #ddd2b8 !important;
+  text-shadow: 1px 1px 0 #090a10, 0 0 3px #090a10 !important;
   cursor: default;
 }
 
@@ -367,10 +376,25 @@
   box-shadow: 0 0 0 1px rgba(246, 202, 159, 0.4), 0 2px 0 rgba(0, 0, 0, 0.35) !important;
 }
 
-/* Molduras de raridade (G-armas) dentro do encaixe: o brilho fica na cor da raridade. */
+/* Molduras de raridade (G-armas) dentro do encaixe: borda interna e brilho na cor da raridade. */
 .bag-slot .gear-icon,
 .equipment__item .gear-icon {
   border-radius: 2px;
+}
+
+.equipment__slot:not(.is-empty),
+.equipment__item:not(.is-empty) {
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--rarity, #6b5236) 78%, transparent),
+    0 2px 0 rgba(0, 0, 0, 0.45) !important;
+}
+
+.equipment__slot.is-selected,
+.equipment__item.is-selected {
+  box-shadow:
+    inset 0 0 0 2px var(--rarity, #f6ca9f),
+    0 0 0 2px #ffe08a,
+    0 0 10px rgba(246, 202, 159, 0.4) !important;
 }
 
 /* ---------- HUD em HTML: engrenagem, cartão da missão, ação e toque ---------- */
@@ -420,31 +444,64 @@
   text-shadow: 1px 1px 0 #0b0a10 !important;
 }
 
-#world-action, #gather-action {
-  width: 132px;
-  min-width: 0;
-  min-height: 58px;
-  font-size: 7px !important;
-  overflow-wrap: anywhere;
+#world-action,
+#gather-action {
+  width: auto;
+  min-width: 138px;
+  min-height: 56px;
+  gap: 8px;
+  padding: 6px 12px !important;
+  font-size: clamp(7px, 1.5vw, 8px) !important;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: left;
+}
+#world-action {
+  min-width: 132px;
 }
 #gather-action {
-  right: 158px;
+  min-width: 168px;
+  max-width: 240px;
+  right: calc(max(18px, env(safe-area-inset-right)) + 144px);
+}
+body.is-touch #world-action {
+  min-width: 126px;
+  min-height: 54px;
 }
 body.is-touch #gather-action {
-  right: calc(var(--touch-gap-right, 12px) + 140px);
+  min-width: 148px;
+  max-width: 196px;
+  right: calc(var(--touch-gap-right, 12px) + 136px);
+}
+body.is-phone #world-action {
+  min-width: 116px;
+  padding: 5px 8px !important;
+  font-size: 7px !important;
+}
+body.is-phone #gather-action {
+  min-width: 132px;
+  max-width: 168px;
+  right: calc(var(--touch-gap-right, 12px) + 124px);
+  padding: 5px 8px !important;
+  font-size: 7px !important;
 }
 body.stick-right.is-touch #gather-action {
   right: auto;
-  left: calc(var(--touch-gap, 12px) + 140px);
+  left: calc(var(--touch-gap, 12px) + 136px);
+}
+body.stick-right.is-phone #gather-action {
+  right: auto;
+  left: calc(var(--touch-gap, 12px) + 124px);
 }
 #gather-action::before {
   background-image: url('./ui-skin/icon-pick.png');
 }
 .world-action::before {
   content: '';
-  width: 24px;
-  height: 24px;
-  background: url('./ui-skin/icon-sword.png') center / 24px 24px no-repeat;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  background: url('./ui-skin/icon-sword.png') center / 22px 22px no-repeat;
   image-rendering: pixelated;
 }
 
@@ -655,8 +712,8 @@ body.stick-right.is-touch #gather-action {
 /* Toast de conquista estilo Steam: surge e sobe no canto inferior direito (só aviso, sem item). */
 .achievement-toast {
   position: fixed;
-  right: 14px;
-  bottom: 14px;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
   z-index: 80;
   display: flex;
   align-items: center;
@@ -772,5 +829,314 @@ body.is-phone .quest-tracker {
 
   .quest-chapters {
     grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  }
+}
+
+/* =====================================================================
+   Overhaul HUD & Mobile UX:
+   1. Controle de câmera / bússola (#camera-compass) integrado ao CameraRig.
+   2. Correções de contraste em painéis escuros (Equipamento, Bestiário,
+      Diário de Missões, Informações do Item, Ajustes).
+   3. Alvos de toque >= 44px e tipografia responsiva clamp() no celular.
+   ===================================================================== */
+
+/* ---------- Controle de Câmera / Bússola 2D ---------- */
+.camera-compass {
+  position: absolute;
+  z-index: 7;
+  top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+  right: calc(var(--minimap-width, 180px) + max(14px, env(safe-area-inset-right)));
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 2px solid var(--skin-line);
+  background: rgba(16, 18, 26, 0.92);
+  box-shadow: inset 0 1px 0 rgba(246, 202, 159, 0.14), 0 3px 0 rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.camera-compass[hidden] {
+  display: none;
+}
+
+.camera-compass__btn,
+.camera-compass__dial {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 36px;
+  padding: 2px 5px;
+  border: 1px solid #4a3c30;
+  border-radius: 0;
+  background: linear-gradient(180deg, #272b3a, #191b24);
+  color: #f6e7c5;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 11px;
+  line-height: 1;
+  text-shadow: 1px 1px 0 #090a10;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.camera-compass__dial {
+  grid-template-rows: auto auto;
+  gap: 2px;
+  min-width: 40px;
+  padding: 3px 5px;
+  background: linear-gradient(180deg, #1f2330, #13151e);
+}
+
+.camera-compass__needle {
+  display: block;
+  font-size: 9px;
+  line-height: 1;
+  color: #f2c45c;
+  text-shadow: 0 1px 0 #090a10;
+  transition: transform 0.14s ease-out;
+}
+
+.camera-compass__deg {
+  display: block;
+  font-size: 7px;
+  line-height: 1;
+  color: #efe2c2;
+  letter-spacing: 0.3px;
+}
+
+.camera-compass__dial.is-rotated {
+  border-color: #f2c45c;
+  background: linear-gradient(180deg, #3a2b1c, #241910);
+  box-shadow: inset 0 0 0 1px rgba(242, 196, 92, 0.38);
+}
+
+.camera-compass__dial.is-rotated .camera-compass__deg {
+  color: #ffe28a;
+}
+
+.camera-compass__btn:is(:hover, :focus-visible),
+.camera-compass__dial:is(:hover, :focus-visible) {
+  border-color: var(--skin-gold-hi);
+  background: linear-gradient(180deg, #34394d, #222633);
+  outline: none;
+}
+
+.camera-compass__btn:active,
+.camera-compass__dial:active {
+  transform: translateY(1px);
+  filter: brightness(1.18);
+}
+
+/* Toque / celular: alvos >= 44px para polegar confortável. */
+body.is-touch .camera-compass__btn,
+body.is-touch .camera-compass__dial {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Celular estreito em pé: bússola da câmera fica logo abaixo de .touch-top na direita (zero colisão). */
+body.is-portrait-phone .camera-compass {
+  top: calc(var(--minimap-bottom, 122px) + 54px);
+  right: max(10px, env(safe-area-inset-right));
+}
+
+body.is-portrait-phone .touch-stick-base {
+  width: 96px;
+  height: 96px;
+}
+
+body.is-portrait-phone #world-action {
+  min-width: 106px;
+  padding: 4px 7px !important;
+}
+
+body.is-portrait-phone #gather-action {
+  min-width: 114px;
+  max-width: 138px;
+  right: calc(var(--touch-gap-right, 12px) + 114px);
+  padding: 4px 7px !important;
+}
+
+body.is-portrait-phone .world-action::before {
+  width: 18px;
+  height: 18px;
+  background-size: 18px 18px;
+}
+
+@media (max-width: 480px) and (orientation: portrait) {
+  .camera-compass {
+    top: calc(var(--minimap-bottom, 122px) + 54px);
+    right: max(10px, env(safe-area-inset-right));
+  }
+}
+
+/* ---------- Alto contraste em painéis escuros (correção de tons marrons herdados) ---------- */
+.equipment__tag {
+  color: #d7c39a !important;
+}
+
+.equipment__tag .is-bad {
+  color: #ff8c7a !important;
+}
+
+.equipment__stats {
+  color: #ffe8a8 !important;
+  font-size: clamp(9px, 2.2vw, 11px) !important;
+  line-height: 1.55 !important;
+}
+
+.equipment__desc {
+  color: #e4d8ba !important;
+  font-size: clamp(9px, 2vw, 11px) !important;
+  line-height: 1.55 !important;
+}
+
+.equipment__set {
+  border-color: rgba(203, 163, 111, 0.45) !important;
+  background: rgba(12, 14, 20, 0.55) !important;
+  color: #d7c39a !important;
+}
+
+.equipment__set.is-active {
+  border-color: #7ee068 !important;
+  background: rgba(45, 92, 38, 0.28) !important;
+  color: #b8f59d !important;
+}
+
+.bestiary__detail h4,
+.bestiary__tag,
+.bestiary__stats dt {
+  color: #e2c58a !important;
+}
+
+.bestiary__stats div {
+  border-color: #3a3442 !important;
+  background: rgba(12, 14, 20, 0.55) !important;
+}
+
+.bestiary__stats dd {
+  color: #fff1ce !important;
+}
+
+.item-info__body h3 {
+  border-bottom-color: rgba(203, 163, 111, 0.35) !important;
+  color: var(--skin-gold-hi) !important;
+}
+
+.item-info__list > li {
+  background: rgba(12, 14, 22, 0.62) !important;
+  border: 1px solid #353040;
+  color: var(--skin-text) !important;
+}
+
+.item-info__need.is-missing {
+  border-color: #b84a40 !important;
+  background: rgba(176, 58, 46, 0.22) !important;
+  color: #ff9c90 !important;
+}
+
+.item-info__need.is-ok {
+  border-color: #5ea84a !important;
+  background: rgba(63, 122, 46, 0.24) !important;
+  color: #a9eb8e !important;
+}
+
+.item-info__counts span {
+  background: rgba(12, 14, 22, 0.62) !important;
+  border: 1px solid #353040;
+  color: #c8b691 !important;
+}
+
+.item-info__counts strong {
+  color: #ffe8a8 !important;
+}
+
+.quest-detail h4,
+.quest-reward__kicker {
+  color: #e2c58a !important;
+}
+
+.quest-chip--xp {
+  color: #d4adff !important;
+}
+
+.quest-objectives li.is-done {
+  color: #a9eb8e !important;
+}
+
+.settings-panel__row p {
+  color: #c9b996 !important;
+  font-size: clamp(9px, 2vw, 11px) !important;
+  line-height: 1.55 !important;
+}
+
+.settings-panel__danger h3,
+.settings-panel__warning {
+  color: #ff988a !important;
+}
+
+.settings-panel__body textarea[data-backup-text] {
+  min-height: 68px;
+  padding: 8px;
+  border: 2px solid #4a3c30;
+  background: #10121a;
+  color: #f4e6c6;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+/* ---------- Legibilidade & ergonomia no celular (clamp + alvos >= 44px) ---------- */
+@media (pointer: coarse), (max-width: 720px) {
+  .backpack-filters button {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 8px 6px;
+    font-size: clamp(7px, 2vw, 8px);
+  }
+
+  .bag-slot button:not(.bag-slot__pin):not(.bag-slot__look) {
+    min-height: 44px;
+    font-size: clamp(7px, 2vw, 8px);
+  }
+
+  .bag-slot__pin {
+    min-width: 34px;
+    min-height: 34px;
+    font-size: 14px;
+  }
+
+  .bag-slot__name {
+    font-size: clamp(8px, 2.2vw, 10px);
+  }
+
+  .bag-slot__info {
+    font-size: clamp(7px, 1.9vw, 9px);
+  }
+
+  .building-menu .building-menu__content button.item-icon-button {
+    width: 44px;
+    min-height: 44px;
+  }
+
+  .effects-panel__icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .quest-detail__text,
+  .quest-dialog__text p,
+  .quest-reward__text,
+  .item-info__description {
+    font-size: clamp(10px, 2.4vw, 12px) !important;
+    line-height: 1.65 !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .backpack-panel__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

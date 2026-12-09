@@ -13,7 +13,8 @@ export const VILLAGERS = Object.freeze([
       'Dizem que Eldoria tinha rios que curavam doenças...',
       'Na Noite das Cinzas, o céu ficou vermelho por três dias.',
       'Dica: descansar junto à fogueira cura e salva o jogo.',
-      'Cinco guardiões, cinco selos. Lembre-se disso, jovem.'
+      'Cinco guardiões, cinco selos. Lembre-se disso, jovem.',
+      'Na Vila do Velho Abeto, a Boticária Lívia prepara tônicos que curam até cansaço de viagem.'
     ]
   },
   {
@@ -93,7 +94,8 @@ export const VILLAGERS = Object.freeze([
       'Dica: o estoque do Mercado muda todo dia. Volte amanhã!',
       'Gente de preto comprando pedras antigas... isso não é comércio honesto.',
       'Dica: no nível 2 dá para vender o que sobra na mochila.',
-      'Um sol negro bordado no peito. Já viu um desses?'
+      'Um sol negro bordado no peito. Já viu um desses?',
+      'Lina Mercadora montou barraca na fronteira; cuidado com os bandidos do Capitão Malcor na estrada!'
     ]
   },
   {
@@ -123,7 +125,8 @@ export const VILLAGERS = Object.freeze([
       'Dica: armadilhas (tecla 4) prendem inimigos na frente do portão.',
       'Eu vi uma luz vermelha na mata. Igual à do seu fragmento.',
       'Dica: o Golem de Fogo só pode ser enfrentado depois da missão 95.',
-      'Ninguém passa por esta muralha sem eu ver.'
+      'Ninguém passa por esta muralha sem eu ver.',
+      'O Guardião de Durn contou sobre um Grifo Guardião vigiando um pico no Grande Deserto.'
     ]
   }
 ]);

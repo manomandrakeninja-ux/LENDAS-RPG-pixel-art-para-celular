@@ -8,7 +8,11 @@
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 14px max(14px, env(safe-area-inset-right)) 14px max(14px, env(safe-area-inset-left));
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
   background: rgba(10, 7, 4, 0.55);
 }
 
@@ -68,6 +72,10 @@
 .item-info__body {
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #8a6b43 #14161e;
   padding: 14px;
   border: 2px solid var(--parchment-edge);
   border-radius: 10px;
@@ -176,14 +184,14 @@
 .item-info__source button {
   grid-column: 1 / -1;
   justify-self: start;
-  min-height: 32px;
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 2px solid var(--gold-dark);
   border-radius: 7px;
   background: linear-gradient(#ffd977, var(--gold-2));
   box-shadow: 0 2px 0 var(--gold-dark);
   color: var(--ink);
-  font: 7px/1 var(--pixel-font);
+  font: 7px/1.2 var(--pixel-font);
   cursor: pointer;
 }
 
@@ -300,8 +308,8 @@
 .settings-button {
   position: absolute;
   z-index: 7;
-  top: 10px;
-  right: calc(var(--minimap-width, 180px) + max(8px, env(safe-area-inset-right)));
+  top: max(10px, env(safe-area-inset-top));
+  right: calc(var(--minimap-width, 180px) + max(14px, env(safe-area-inset-right)));
   display: grid;
   place-items: center;
   width: 48px;
@@ -358,7 +366,7 @@ body.is-phone .settings-button {
 .settings-panel__actions button {
   flex: 1 1 0;
   min-width: 88px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 8px;
   border: 2px solid #b49a74;
   border-radius: 8px;

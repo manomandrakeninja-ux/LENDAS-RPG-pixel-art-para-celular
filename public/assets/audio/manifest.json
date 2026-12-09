@@ -1,0 +1,214 @@
+{
+  "generatedAt": "2026-12-09T03:31:01.160Z",
+  "bgm": {
+    "bgm-village": {
+      "file": "bgm-village.wav",
+      "sr": 14700,
+      "duration": 11.429,
+      "bytes": 336044
+    },
+    "bgm-explore": {
+      "file": "bgm-explore.wav",
+      "sr": 14700,
+      "duration": 10,
+      "bytes": 294044
+    },
+    "bgm-boss": {
+      "file": "bgm-boss.wav",
+      "sr": 14700,
+      "duration": 8,
+      "bytes": 235244
+    }
+  },
+  "ambience": {
+    "amb-campfire": {
+      "file": "amb-campfire.wav",
+      "sr": 16000,
+      "duration": 4,
+      "bytes": 128044
+    }
+  },
+  "sfx": {
+    "sfx-swing": {
+      "file": "sfx/sfx-swing.wav",
+      "sr": 22050,
+      "duration": 0.21,
+      "bytes": 9306
+    },
+    "sfx-hit": {
+      "file": "sfx/sfx-hit.wav",
+      "sr": 22050,
+      "duration": 0.22,
+      "bytes": 9746
+    },
+    "sfx-crit": {
+      "file": "sfx/sfx-crit.wav",
+      "sr": 22050,
+      "duration": 0.46,
+      "bytes": 20330
+    },
+    "sfx-block": {
+      "file": "sfx/sfx-block.wav",
+      "sr": 22050,
+      "duration": 0.3,
+      "bytes": 13274
+    },
+    "sfx-parry": {
+      "file": "sfx/sfx-parry.wav",
+      "sr": 22050,
+      "duration": 0.54,
+      "bytes": 23858
+    },
+    "sfx-dodge": {
+      "file": "sfx/sfx-dodge.wav",
+      "sr": 22050,
+      "duration": 0.23,
+      "bytes": 10188
+    },
+    "sfx-special": {
+      "file": "sfx/sfx-special.wav",
+      "sr": 22050,
+      "duration": 0.62,
+      "bytes": 27386
+    },
+    "sfx-telegraph": {
+      "file": "sfx/sfx-telegraph.wav",
+      "sr": 22050,
+      "duration": 0.32,
+      "bytes": 14156
+    },
+    "sfx-enemy-defeat": {
+      "file": "sfx/sfx-enemy-defeat.wav",
+      "sr": 22050,
+      "duration": 0.42,
+      "bytes": 18566
+    },
+    "sfx-step-grass": {
+      "file": "sfx/sfx-step-grass.wav",
+      "sr": 22050,
+      "duration": 0.13,
+      "bytes": 5778
+    },
+    "sfx-step-stone": {
+      "file": "sfx/sfx-step-stone.wav",
+      "sr": 22050,
+      "duration": 0.11,
+      "bytes": 4896
+    },
+    "sfx-coin": {
+      "file": "sfx/sfx-coin.wav",
+      "sr": 22050,
+      "duration": 0.34,
+      "bytes": 15038
+    },
+    "sfx-collect": {
+      "file": "sfx/sfx-collect.wav",
+      "sr": 22050,
+      "duration": 0.28,
+      "bytes": 12392
+    },
+    "sfx-herb": {
+      "file": "sfx/sfx-herb.wav",
+      "sr": 22050,
+      "duration": 0.28,
+      "bytes": 12392
+    },
+    "sfx-pick": {
+      "file": "sfx/sfx-pick.wav",
+      "sr": 22050,
+      "duration": 0.23,
+      "bytes": 10188
+    },
+    "sfx-chest": {
+      "file": "sfx/sfx-chest.wav",
+      "sr": 22050,
+      "duration": 0.72,
+      "bytes": 31796
+    },
+    "sfx-craft": {
+      "file": "sfx/sfx-craft.wav",
+      "sr": 22050,
+      "duration": 0.66,
+      "bytes": 29150
+    },
+    "sfx-enhance-ok": {
+      "file": "sfx/sfx-enhance-ok.wav",
+      "sr": 22050,
+      "duration": 0.7,
+      "bytes": 30914
+    },
+    "sfx-enhance-fail": {
+      "file": "sfx/sfx-enhance-fail.wav",
+      "sr": 22050,
+      "duration": 0.42,
+      "bytes": 18566
+    },
+    "sfx-quest-accept": {
+      "file": "sfx/sfx-quest-accept.wav",
+      "sr": 22050,
+      "duration": 0.76,
+      "bytes": 33560
+    },
+    "sfx-quest-complete": {
+      "file": "sfx/sfx-quest-complete.wav",
+      "sr": 22050,
+      "duration": 1.12,
+      "bytes": 49436
+    },
+    "sfx-levelup": {
+      "file": "sfx/sfx-levelup.wav",
+      "sr": 22050,
+      "duration": 1.22,
+      "bytes": 53846
+    },
+    "sfx-achievement": {
+      "file": "sfx/sfx-achievement.wav",
+      "sr": 22050,
+      "duration": 0.88,
+      "bytes": 38852
+    },
+    "sfx-click": {
+      "file": "sfx/sfx-click.wav",
+      "sr": 22050,
+      "duration": 0.065,
+      "bytes": 2910
+    },
+    "sfx-deny": {
+      "file": "sfx/sfx-deny.wav",
+      "sr": 22050,
+      "duration": 0.19,
+      "bytes": 8424
+    },
+    "sfx-camera-swoosh": {
+      "file": "sfx/sfx-camera-swoosh.wav",
+      "sr": 22050,
+      "duration": 0.22,
+      "bytes": 9746
+    },
+    "sfx-roar": {
+      "file": "sfx/sfx-roar.wav",
+      "sr": 22050,
+      "duration": 1.15,
+      "bytes": 50758
+    },
+    "sfx-death": {
+      "file": "sfx/sfx-death.wav",
+      "sr": 22050,
+      "duration": 0.92,
+      "bytes": 40616
+    },
+    "sfx-dawn": {
+      "file": "sfx/sfx-dawn.wav",
+      "sr": 22050,
+      "duration": 0.84,
+      "bytes": 37088
+    },
+    "sfx-nightfall": {
+      "file": "sfx/sfx-nightfall.wav",
+      "sr": 22050,
+      "duration": 0.88,
+      "bytes": 38852
+    }
+  },
+  "totalBytes": 1675384
+}

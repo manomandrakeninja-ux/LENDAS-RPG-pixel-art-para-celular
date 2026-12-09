@@ -158,13 +158,24 @@ export class WorldMapOverlay {
     this.savedCenter = savedView?.center ?? null;
     this.lastMarkerCounts = { camp: 0, structures: 0, chests: 0, strongEnemies: 0, player: 0 };
 
-    this.handleClose = () => this.close();
+    this.handleClose = () => {
+      this.scene.audio?.playClick?.();
+      this.close();
+    };
     this.closeButton.addEventListener('click', this.handleClose);
     // Zoom: botões + e − ao lado do FECHAR e roda do mouse no mapa.
     this.zoomBar = document.getElementById('world-map-zoom') ?? this.createZoomBar();
     this.handleZoomClick = (event) => {
+      if (event.target.closest('button[data-map-center]')) {
+        this.scene.audio?.playClick?.();
+        this.centerOverride = null;
+        this.saveView();
+        this.render();
+        return;
+      }
       const button = event.target.closest('button[data-zoom]');
       if (!button) return;
+      this.scene.audio?.playClick?.();
       this.setZoom(this.zoomIndex + Number(button.dataset.zoom));
     };
     this.handleWheel = (event) => {
@@ -201,6 +212,44 @@ export class WorldMapOverlay {
     this.handleTouchEnd = (event) => {
       if (event.touches.length < 2) this.pinchStartDistance = 0;
     };
+    // Arrastar com mouse ou 1 dedo para mover o mapa quando ampliado (zoom > 1x).
+    this.dragState = null;
+    this.dragMoved = false;
+    this.handlePointerDown = (event) => {
+      if (!this.isOpen || this.zoomIndex === 0 || event.button === 2) return;
+      if (this.pinchStartDistance > 0) return;
+      const view = this.view();
+      this.dragState = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        centerX: view.left + view.width / 2,
+        centerY: view.top + view.height / 2
+      };
+      this.dragMoved = false;
+    };
+    this.handlePointerMove = (event) => {
+      if (!this.dragState || event.pointerId !== this.dragState.pointerId || this.pinchStartDistance > 0) return;
+      const dx = event.clientX - this.dragState.startX;
+      const dy = event.clientY - this.dragState.startY;
+      if (!this.dragMoved && Math.hypot(dx, dy) < 8) return;
+      this.dragMoved = true;
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const view = this.view();
+      const worldDx = (dx / rect.width) * view.width;
+      const worldDy = (dy / rect.height) * view.height;
+      this.centerOverride = {
+        x: Math.max(view.width / 2, Math.min(WORLD.width - view.width / 2, this.dragState.centerX - worldDx)),
+        y: Math.max(view.height / 2, Math.min(WORLD.height - view.height / 2, this.dragState.centerY - worldDy))
+      };
+      this.render();
+    };
+    this.handlePointerUp = (event) => {
+      if (!this.dragState || event.pointerId !== this.dragState.pointerId) return;
+      this.dragState = null;
+      if (this.dragMoved) this.saveView();
+    };
     this.zoomBar.addEventListener('click', this.handleZoomClick);
     // Cartão da região: tocar ou clicar no mapa mostra nome, nível, monstros, cavernas e portos.
     this.card = document.createElement('div');
@@ -209,8 +258,9 @@ export class WorldMapOverlay {
     this.card.hidden = true;
     this.root.append(this.card);
     this.handleCanvasClick = (event) => {
-      if (this.pinchMoved) {
+      if (this.pinchMoved || this.dragMoved) {
         this.pinchMoved = false;
+        this.dragMoved = false;
         return;
       }
       const rect = this.canvas.getBoundingClientRect();
@@ -247,6 +297,10 @@ export class WorldMapOverlay {
       }
     });
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     this.canvas.addEventListener('touchstart', this.handleTouchStart, { passive: false });
     this.canvas.addEventListener('touchmove', this.handleTouchMove, { passive: false });
     this.canvas.addEventListener('touchend', this.handleTouchEnd, { passive: false });
@@ -257,13 +311,15 @@ export class WorldMapOverlay {
     const bar = document.createElement('div');
     bar.id = 'world-map-zoom';
     bar.className = 'world-map__zoom';
-    bar.innerHTML = '<button type="button" data-zoom="-1" aria-label="Afastar">−</button><button type="button" data-zoom="1" aria-label="Aproximar">+</button>';
+    bar.innerHTML = '<button type="button" data-map-center aria-label="Centralizar no herói" title="Centralizar no herói">⌖</button><button type="button" data-zoom="-1" aria-label="Afastar">−</button><button type="button" data-zoom="1" aria-label="Aproximar">+</button>';
     this.closeButton.before(bar);
     return bar;
   }
 
   setZoom(index) {
     this.zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index));
+    if (this.zoomIndex === 0) this.centerOverride = null;
+    this.canvas?.classList.toggle('is-zoomed', this.zoomIndex > 0);
     this.saveView();
     this.render();
   }
@@ -733,6 +789,10 @@ export class WorldMapOverlay {
     this.closeButton.removeEventListener('click', this.handleClose);
     this.zoomBar?.removeEventListener('click', this.handleZoomClick);
     this.canvas.removeEventListener('wheel', this.handleWheel);
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     this.canvas.removeEventListener('touchstart', this.handleTouchStart);
     this.canvas.removeEventListener('touchmove', this.handleTouchMove);
     this.canvas.removeEventListener('touchend', this.handleTouchEnd);

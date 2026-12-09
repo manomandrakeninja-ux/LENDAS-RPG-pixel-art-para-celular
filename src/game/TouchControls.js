@@ -4,9 +4,26 @@
 // (?toque=0 esconde mesmo num celular).
 
 import { STICK_SIZES, loadSettings } from './Settings.js';
+import { COMBAT_CONFIG } from '../data/combat.js';
 
 const STICK_RADIUS = 44;
 const DEAD_ZONE = 0.15;
+const SPECIAL_COOLDOWN_MAX_MS = 4800;
+
+/** Calcula estado visual de recarga/vigor de um botão de ação mobile (lógica pura). */
+export function touchButtonReadiness({ cooldownMs = 0, maxCooldownMs = 1000, stamina = 100, staminaCost = 0 } = {}) {
+  const cooling = cooldownMs > 30;
+  const lowStamina = !cooling && staminaCost > 0 && stamina < staminaCost;
+  const progress = cooling && maxCooldownMs > 0 ? Math.min(1, Math.max(0, cooldownMs / maxCooldownMs)) : 0;
+  const labelSuffix = cooling ? `${(cooldownMs / 1000).toFixed(1)}s` : '';
+  return {
+    ready: !cooling && !lowStamina,
+    cooling,
+    lowStamina,
+    progress,
+    labelSuffix
+  };
+}
 
 export function detectTouchMode(win = typeof window === 'undefined' ? null : window) {
   if (!win) return { enabled: false, forced: false };
@@ -44,12 +61,19 @@ export class TouchControls {
     this.knob = document.getElementById('touch-stick-knob');
     this.campButton = document.getElementById('touch-camp');
     this.worldAction = document.getElementById('world-action');
+    this.dodgeButton = this.root?.querySelector('[data-touch="dodge"]') ?? null;
+    this.specialButton = this.root?.querySelector('[data-touch="special"]') ?? null;
     this.vector = { x: 0, y: 0 };
     this.stickPointer = null;
+    this.pressedPointers = new Map();
     this.dodgeQueued = false;
     this.suppressActionClickUntil = 0;
     this.visible = true;
     this.stickRadius = STICK_RADIUS;
+    this._lastCampVisible = null;
+    this._lastCampText = null;
+    this._lastDodgeState = null;
+    this._lastSpecialState = null;
 
     const mode = detectTouchMode();
     this.enabled = false;
@@ -81,10 +105,15 @@ export class TouchControls {
 
     for (const button of this.root.querySelectorAll('[data-touch]')) {
       this.listen(button, 'pointerdown', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
         event.preventDefault();
         this.scene.audio?.unlock();
+        this.markButtonPressed(button, event.pointerId);
         this.press(button.dataset.touch);
       });
+      this.listen(button, 'pointerup', (event) => this.releaseButtonPointer(event.pointerId));
+      this.listen(button, 'pointercancel', (event) => this.releaseButtonPointer(event.pointerId));
+      this.listen(button, 'lostpointercapture', (event) => this.releaseButtonPointer(event.pointerId));
     }
 
     // O botão de ação responde no toque (pointerdown), sem esperar o "click" do navegador,
@@ -93,7 +122,29 @@ export class TouchControls {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       this.suppressActionClickUntil = performance.now() + 700;
       this.scene.audio?.unlock();
-      if (!this.scene.overlayBlocked()) this.scene.attackNearby();
+      this.markButtonPressed(this.worldAction, event.pointerId);
+      if (!this.scene.overlayBlocked()) {
+        if ((this.scene.player?.attackCooldown ?? 0) > 0) {
+          this.scene.player?.bufferAction?.('attack');
+        } else {
+          this.scene.attackNearby();
+        }
+      }
+    });
+    this.listen(this.worldAction, 'pointerup', (event) => this.releaseButtonPointer(event.pointerId));
+    this.listen(this.worldAction, 'pointercancel', (event) => this.releaseButtonPointer(event.pointerId));
+    this.listen(window, 'pointerup', (event) => {
+      if (event.pointerId === this.stickPointer) this.resetStick();
+      this.releaseButtonPointer(event.pointerId);
+    });
+    this.listen(window, 'pointercancel', (event) => {
+      if (event.pointerId === this.stickPointer) this.resetStick();
+      this.releaseButtonPointer(event.pointerId);
+    });
+    // Evita joystick ou botão "preso" se o usuário trocar de aba/app ou puxar a barra de notificações.
+    this.listen(window, 'blur', () => this.resetAllInputs());
+    this.listen(document, 'visibilitychange', () => {
+      if (document.hidden) this.resetAllInputs();
     });
     this.listen(window, 'click', (event) => {
       if (performance.now() < this.suppressActionClickUntil && event.target.closest?.('#world-action')) {
@@ -117,14 +168,39 @@ export class TouchControls {
     document.body.classList.toggle('stick-right', right);
   }
 
+  markButtonPressed(button, pointerId) {
+    if (!button) return;
+    button.classList.add('is-pressed');
+    button.style.transform = 'scale(0.93)';
+    this.pressedPointers.set(pointerId, button);
+  }
+
+  releaseButtonPointer(pointerId) {
+    const button = this.pressedPointers.get(pointerId);
+    if (!button) return;
+    this.pressedPointers.delete(pointerId);
+    button.classList.remove('is-pressed');
+    button.style.transform = '';
+  }
+
+  resetAllInputs() {
+    this.resetStick();
+    this.dodgeQueued = false;
+    for (const button of this.pressedPointers.values()) {
+      button.classList.remove('is-pressed');
+      button.style.transform = '';
+    }
+    this.pressedPointers.clear();
+    this.scene.player?.inputBuffer?.clear?.();
+  }
+
   /** Volta para o modo computador (Configurações → Interface → Computador). */
   disable() {
     if (!this.enabled) return;
     for (const remove of this.listeners) remove();
     this.listeners = [];
     this.enabled = false;
-    this.resetStick();
-    this.dodgeQueued = false;
+    this.resetAllInputs();
     document.body.classList.remove('is-touch', 'stick-right');
     this.root.hidden = true;
     this.root.classList.remove('is-hidden');
@@ -133,8 +209,20 @@ export class TouchControls {
   }
 
   press(action) {
-    if (action === 'dodge') this.dodgeQueued = true;
-    else if (action === 'special') this.scene.specialAttack();
+    const player = this.scene.player;
+    if (action === 'dodge') {
+      if (player && (player.dodgeCooldown > 0 || player.dodgeTimer > 0)) {
+        player.bufferAction?.('dodge');
+      } else {
+        this.dodgeQueued = true;
+      }
+    } else if (action === 'special') {
+      if (player && player.specialCooldown > 0 && player.specialCooldown <= 240) {
+        player.bufferAction?.('special');
+      } else {
+        this.scene.specialAttack();
+      }
+    }
     else if (action === 'map') this.scene.worldMap.toggle();
     else if (action === 'bag') this.scene.toggleBackpack();
     else if (action === 'journal') this.scene.toggleJournal();
@@ -162,11 +250,12 @@ export class TouchControls {
   }
 
   onStickDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (this.stickPointer !== null) return;
     event.preventDefault();
     this.scene.audio?.unlock();
     this.stickPointer = event.pointerId;
-    this.zone.setPointerCapture?.(event.pointerId);
+    try { this.zone.setPointerCapture?.(event.pointerId); } catch {}
     const rect = this.zone.getBoundingClientRect();
     const half = this.base.offsetWidth / 2 || 56;
     const x = Math.min(Math.max(event.clientX - rect.left, half), rect.width - half);
@@ -184,6 +273,7 @@ export class TouchControls {
     const result = stickVector(event.clientX - this.origin.x, event.clientY - this.origin.y, this.stickRadius);
     this.vector = { x: result.x, y: result.y };
     this.knob.style.transform = `translate(${Math.round(result.knobX)}px, ${Math.round(result.knobY)}px)`;
+    this.base.classList.toggle('is-engaged', result.x !== 0 || result.y !== 0);
   }
 
   onStickUp(event) {
@@ -195,11 +285,27 @@ export class TouchControls {
     this.stickPointer = null;
     this.origin = null;
     this.vector = { x: 0, y: 0 };
-    this.knob.style.transform = '';
-    this.base.style.left = '';
-    this.base.style.top = '';
-    this.base.style.bottom = '';
-    this.base.classList.remove('is-active');
+    if (this.knob) this.knob.style.transform = '';
+    if (this.base) {
+      this.base.style.left = '';
+      this.base.style.top = '';
+      this.base.style.bottom = '';
+      this.base.classList.remove('is-active', 'is-engaged');
+    }
+  }
+
+  /** Aplica feedback visual de recarga/vigor no botão mobile apenas quando o estado muda (zero churn de DOM). */
+  syncActionButton(button, defaultLabel, state, cacheKey) {
+    if (!button) return;
+    const key = `${state.cooling ? 1 : 0}|${state.lowStamina ? 1 : 0}|${state.labelSuffix}`;
+    if (this[cacheKey] === key) return;
+    this[cacheKey] = key;
+    button.classList.toggle('is-cooling', state.cooling);
+    button.classList.toggle('is-low-stamina', state.lowStamina);
+    button.classList.toggle('is-ready', state.ready);
+    button.style.setProperty('--cd-pct', `${Math.round(state.progress * 100)}%`);
+    button.style.opacity = state.cooling ? '0.58' : state.lowStamina ? '0.68' : '';
+    button.textContent = state.cooling ? state.labelSuffix : defaultLabel;
   }
 
   // Chamado a cada quadro pela cena: esconde os controles quando um painel fullscreen está aberto.
@@ -209,18 +315,40 @@ export class TouchControls {
     if (visible !== this.visible) {
       this.visible = visible;
       this.root.classList.toggle('is-hidden', !visible);
-      if (!visible) {
-        this.resetStick();
-        this.dodgeQueued = false;
-      }
+      if (!visible) this.resetAllInputs();
     }
-    this.campButton.hidden = !(nearCamp || campOpen);
-    this.campButton.textContent = campOpen ? 'FECHAR' : 'ACAMP.';
+    const campVisible = Boolean(nearCamp || campOpen);
+    if (campVisible !== this._lastCampVisible) {
+      this._lastCampVisible = campVisible;
+      this.campButton.hidden = !campVisible;
+    }
+    const campText = campOpen ? 'FECHAR' : 'ACAMP.';
+    if (campText !== this._lastCampText) {
+      this._lastCampText = campText;
+      this.campButton.textContent = campText;
+    }
+    const player = this.scene.player;
+    if (visible && player) {
+      const dodgeCost = Math.round(COMBAT_CONFIG.dodgeStaminaCost * (this.scene.skills?.dodgeStaminaMultiplier?.() ?? 1));
+      this.syncActionButton(this.dodgeButton, 'ESQUIVA', touchButtonReadiness({
+        cooldownMs: player.dodgeCooldown ?? 0,
+        maxCooldownMs: COMBAT_CONFIG.dodgeCooldownMs,
+        stamina: player.stamina ?? 0,
+        staminaCost: dodgeCost
+      }), '_lastDodgeState');
+      this.syncActionButton(this.specialButton, 'ESPECIAL', touchButtonReadiness({
+        cooldownMs: player.specialCooldown ?? 0,
+        maxCooldownMs: SPECIAL_COOLDOWN_MAX_MS,
+        stamina: player.stamina ?? 0,
+        staminaCost: COMBAT_CONFIG.specialStaminaCost
+      }), '_lastSpecialState');
+    }
   }
 
   destroy() {
+    this.resetAllInputs();
     for (const remove of this.listeners) remove();
     this.listeners = [];
-    document.body.classList.remove('is-touch');
+    document.body.classList.remove('is-touch', 'stick-right');
   }
 }

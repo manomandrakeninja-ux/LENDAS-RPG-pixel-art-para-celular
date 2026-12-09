@@ -31,7 +31,7 @@ const DOWN = {
   layer: ['front', 'front', 'front', 'front', 'front', 'front', 'back', 'back', 'front', 'front', 'front', 'front'],
   // Arma nas costas: cabo sobre o ombro direito do herói (esquerda da tela), ponta na anca oposta.
   back: { grip: [20, 21], angle: 45, layer: 'back' },
-  walkBob: [0, -1, 0, -1]
+  walkBob: [-1, 0, -1, 0]
 };
 
 const RIGHT = {
@@ -41,7 +41,7 @@ const RIGHT = {
   // Nas folhas novas o ombro fica alguns pixels mais para a direita do quadro;
   // manter 24 fazia a espada escapar do corpo ao ser guardada de perfil.
   back: { grip: [29, 22], angle: 135, layer: 'back' },
-  walkBob: [0, -1, 0, -1]
+  walkBob: [-1, 0, -1, 0]
 };
 
 const mirrorPoint = ([x, y]) => [W1 - x, y];

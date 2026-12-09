@@ -2,6 +2,20 @@ import Phaser from 'phaser';
 import { ARC_FRAMES, ARC_SIZE, ARC_TONES, WAVE_FRAMES, WAVE_SIZE, WAVE_TONES, arcTonesFor, hexRgb, swingArcTone, waveTone } from '../art/light.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { worldTextFactor } from './worldText.js';
+import {
+  ensureVfxBurstAnims,
+  spawnArcaneVortex,
+  spawnElementalSlash,
+  spawnExplosion,
+  spawnFrostNova,
+  spawnFuryRing,
+  spawnHealBurst,
+  spawnLevelUpPillar,
+  spawnLightningStrike,
+  spawnParryBurst,
+  spawnPortalSwirl,
+  spawnPunchImpact
+} from './VfxBurst.js';
 
 const randomBetween = (min, max) => Math.random() * (max - min) + min;
 
@@ -23,8 +37,9 @@ function ensureSwingArc(scene, variant, ramp = ARC_TONES[variant]) {
     texture.add(frame, 0, frame * ARC_SIZE, 0, ARC_SIZE, ARC_SIZE);
   }
   context.putImageData(image, 0, 0);
+  texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
   texture.refresh();
-  scene.anims.create({ key, frames: [0, 1, 2, 3].map((frame) => ({ key, frame })), frameRate: 22, repeat: 0 });
+  scene.anims.create({ key, frames: [0, 1, 2, 3].map((frame) => ({ key, frame })), frameRate: 24, repeat: 0 });
   return key;
 }
 
@@ -47,6 +62,7 @@ function ensureWave(scene) {
     texture.add(frame, 0, frame * S, 0, S, S);
   }
   context.putImageData(image, 0, 0);
+  texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
   texture.refresh();
   scene.anims.create({ key, frames: Array.from({ length: WAVE_FRAMES }, (_, frame) => ({ key, frame })), frameRate: 20, repeat: 0 });
   return key;
@@ -63,6 +79,7 @@ function ensureParticle(scene, key, width, height, cells) {
     if (cell !== '.') image.data.set([...tones[Number(cell)], 255], (y * width + x) * 4);
   }));
   context.putImageData(image, 0, 0);
+  texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
   texture.refresh();
   return key;
 }
@@ -73,6 +90,7 @@ export class PixelEffects {
     this.leafTimer = 0;
     this.fireflyTimer = 0;
     this.damageTexts = [];
+    ensureVfxBurstAnims(scene);
 
     const spark = ensureParticle(scene, 'fx-spark3', 7, 7, [
       '...2...',
@@ -91,17 +109,43 @@ export class PixelEffects {
       '.122222.',
       '........'
     ]);
+    ensureParticle(scene, 'fx-crit-star', 11, 11, [
+      '.....2.....',
+      '.....1.....',
+      '.....1.....',
+      '....101....',
+      '...10001...',
+      '21100000112',
+      '...10001...',
+      '....101....',
+      '.....1.....',
+      '.....1.....',
+      '.....2.....'
+    ]);
     this.sparkEmitter = scene.add.particles(0, 0, spark, {
-      lifespan: { min: 150, max: 300 },
-      speed: { min: 45, max: 130 },
+      lifespan: { min: 140, max: 280 },
+      speed: { min: 55, max: 145 },
       angle: { min: 0, max: 360 },
       scale: 1,
       alpha: { start: 1, end: 0 },
       rotate: { min: 0, max: 360 },
-      gravityY: 150,
+      gravityY: 140,
       blendMode: Phaser.BlendModes.ADD,
       frequency: -1
     });
+
+    this._coneDeg = 0;
+    this.coneSparkEmitter = scene.add.particles(0, 0, spark, {
+      lifespan: { min: 130, max: 250 },
+      speed: { min: 90, max: 195 },
+      angle: () => this._coneDeg + randomBetween(-38, 38),
+      scale: { start: 1.1, end: 0.4 },
+      alpha: { start: 1, end: 0 },
+      gravityY: 90,
+      blendMode: Phaser.BlendModes.ADD,
+      frequency: -1
+    }).setDepth(OVERLAY_DEPTH + 4215);
+    scene.hudCamera?.ignore(this.coneSparkEmitter);
 
     this.dustEmitter = scene.add.particles(0, 0, dust, {
       lifespan: { min: 260, max: 460 },
@@ -139,7 +183,7 @@ export class PixelEffects {
   setProfile(profile) {
     this.particleScale = profile.particleScale ?? 1;
     const scale = this.particleScale;
-    for (const emitter of [this.sparkEmitter, this.dustEmitter]) {
+    for (const emitter of [this.sparkEmitter, this.coneSparkEmitter, this.dustEmitter]) {
       if (!emitter) continue;
       emitter.__emit ??= emitter.emitParticleAt.bind(emitter);
       emitter.emitParticleAt = scale >= 1
@@ -198,6 +242,7 @@ export class PixelEffects {
       .setRotation(angle)
       .setScale(size)
       .setBlendMode(Phaser.BlendModes.ADD);
+    slash.skipBillboard = true;
     this.scene.hudCamera?.ignore(slash);
     slash.play('slash-swing');
     this.scene.time.delayedCall(170, () => slash.destroy());
@@ -206,8 +251,10 @@ export class PixelEffects {
   /**
    * Rastro do golpe: meia-lua de 180° em volta da mão, acompanhando a espada (dourada no golpe final).
    * `look` é a aparência da arma (cores de destaque e do cabo): o arco ganha o tom do material (gelo azul, lava laranja...).
+   * Alterna a inversão vertical no 2º passo do combo para dar cadência de corte cruzado.
    */
-  spawnSwingTrail(x, y, angle, finisher = false, look = null) {
+  spawnSwingTrail(x, y, angle, finisher = false, look = null, comboStep = null) {
+    const step = comboStep ?? this.scene.comboStep ?? 0;
     const ramp = finisher ? ARC_TONES.finisher : arcTonesFor(look?.accent, look?.main);
     const variant = finisher ? 'finisher' : ramp === ARC_TONES.normal ? 'normal' : `tone-${ramp[2].slice(1)}`;
     const key = ensureSwingArc(this.scene, variant, ramp);
@@ -216,17 +263,115 @@ export class PixelEffects {
       .setOrigin(0.5)
       .setDepth(OVERLAY_DEPTH + 4205)
       .setRotation(angle)
-      .setScale(finisher ? 1.3 : 1);
+      .setFlipY(!finisher && step === 2)
+      .setScale(finisher ? 1.38 : step === 2 ? 1.08 : 1);
+    trail.skipBillboard = true;
     this.scene.hudCamera?.ignore(trail);
     trail.play(key);
-    this.scene.tweens.add({ targets: trail, alpha: 0, duration: 120, delay: 120, onComplete: () => trail.destroy() });
+    this.scene.tweens.add({ targets: trail, alpha: 0, duration: finisher ? 140 : 110, delay: 110, onComplete: () => trail.destroy() });
+    // Corte estilizado Nano Banana para encantamentos elementais ou golpe final do combo.
+    const enchant = this.scene.camp?.equipment?.activeEnchant;
+    const slashEl = enchant === 'fire' ? 'fire' : enchant === 'ice' ? 'frost' : enchant === 'vampire' ? 'void' : (finisher ? 'steel' : null);
+    if (slashEl) {
+      spawnElementalSlash(this.scene, x + Math.cos(angle) * 12, y - 10 + Math.sin(angle) * 8, angle, {
+        element: slashEl,
+        scale: finisher ? 1.22 : 0.95,
+        flipY: !finisher && step === 2
+      });
+    }
     // Poeira de 3 tons levantada pelo pé de apoio.
     this.dustEmitter.setParticleTint(0xcba36f);
-    this.dustEmitter.emitParticleAt(x - Math.cos(angle) * 4, y + 4, finisher ? 4 : 2);
+    this.dustEmitter.emitParticleAt(x - Math.cos(angle) * 4, y + 4, finisher ? 5 : 2);
+  }
+
+  /** Faíscas direcionais em pixel art seguindo o ângulo do golpe + estrela de impacto crítico. */
+  spawnDirectionalHit(x, y, angle, { tint = 0xffe0a0, count = 8, crit = false } = {}) {
+    if (this.coneSparkEmitter && Number.isFinite(angle)) {
+      this._coneDeg = Phaser.Math.RadToDeg(angle);
+      this.coneSparkEmitter.setParticleTint(tint);
+      this.coneSparkEmitter.emitParticleAt(x, y, count);
+    } else {
+      this.sparkEmitter.setParticleTint(tint);
+      this.sparkEmitter.emitParticleAt(x, y, count);
+    }
+    if (crit) {
+      const star = this.scene.add.image(x, y, 'fx-crit-star')
+        .setDepth(OVERLAY_DEPTH + 4220)
+        .setTint(tint)
+        .setScale(1.2)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.scene.hudCamera?.ignore(star);
+      this.scene.tweens.add({
+        targets: star,
+        scale: 2.3,
+        alpha: 0,
+        duration: 145,
+        ease: 'Quad.easeOut',
+        onComplete: () => star.destroy()
+      });
+    }
+  }
+
+  /** Clarão de bloqueio ou Aparar perfeito (Parry) com anel metálico e faíscas radiais. */
+  spawnParry(x, y, perfect = false) {
+    spawnParryBurst(this.scene, x, y, { perfect, scale: perfect ? 1.05 : 0.85 });
+    const tint = perfect ? 0xffe875 : 0xa9d8ff;
+    const ring = this.scene.add.image(x, y, 'vfx', 'ring-1')
+      .setDepth(OVERLAY_DEPTH + 4218)
+      .setScale(perfect ? 0.45 : 0.32)
+      .setTint(tint)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.scene.hudCamera?.ignore(ring);
+    this.scene.tweens.add({
+      targets: ring,
+      scale: perfect ? 1.55 : 0.95,
+      alpha: 0,
+      duration: perfect ? 260 : 180,
+      ease: 'Quad.easeOut',
+      onComplete: () => ring.destroy()
+    });
+    this.spawnHit(x, y, tint, perfect ? 14 : 7);
+    if (perfect) {
+      const star = this.scene.add.image(x, y, 'fx-crit-star')
+        .setDepth(OVERLAY_DEPTH + 4222)
+        .setTint(0xffffff)
+        .setScale(1.4)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.scene.hudCamera?.ignore(star);
+      this.scene.tweens.add({
+        targets: star,
+        scale: 2.6,
+        alpha: 0,
+        duration: 170,
+        ease: 'Quad.easeOut',
+        onComplete: () => star.destroy()
+      });
+    }
+  }
+
+  /** Efeito de Esquiva Perfeita: anel ciano rápido + faíscas de reflexo. */
+  spawnPerfectDodge(x, y) {
+    const ring = this.scene.add.image(x, y - 4, 'vfx', 'ring-0')
+      .setDepth(OVERLAY_DEPTH + 4212)
+      .setScale(0.4)
+      .setTint(0x7ff0ff)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.scene.hudCamera?.ignore(ring);
+    this.scene.tweens.add({
+      targets: ring,
+      scale: 1.35,
+      alpha: 0,
+      duration: 210,
+      ease: 'Quad.easeOut',
+      onComplete: () => ring.destroy()
+    });
+    this.sparkEmitter.setParticleTint(0x9bf4ff);
+    this.sparkEmitter.emitParticleAt(x, y - 6, 8);
   }
 
   /** Impacto: anel de choque, faíscas e lascas. */
-  spawnImpact(x, y, { tint = 0xffe0a0, strong = false } = {}) {
+  spawnImpact(x, y, { tint = 0xffe0a0, strong = false, angle = null } = {}) {
+    spawnPunchImpact(this.scene, x, y, { strong, scale: strong ? 1.05 : 0.9, tint: strong ? tint : null });
     const ring = this.scene.add.image(x, y, 'vfx', 'ring-1')
       .setDepth(OVERLAY_DEPTH + 4210)
       .setScale(0.3)
@@ -235,13 +380,33 @@ export class PixelEffects {
     this.scene.hudCamera?.ignore(ring);
     this.scene.tweens.add({
       targets: ring,
-      scale: strong ? 1.3 : 0.8,
+      scale: strong ? 1.35 : 0.82,
       alpha: 0,
-      duration: strong ? 280 : 200,
+      duration: strong ? 280 : 195,
       ease: 'Quad.easeOut',
       onComplete: () => ring.destroy()
     });
-    this.spawnHit(x, y, tint, strong ? 14 : 8);
+    if (angle !== null) {
+      this.spawnDirectionalHit(x, y, angle, { tint, count: strong ? 12 : 7, crit: strong });
+    } else {
+      this.spawnHit(x, y, tint, strong ? 14 : 8);
+      if (strong) {
+        const star = this.scene.add.image(x, y, 'fx-crit-star')
+          .setDepth(OVERLAY_DEPTH + 4220)
+          .setTint(tint)
+          .setScale(1.1)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.scene.hudCamera?.ignore(star);
+        this.scene.tweens.add({
+          targets: star,
+          scale: 2.1,
+          alpha: 0,
+          duration: 140,
+          ease: 'Quad.easeOut',
+          onComplete: () => star.destroy()
+        });
+      }
+    }
     this.dustEmitter.setParticleTint(0xb8a982);
     this.dustEmitter.emitParticleAt(x, y + 6, strong ? 5 : 3);
   }
@@ -257,7 +422,10 @@ export class PixelEffects {
   /** Grito (Z): anel roxo expansivo até o alcance + clarão violeta no centro. */
   spawnShout(x, y, radius = 300) {
     const scene = this.scene;
+    spawnArcaneVortex(scene, x, y, { scale: 1.35, duration: 540 });
+    spawnFuryRing(scene, x, y, { scale: 1.45 });
     const graphics = scene.add.graphics().setDepth(OVERLAY_DEPTH + 4195);
+    graphics.skipBillboard = true;
     scene.hudCamera?.ignore(graphics);
     let r = 24;
     const step = () => {
@@ -286,11 +454,13 @@ export class PixelEffects {
   /** Especial: onda de choque de 3 tons que corre até o alcance, clarão no centro e faíscas para fora. */
   spawnSpecial(x, y) {
     const scene = this.scene;
+    spawnPunchImpact(scene, x, y - 4, { strong: true, scale: 1.3, tint: 0xffd76b });
     const key = ensureWave(scene);
     const wave = scene.add.sprite(x, y + 2, key, 0)
       .setOrigin(0.5)
       .setDepth(OVERLAY_DEPTH + 4190)
       .setBlendMode(Phaser.BlendModes.ADD);
+    wave.skipBillboard = true;
     scene.hudCamera?.ignore(wave);
     wave.play(key);
     scene.tweens.add({ targets: wave, alpha: 0, delay: 220, duration: 100, onComplete: () => wave.destroy() });
@@ -354,24 +524,35 @@ export class PixelEffects {
       this.damageTexts.push(label);
     }
     label.active = true;
-    const crit = tint === '#ffe28a';
+    const isNumeric = typeof amount === 'number';
+    const crit = tint === '#ffe28a' || tint === '#ffd76b' || tint === '#ffe875';
     // Câmera afastada: o texto cresce para continuar legível (zoom 2 ou mais = tamanho normal).
     const boost = worldTextFactor(this.scene) * 0.75;
+    const camRot = this.scene.cameras?.main?.rotation ?? 0;
+    const scatterX = randomBetween(-8, 8);
+    const startX = x + scatterX;
+    const startY = y - 18;
+    // Mantém o texto sempre em pé mesmo com a câmera rotacionada.
+    const upX = Math.sin(camRot);
+    const upY = -Math.cos(camRot);
+    const rise = crit ? 30 : 24;
     label.text
-      .setText(crit ? `${amount}!` : String(amount))
-      .setPosition(x + randomBetween(-4, 4), y - 18)
+      .setText(crit && isNumeric ? `${amount}!` : String(amount))
+      .setPosition(startX, startY)
+      .setRotation(-camRot)
       .setAlpha(1)
-      .setScale((crit ? 1.9 : 1.4) * boost)
+      .setScale((crit ? 2.05 : 1.4) * boost)
       .setVisible(true)
       .setColor(tint);
-    // Salta ao aparecer e depois sobe sumindo.
-    this.scene.tweens.add({ targets: label.text, scale: (crit ? 1.3 : 1) * boost, duration: 120, ease: 'Back.out' });
+    // Salta ao aparecer e depois sobe na vertical da tela sumindo.
+    this.scene.tweens.add({ targets: label.text, scale: (crit ? 1.35 : 1) * boost, duration: 120, ease: 'Back.out' });
     this.scene.tweens.add({
       targets: label.text,
-      y: y - 44,
+      x: startX + upX * rise + scatterX * 0.4,
+      y: startY + upY * rise,
       alpha: 0,
-      delay: 120,
-      duration: 560,
+      delay: crit ? 150 : 120,
+      duration: crit ? 620 : 540,
       ease: 'Quad.easeOut',
       onComplete: () => {
         label.active = false;
@@ -394,6 +575,7 @@ export class PixelEffects {
   spawnDeath(x, y, tint = 0xb4d27c) {
     this.dustEmitter.setParticleTint(tint);
     this.dustEmitter.emitParticleAt(x, y, 14);
+    spawnExplosion(this.scene, x, y - 6, { scale: 0.82 });
     this.spawnImpact(x, y, { tint: 0xffe2a0, strong: true });
     // Brilhos subindo (a "alma" da criatura).
     this.fireflyEmitter.emitParticleAt(x, y - 6, 6);
@@ -402,7 +584,9 @@ export class PixelEffects {
   /** Redemoinho azul (só visual) no lugar onde um monstro vai nascer. */
   spawnSwirl(x, y, duration = 600) {
     const scene = this.scene;
+    spawnArcaneVortex(scene, x, y, { duration, scale: 0.92 });
     const graphics = scene.add.graphics().setPosition(x, y).setDepth(y + 20);
+    graphics.skipBillboard = true;
     scene.hudCamera?.ignore(graphics);
     const state = { t: 0 };
     scene.tweens.add({
@@ -428,9 +612,34 @@ export class PixelEffects {
   }
 
   spawnHeal(x, y) {
+    spawnHealBurst(this.scene, x, y);
     this.dustEmitter.setParticleTint(0x9ed47a);
     this.dustEmitter.emitParticleAt(x, y, 8);
     this.spawnHit(x, y, 0xa9e28a, 5);
+  }
+
+  spawnExplosion(x, y, options = {}) {
+    return spawnExplosion(this.scene, x, y, options);
+  }
+
+  spawnFrostNova(x, y, options = {}) {
+    return spawnFrostNova(this.scene, x, y, options);
+  }
+
+  spawnLightning(x, y, options = {}) {
+    return spawnLightningStrike(this.scene, x, y, options);
+  }
+
+  spawnLevelUp(x, y, options = {}) {
+    return spawnLevelUpPillar(this.scene, x, y, options);
+  }
+
+  spawnFuryRing(x, y, options = {}) {
+    return spawnFuryRing(this.scene, x, y, options);
+  }
+
+  spawnPortal(x, y, options = {}) {
+    return spawnPortalSwirl(this.scene, x, y, options);
   }
 
   /** Poeira do passo ao andar/correr (montado levanta mais). */

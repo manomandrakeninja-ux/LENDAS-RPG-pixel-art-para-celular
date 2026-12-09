@@ -7,8 +7,9 @@ const MIN_VISIBLE_MS = 1400;
 
 // Dicas exibidas no splash enquanto carrega (uma a cada 4 s).
 const TIPS = [
-  'M: mapa do mundo — Shift+clique marca um waypoint com seta verde na tela.',
-  'Estradas de terra batida dejan 30% mais rápidas; o lodo deixa 38% mais lento.',
+  'M: mapa do mundo — arraste quando ampliado ou Shift+clique para marcar um waypoint verde.',
+  'Use a bússola no topo (ou , / . e 0 no teclado) para girar a câmera e ver outros ângulos.',
+  'Estradas de terra batida deixam 30% mais rápido; o lodo deixa 38% mais lento.',
   'Placas de estrada (🪧) dizem para onde fica o destino e a quantos metros.',
   'Viajantes nas estradas dão 1 presente por dia; depois vendem poções e comida.',
   'Nos vilarejos dá para conversar, comprar na lojinha e dormir na cama até amanhecer.',

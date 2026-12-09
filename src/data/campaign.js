@@ -162,7 +162,9 @@ export const RARE_SHOP = [
   { id: 'vigor', name: 'Poção de Vigor', price: 25, items: { staminaPotion: 1 } },
   { id: 'crystal', name: 'Cristal Azul', price: 30, items: { crystal: 1 } },
   { id: 'fabric', name: 'Tecido', price: 12, items: { fabric: 2 } },
-  { id: 'magma', name: 'Núcleo de Magma', price: 70, items: { magmaCore: 1 } }
+  { id: 'magma', name: 'Núcleo de Magma', price: 70, items: { magmaCore: 1 } },
+  { id: 'boticaPack', name: 'Poção Forte da Botica', price: 38, items: { potionStrong: 1 } },
+  { id: 'moonherbPack', name: 'Maço de Ervas Lunares', price: 22, items: { moonherb: 2 } }
 ];
 
 // Couro: lobos e javalis às vezes deixam couro ao serem derrotados.
@@ -295,7 +297,13 @@ export const LORE = {
   documentos: { title: 'Mensagens Interceptadas', text: 'Ordens do Exército Corrompido: "Recuperem os selos antes do viajante. O Mestre precisa sair da montanha."' },
   golem: { title: 'A Verdade do Golem', text: 'O Golem de Fogo não é o inimigo. Ele foi criado para aprisionar uma entidade ancestral, o Devorador de Mundos, que os reis despertaram.' },
   coracao: { title: 'O Coração Adormecido', text: 'Com os cinco selos, o núcleo pode ser estabilizado. Mas o Golem, enfraquecido por séculos, perdeu o controle e ataca tudo ao redor.' },
-  amanhecer: { title: 'O Amanhecer de Eldoria', text: 'O ritual se completa. As cinzas assentam, e o sol volta a nascer sobre Eldoria.' }
+  amanhecer: { title: 'O Amanhecer de Eldoria', text: 'O ritual se completa. As cinzas assentam, e o sol volta a nascer sobre Eldoria.' },
+  boticaLivia: { title: 'A Botica de Lívia', text: 'Mesmo com o telhado castigado pelas tempestades, a botica de Lívia nunca fechou as portas. Seus frascos de ervas frescas mantêm de pé os guardas e viajantes da praça.' },
+  feiraLina: { title: 'As Barracas de Lina Mercadora', text: 'Sob toldos listrados de vermelho, azul e verde, Lina reúne frutas, tecidos e notícias de todas as estradas. Onde há feira acesa, a vila não cede ao medo.' },
+  velhoAbeto: { title: 'O Velho Abeto da Praça', text: 'Plantado na fundação do povoado, o Velho Abeto ganha fitas e lanternas a cada vitória dos moradores. Sob sua sombra, o Vigia da Ordem afixa os contratos da fronteira.' },
+  portalRunico: { title: 'O Arco Dourado', text: 'Perto do poço antigo ergue-se um arco de pedra com espirais douradas. Os anciãos dizem que ele ligava as cidades de Eldoria antes da Noite das Cinzas.' },
+  capitaoMalcor: { title: 'O Reduto de Malcor', text: 'Capitão Malcor transformou um antigo forte na Floresta Antiga em quartel de contrabando. Com sua queda, as rotas até a Vila do Velho Abeto voltam a ser seguras.' },
+  grifoPortal: { title: 'Asas Sobre o Portal Dourado', text: 'O Grifo Guardião protegia a âncora gêmea do portal no alto do Grande Deserto. Acertado o equilíbrio das runas, o arco da vila voltou a brilhar em paz.' }
 };
 
 export const SEALS = {
@@ -730,13 +738,21 @@ export const DAILY_TEMPLATES = [
   { id: 'colheita', title: 'Colheita do dia', objective: o.harvest('any', 3), rewards: { xp: 60, coins: 25 } },
   { id: 'ajuda', title: 'Ajudar os moradores', objective: o.deliver('food', 4), rewards: { xp: 70, coins: 35 } },
   { id: 'baus', title: 'Explorador do dia', objective: o.structure('chest', 1), rewards: { xp: 80, coins: 30 } },
-  { id: 'vigilia', title: 'Vigília noturna', objective: o.kill('any', 4, 'noite'), rewards: { xp: 90, coins: 40 } }
+  { id: 'vigilia', title: 'Vigília noturna', objective: o.kill('any', 4, 'noite'), rewards: { xp: 90, coins: 40 } },
+  { id: 'botica', title: 'Pedido da Boticária Lívia', objective: o.deliver('herbs', 5), rewards: { xp: 75, coins: 35 } },
+  { id: 'mercadora', title: 'Caixas da Mercadora Lina', objective: o.deliver('fabric', 3), rewards: { xp: 80, coins: 40 } },
+  { id: 'bandidos', title: 'Patrulha contra Bandidos', objective: o.kill('bandit', 4), rewards: { xp: 105, coins: 45 } },
+  { id: 'cavaleiros', title: 'Ronda dos Cavaleiros Corrompidos', objective: o.kill('knight', 3), rewards: { xp: 125, coins: 55 } },
+  { id: 'abeto', title: 'Lanternas do Velho Abeto', objective: o.craft('torch', 2), rewards: { xp: 70, coins: 30 } }
 ];
 
 // Depois da campanha: desafios lendários entram no sorteio das diárias.
 export const LEGENDARY_DAILY_TEMPLATES = [
   { id: 'elites', title: 'Desafio lendário: elites', objective: o.kill('elite', 3), rewards: { xp: 200, coins: 120 } },
-  { id: 'grande-caca', title: 'Desafio lendário: grande caçada', objective: o.kill('any', 20), rewards: { xp: 220, coins: 120 } }
+  { id: 'grande-caca', title: 'Desafio lendário: grande caçada', objective: o.kill('any', 20), rewards: { xp: 220, coins: 120 } },
+  { id: 'sentinelas', title: 'Desafio lendário: Sentinelas das Brasas', objective: o.kill('emberKnight', 4), rewards: { xp: 260, coins: 150 } },
+  { id: 'golens', title: 'Desafio lendário: Golens Rúnicos', objective: o.kill('golem', 3), rewards: { xp: 250, coins: 145 } },
+  { id: 'cacada-malcor', title: 'Desafio lendário: Reduto de Malcor', objective: o.kill('banditBoss', 1), rewards: { xp: 340, coins: 210 } }
 ];
 
 export const DAILY_UNLOCK_MISSION = 10;

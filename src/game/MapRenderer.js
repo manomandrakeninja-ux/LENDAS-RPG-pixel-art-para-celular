@@ -23,6 +23,8 @@ export class MapRenderer {
     this.fog.width = MAP_WIDTH;
     this.fog.height = MAP_HEIGHT;
     this.lastRevealed = -1;
+    this.drawnFogCells = new Set();
+    this.fogBrush = null;
     this.drawTerrain();
   }
 
@@ -109,28 +111,74 @@ export class MapRenderer {
     }
   }
 
-  /** Névoa: nuvens claras onde ainda não foi explorado, com bordas suaves. */
+  /** Carimbo radial pré-calculado para recortar a névoa sem recriar gradientes a cada célula. */
+  ensureFogBrush(cell) {
+    if (this.fogBrush && this.fogBrushCell === cell) return this.fogBrush;
+    const radius = Math.ceil(cell * 1.1);
+    const size = radius * 2;
+    const brush = document.createElement('canvas');
+    brush.width = size;
+    brush.height = size;
+    const ctx = brush.getContext('2d');
+    const gradient = ctx.createRadialGradient(radius, radius, cell * 0.2, radius, radius, cell * 1.05);
+    gradient.addColorStop(0, 'rgba(0,0,0,1)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
+    this.fogBrush = brush;
+    this.fogBrushCell = cell;
+    this.fogBrushRadius = radius;
+    return brush;
+  }
+
+  /** Névoa: nuvens claras onde ainda não foi explorado, com recorte incremental sem alocar arrays. */
   updateFog() {
-    const cells = this.scene.world?.getRevealedCells?.() ?? [];
-    if (cells.length === this.lastRevealed) return false;
-    this.lastRevealed = cells.length;
+    const world = this.scene.world;
+    const revealedSet = world?.revealedCells;
+    const total = revealedSet ? revealedSet.size : (world?.getRevealedCells?.().length ?? 0);
+    if (total === this.lastRevealed) return false;
+
     const context = this.fog.getContext('2d');
-    context.globalCompositeOperation = 'source-over';
-    context.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
-    // Névoa como nuvens de pergaminho (camada pintada uma vez), não um véu preto.
-    if (!this.clouds) this.clouds = paintClouds(MAP_WIDTH, MAP_HEIGHT);
-    context.drawImage(this.clouds, 0, 0);
-    context.globalCompositeOperation = 'destination-out';
     const cell = (WORLD.tileSize * 2) / MAP_SCALE;
-    for (const { column, row } of cells) {
-      const cx = (column + 0.5) * cell;
-      const cy = (row + 0.5) * cell;
-      const gradient = context.createRadialGradient(cx, cy, cell * 0.2, cx, cy, cell * 1.05);
-      gradient.addColorStop(0, 'rgba(0,0,0,1)');
-      gradient.addColorStop(1, 'rgba(0,0,0,0)');
-      context.fillStyle = gradient;
-      context.fillRect(cx - cell * 1.1, cy - cell * 1.1, cell * 2.2, cell * 2.2);
+    const brush = this.ensureFogBrush(cell);
+    const radius = this.fogBrushRadius;
+
+    // Primeira pintura ou reset do mapa (menos células reveladas que antes): repinta a base de nuvens.
+    const fullReset = this.lastRevealed < 0 || total < this.drawnFogCells.size;
+    if (fullReset) {
+      this.drawnFogCells.clear();
+      context.globalCompositeOperation = 'source-over';
+      context.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+      if (!this.clouds) this.clouds = paintClouds(MAP_WIDTH, MAP_HEIGHT);
+      context.drawImage(this.clouds, 0, 0);
     }
+
+    this.lastRevealed = total;
+    context.globalCompositeOperation = 'destination-out';
+
+    if (revealedSet) {
+      for (const key of revealedSet) {
+        if (this.drawnFogCells.has(key)) continue;
+        this.drawnFogCells.add(key);
+        const comma = key.indexOf(',');
+        const column = Number(key.slice(0, comma));
+        const row = Number(key.slice(comma + 1));
+        const cx = (column + 0.5) * cell;
+        const cy = (row + 0.5) * cell;
+        context.drawImage(brush, cx - radius, cy - radius);
+      }
+    } else {
+      const cells = world?.getRevealedCells?.() ?? [];
+      for (const { column, row } of cells) {
+        const key = `${column},${row}`;
+        if (this.drawnFogCells.has(key)) continue;
+        this.drawnFogCells.add(key);
+        const cx = (column + 0.5) * cell;
+        const cy = (row + 0.5) * cell;
+        context.drawImage(brush, cx - radius, cy - radius);
+      }
+    }
+
     context.globalCompositeOperation = 'source-over';
     return true;
   }

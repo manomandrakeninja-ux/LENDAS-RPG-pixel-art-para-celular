@@ -40,11 +40,12 @@
 
 .world-map__zoom {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   margin-left: auto;
 }
 
 .world-map__zoom button {
+  min-width: 48px;
   width: 48px;
   font-size: 14px;
 }
@@ -56,11 +57,22 @@
   box-shadow: 0 0 0 3px #1a120d, 0 14px 30px rgba(0, 0, 0, 0.55);
 }
 
+.world-map__canvas.is-zoomed {
+  cursor: grab;
+}
+
+.world-map__canvas.is-zoomed:active {
+  cursor: grabbing;
+}
+
 .world-map__legend {
   border: 2px solid #c9a76b;
   border-radius: 12px;
   background: linear-gradient(var(--parchment), var(--parchment-2));
   color: var(--ink);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .world-map__legend-mark {

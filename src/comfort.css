@@ -2,12 +2,12 @@
 
 .effects-panel {
   position: absolute;
-  left: 20px;
+  left: max(16px, env(safe-area-inset-left));
   top: 160px;
   z-index: 6;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
   max-width: 220px;
 }
 
@@ -19,14 +19,16 @@
 .effects-panel__icon {
   display: grid;
   justify-items: center;
-  min-width: 30px;
-  padding: 2px 3px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 3px 5px;
   border: 2px solid #d7bf83;
-  background: #26392dee;
-  box-shadow: 2px 2px 0 #101a16;
+  background: rgba(22, 27, 36, 0.92);
+  box-shadow: 2px 2px 0 #0b0a10;
   color: #fff1ce;
   font: 8px var(--pixel-font);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .effects-panel__icon b {
@@ -77,12 +79,12 @@
 .region-card {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
   z-index: 3;
   display: grid;
   gap: 5px;
   width: min(92%, 420px);
-  padding: 10px 12px;
+  padding: 12px 14px;
   transform: translateX(-50%);
   border: 2px solid #c9a76b;
   border-radius: 10px;
@@ -109,27 +111,32 @@
   position: absolute;
   top: 4px;
   right: 6px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   font: 12px var(--pixel-font);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .region-card__actions {
   display: flex;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .region-card__actions button {
   flex: 1;
-  padding: 7px 4px;
+  min-height: 44px;
+  padding: 8px 6px;
   border: 2px solid #6b4a2a;
   border-radius: 7px;
   background: #7a5434;
   color: #ffe9c4;
   font: 9px var(--pixel-font);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .region-card__actions button[data-travel-go] {

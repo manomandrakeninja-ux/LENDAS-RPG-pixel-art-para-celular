@@ -91,8 +91,10 @@ export class EnemyDirector {
       camp: this.scene.camp,
       // O raio protegido pela Fogueira cresce com o nível dela.
       safeZoneRadius: this.scene.camp?.protectRadius ?? SPAWNING_CONFIG.safeZoneRadius,
-      raid: this.scene.raid
+      raid: this.scene.raid,
+      peers: this.enemies
     };
+    this.assignFlankSlots(player);
     this.updateEnemies(delta, player, context);
 
     // Com a câmera afastada a tela mostra mais mundo: nascer/sumir sempre fora da área visível.
@@ -105,6 +107,31 @@ export class EnemyDirector {
       const wrongPhase = enemy.definition.period === 'night' && period === 'day';
       const wrongPhaseFar = wrongPhase && playerDistance > Math.max(320, reach + 40);
       if (playerDistance > despawnDistance || wrongPhaseFar) this.remove(enemy);
+    }
+  }
+
+  /** Distribui slots de flanco entre inimigos corpo a corpo em perseguição para cercarem sem empilhar. */
+  assignFlankSlots(player) {
+    if (!player) return;
+    this._chasers ??= [];
+    this._chasers.length = 0;
+    for (let i = 0; i < this.enemies.length; i += 1) {
+      const e = this.enemies[i];
+      if (!e || !e.active || e.dead || e.definition?.ranged || e.isRaider) continue;
+      if (e.state === 'chase') {
+        e._distSqTmp = (e.x - player.x) ** 2 + (e.y - player.y) ** 2;
+        this._chasers.push(e);
+      } else {
+        e.flankSlot = 0;
+        e.flankTotal = 1;
+      }
+    }
+    const count = this._chasers.length;
+    if (count === 0) return;
+    if (count > 1) this._chasers.sort((a, b) => a._distSqTmp - b._distSqTmp);
+    for (let i = 0; i < count; i += 1) {
+      this._chasers[i].flankSlot = i;
+      this._chasers[i].flankTotal = count;
     }
   }
 

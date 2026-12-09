@@ -19,12 +19,18 @@ const defs = [
   ...T('raids', [1, 3, 10], (n) => `Repelir ${n} ataque${n > 1 ? 's' : ''} ao acampamento`, ['Defensor do Vale', 'Guardião das Muralhas', 'Muralha Inabalável']),
   ...T('arena', [5, 10, 25, 50], (n) => `Chegar à onda ${n} da arena`, ['Gladiador', 'Desafiante', 'Campeão da Arena', 'Lenda da Arena']),
   ...T('rebirths', [1, 3, 5, 10], (n) => `Renascer ${n} vez${n > 1 ? 'es' : ''}`, ['Renascido', 'Imortal', 'Alma Antiga', 'Eterno']),
-  ...T('friends', [1, 3, 8], (n) => `Jogar em LAN com ${n} amigo${n > 1 ? 's' : ''} ao mesmo tempo`, ['Não Tão Sozinho', 'Dupla Dinâmica', 'Excursão Completa'])
+  ...T('friends', [1, 3, 8], (n) => `Jogar em LAN com ${n} amigo${n > 1 ? 's' : ''} ao mesmo tempo`, ['Não Tão Sozinho', 'Dupla Dinâmica', 'Excursão Completa']),
+  // Novas (Crônicas da Praça & Fronteira): curiosidades, chefes, diárias, coleta e defesa.
+  ...T('curiosities', [5, 10, 20], (n) => `Descobrir ${n} curiosidades pelo mundo`, ['Andarilho Curioso', 'Caçador de Relíquias', 'Guardião dos Segredos']),
+  ...T('bosses', [50, 100], (n) => `Derrotar ${n} chefes`, ['Carrasco de Lendas', 'Algoz do Portal']),
+  ...T('dailies', [60, 100], (n) => `Concluir ${n} missões diárias`, ['Patrono da Vila', 'Pilar de Eldoria']),
+  ...T('gathered', [10000], (n) => `Coletar ${n} recursos`, ['Provedor da Fronteira']),
+  ...T('raids', [25], (n) => `Repelir ${n} ataques ao acampamento`, ['Bastião da Ordem'])
 ].map((a, i) => Object.freeze({ ...a, id: `ach${i + 1}` }));
 
 export const ACHIEVEMENTS = Object.freeze(defs);
 export const ACHIEVEMENT_BY_ID = Object.freeze(Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a])));
-export const STAT_IDS = Object.freeze(['kills', 'bosses', 'coins', 'gathered', 'enhances', 'maxEnhance', 'dailies', 'deaths', 'raids']);
+export const STAT_IDS = Object.freeze(['kills', 'bosses', 'coins', 'gathered', 'enhances', 'maxEnhance', 'dailies', 'deaths', 'raids', 'curiosities']);
 
 /** Meta numérica de uma conquista ('all' vira o total do bestiário). */
 export function goalOf(achievement, ctx = {}) {

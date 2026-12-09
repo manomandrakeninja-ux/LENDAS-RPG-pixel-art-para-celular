@@ -195,7 +195,10 @@ export class RegionWorld {
     this.overlayLayer2?.setVisible(!light);
   }
 
-  /** Caminhos do Vale: atlas dual-grid; cada vértice escolhe o quadro pela máscara dos 4 quadrantes (célula é caminho). */
+  /**
+   * Caminhos do Vale: atlas dual-grid; recorta a grama de fundo antiga para transparente (deixando a
+   * grama nova do grass-sheet aparecer sem emenda retangular!) e acrescenta uma borda de barranco nítida.
+   */
   buildValePaths(map) {
     const scene = this.scene;
     const { cols, rows } = this.grid;
@@ -206,9 +209,10 @@ export class RegionWorld {
       if (!byMask.has(frame.mask)) byMask.set(frame.mask, []);
       byMask.get(frame.mask).push(frame.index);
     }
+    const cleanKey = this.buildAlphaValePaths();
     const pathCells = this.layout.paths;
     const isPath = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && pathCells[r * cols + c] === 1;
-    const tileset = map.addTilesetImage('vale-paths', 'vale-paths', TILE, TILE, 0, 0, PATHS_GID);
+    const tileset = map.addTilesetImage('vale-paths', cleanKey, TILE, TILE, 0, 0, PATHS_GID);
     // Vértice (vc, vr): quadrantes TL = célula (vc-1, vr-1), TR = (vc, vr-1), BL = (vc-1, vr), BR = (vc, vr).
     // A camada fica deslocada meio ladrilho para o quadro ficar centrado no vértice.
     const layer = map.createBlankLayer('paths', tileset).setDepth(-998.8).setPosition(-TILE / 2, -TILE / 2);
@@ -225,28 +229,60 @@ export class RegionWorld {
     this.buildValeFinish(pathCells, cols, rows);
   }
 
-  /** Franja de acabamento (vale-finish v04): cada vértice de borda recebe o quadro da sua máscara, deslocado 8 px. */
-  buildValeFinish(pathCells, cols, rows) {
+  /** Remove o fundo verde opaco de vale-paths para eliminar a emenda quadrada sobre a grama Wang nova. */
+  buildAlphaValePaths() {
     const scene = this.scene;
-    const finish = scene.cache.json.get('vale-finish-index')?.frames;
-    if (!finish || !scene.textures.exists('vale-finish')) return;
-    const isPath = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && pathCells[r * cols + c] === 1;
-    const group = [];
-    for (let vr = 0; vr < rows; vr += 1) {
-      for (let vc = 0; vc < cols; vc += 1) {
-        const mask = (isPath(vc - 1, vr - 1) ? 1 : 0) | (isPath(vc, vr - 1) ? 2 : 0) | (isPath(vc - 1, vr) ? 4 : 0) | (isPath(vc, vr) ? 8 : 0);
-        if (!mask || mask === 15) continue;
-        const variant = Math.floor(hash(vc, vr, 91) * 2);
-        const frame = finish[`finish-m${String(mask).padStart(2, '0')}-v${variant}`]?.frame;
-        if (!frame) continue;
-        const image = scene.add.image(vc * TILE - 32, vr * TILE - 32, 'vale-finish').setOrigin(0, 0).setDepth(-998.7);
-        image.setCrop(frame.x, frame.y, frame.w, frame.h);
-        image.setPosition(vc * TILE - 32, vr * TILE - 32);
-        group.push(image);
+    const outKey = 'vale-paths-alpha';
+    if (scene.textures.exists(outKey)) return outKey;
+    const source = scene.textures.get('vale-paths').getSourceImage();
+    const w = source.width;
+    const h = source.height;
+    const texture = scene.textures.createCanvas(outKey, w, h);
+    const ctx = texture.getContext();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(source, 0, 0);
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const dirt = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i += 1) {
+      const o = i * 4;
+      // Pixels de terra têm canal vermelho nitidamente acima do verde e azul (mesmo critério dos testes).
+      if (d[o + 3] > 0 && d[o] > d[o + 1] + 12 && d[o] > d[o + 2] + 25) {
+        dirt[i] = 1;
+      } else {
+        d[o + 3] = 0;
       }
     }
-    this.finishImages = group;
-    scene.hudCamera?.ignore(group);
+    // Sombra fina de barranco (1 px dentro da terra encostado na grama transparente) dentro de cada quadro 48×48.
+    for (let y = 0; y < h; y += 1) {
+      const ly = y % TILE;
+      for (let x = 0; x < w; x += 1) {
+        const idx = y * w + x;
+        if (!dirt[idx]) continue;
+        const lx = x % TILE;
+        const upClear = ly > 0 && !dirt[idx - w];
+        const leftClear = lx > 0 && !dirt[idx - 1];
+        const downClear = ly < TILE - 1 && !dirt[idx + w];
+        const rightClear = lx < TILE - 1 && !dirt[idx + 1];
+        if (upClear || leftClear) {
+          d[idx * 4] = 93; d[idx * 4 + 1] = 44; d[idx * 4 + 2] = 40; // #5d2c28 sombra de barranco
+        } else if (downClear || rightClear) {
+          d[idx * 4] = 138; d[idx * 4 + 1] = 72; d[idx * 4 + 2] = 54; // #8a4836 borda de terra
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    texture.refresh();
+    return outKey;
+  }
+
+  /**
+   * Acabamento de borda já integrado em `vale-paths-alpha` (elimina 309 sprites soltos com setCrop
+   * deslocado reportados na auditoria de desempenho/visual).
+   */
+  buildValeFinish() {
+    this.finishImages = [];
   }
 
   /** Copia o atlas com margem EXTRUDE e espaçamento 2*EXTRUDE, repetindo a borda de cada ladrilho; descarta o original. */

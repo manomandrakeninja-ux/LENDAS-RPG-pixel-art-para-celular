@@ -6,6 +6,17 @@ import { ELITE_CONFIG, ENEMY_TYPES } from '../data/enemies.js';
 import { SPAWNING_CONFIG } from '../data/spawning.js';
 import { ensureEmissiveTexture, resolveEnemyVisual } from './EnemyVisual.js';
 import { OVERLAY_DEPTH } from './depths.js';
+import {
+  COMBAT_FEEL_CONFIG,
+  cameraPunch,
+  computeFlankOffset,
+  computeObstacleAvoidance,
+  computeSeparation,
+  impactRecoil,
+  microHitstop,
+  shouldLeash,
+  telegraphDurationFor
+} from './CombatFeel.js';
 
 const randomBetween = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 
@@ -101,6 +112,9 @@ export class Enemy extends Phaser.GameObjects.Container {
         this.glowSprite = null;
       });
     }
+    this.once('destroy', () => {
+      this.cancelTelegraph();
+    });
     this.attackFrameName = visual.attackFrame ?? null;
     this.attackPoseMs = 0;
 
@@ -128,6 +142,20 @@ export class Enemy extends Phaser.GameObjects.Container {
     this.knockbackTimer = 0;
     this.knockbackX = 0;
     this.knockbackY = 0;
+    // Telegrafo de ataque, flanco, desvio de obstáculos e limite de perseguição (leash).
+    this.windupMs = 0;
+    this.windupTotalMs = 0;
+    this.windupKind = null;
+    this.windupAngle = 0;
+    this.telegraphGfx = null;
+    this.flankSlot = 0;
+    this.flankTotal = 1;
+    this.leashing = false;
+    this.lastStuckX = x;
+    this.lastStuckY = y;
+    this.stuckMs = 0;
+    this.avoidMs = 0;
+    this.avoidSide = this.phase > Math.PI ? 1 : -1;
     this.setDepth(y + 20);
   }
 
@@ -187,6 +215,71 @@ export class Enemy extends Phaser.GameObjects.Container {
 
   stun(ms) {
     this.stunMs = Math.max(this.stunMs, ms);
+    if (this.windupKind) this.cancelTelegraph();
+  }
+
+  /** Inicia o aviso visual (telegrafo) antes do golpe para permitir esquiva/aparar com leitura clara. */
+  startTelegraph(kind, angle) {
+    this.cancelTelegraph();
+    const duration = telegraphDurationFor(this.definition, this.isElite);
+    this.windupKind = kind;
+    this.windupTotalMs = duration;
+    this.windupMs = duration;
+    this.windupAngle = angle;
+    if (this.scene?.add?.graphics) {
+      this.telegraphGfx = this.scene.add.graphics().setDepth(this.y + 12);
+      this.telegraphGfx.skipBillboard = true;
+      this.scene.hudCamera?.ignore(this.telegraphGfx);
+      this.drawTelegraph(0);
+    }
+    if (this.isElite || this.definition.paralyze || duration >= COMBAT_FEEL_CONFIG.telegraph.eliteMs) {
+      this.scene?.audio?.playTelegraph?.();
+    }
+  }
+
+  drawTelegraph(progress) {
+    const g = this.telegraphGfx;
+    if (!g || !this.active) return;
+    const p = Phaser.Math.Clamp(progress, 0, 1);
+    const urgent = p >= 0.68;
+    const isRanged = this.windupKind === 'ranged';
+    const radius = isRanged
+      ? 22
+      : Math.max(24, Math.min(62, (this.definition.attackRange ?? 36) * 0.92));
+    const fillCol = isRanged ? 0xffc65c : (urgent ? 0xff4c3b : 0xff8a54);
+    const lineCol = urgent ? 0xfff0a6 : (isRanged ? 0xffe48c : 0xffc278);
+    g.clear();
+    g.setDepth(this.y + 12);
+    // Anel externo fixo mostrando o alcance do golpe.
+    g.lineStyle(urgent ? 2.5 : 1.5, lineCol, 0.55 + p * 0.4);
+    g.strokeCircle(this.x, this.y + 4, radius);
+    // Preenchimento crescente de 0% até 100% indicando o instante exato do impacto.
+    g.fillStyle(fillCol, 0.14 + p * 0.24);
+    g.fillCircle(this.x, this.y + 4, Math.max(4, radius * p));
+    if (!isRanged) {
+      const tipX = this.x + Math.cos(this.windupAngle) * (radius * 0.85);
+      const tipY = this.y + 4 + Math.sin(this.windupAngle) * (radius * 0.85);
+      g.lineStyle(2, lineCol, 0.75);
+      g.lineBetween(this.x, this.y + 4, tipX, tipY);
+    }
+    if (this.sprite?.active && !this.flashingHit) {
+      this.sprite.setTint(urgent ? 0xffb38a : 0xffd2a6);
+    }
+  }
+
+  cancelTelegraph() {
+    this.windupMs = 0;
+    this.windupTotalMs = 0;
+    this.windupKind = null;
+    if (this.telegraphGfx) {
+      this.telegraphGfx.destroy();
+      this.telegraphGfx = null;
+    }
+    if (this.sprite?.active && !this.flashingHit) {
+      if (this.statusTint) this.sprite.setTint(this.statusTint);
+      else if (this.isElite) this.sprite.setTint(ELITE_CONFIG.auraColor);
+      else this.sprite.clearTint();
+    }
   }
 
   /** Avança os efeitos de status e devolve o dano de queimadura deste quadro (aplicado pela cena). */
@@ -245,6 +338,8 @@ export class Enemy extends Phaser.GameObjects.Container {
     const enemyInSafeZone = campDistance < safeRadius;
     if (enemyInSafeZone) {
       // Recua para fora da zona segura em vez de ser teletransportado para a borda.
+      if (this.windupKind) this.cancelTelegraph();
+      this.leashing = false;
       this.state = 'return';
       const angle = campDistance > 0 ? Math.atan2(this.y - camp.y, this.x - camp.x) : this.phase;
       const retreatSpeed = Math.max(this.speed * 1.4, 90);
@@ -253,45 +348,138 @@ export class Enemy extends Phaser.GameObjects.Container {
     } else if (this.knockbackTimer > 0) {
       this.body.setVelocity(this.knockbackX, this.knockbackY);
     } else if (playerInSafeZone) {
+      if (this.windupKind) this.cancelTelegraph();
+      this.leashing = false;
       this.state = 'return';
       this.patrolAroundHome(delta);
-    } else {
-      const healthRatio = this.health / this.maxHealth;
-      if (!this.noFlee && healthRatio <= this.definition.fleeHealthRatio && this.definition.fleeHealthRatio > 0) {
-        this.state = 'flee';
-        const fleeAngle = Math.atan2(this.y - player.y, this.x - player.x);
-        this.body.setVelocity(Math.cos(fleeAngle) * this.speed, Math.sin(fleeAngle) * this.speed);
-      } else if (distance <= (this.perception ?? this.definition.perception)) {
-        this.state = 'chase';
-        if (this.definition.ranged) {
-          this.rangedMove(delta, dx, dy, distance);
-        } else {
-          const targetX = distance > 0 ? dx / distance : 0;
-          const targetY = distance > 0 ? dy / distance : 0;
-          this.body.setVelocity(targetX * this.speed, targetY * this.speed);
-          this.sprite.setFlipX(targetX < 0);
-        }
-      } else if (this.definition.behavior === 'patrol' || this.definition.behavior === 'pack') {
-        this.state = 'patrol';
-        this.patrolAroundHome(delta);
+    } else if (this.windupKind) {
+      // Durante o telegrafo: trava o movimento (pequeno avanço de preparo), atualiza o anel e dispara no fim.
+      this.windupAngle = Math.atan2(dy, dx);
+      this.sprite.setFlipX(dx < 0);
+      this.windupMs = Math.max(0, this.windupMs - delta);
+      const progress = this.windupTotalMs > 0 ? 1 - this.windupMs / this.windupTotalMs : 1;
+      this.drawTelegraph(progress);
+      if (this.windupKind === 'melee') {
+        const creep = this.speed * 0.16;
+        this.body.setVelocity(Math.cos(this.windupAngle) * creep, Math.sin(this.windupAngle) * creep);
       } else {
-        this.state = 'idle';
         this.body.setVelocity(0, 0);
+      }
+      if (this.windupMs <= 0) {
+        const kind = this.windupKind;
+        const strikeAngle = this.windupAngle;
+        this.cancelTelegraph();
+        if (kind === 'ranged' && this.scene.enemyProjectiles) {
+          this.scene.enemyProjectiles.fire(this, player);
+          this.cooldown = this.definition.attackCooldown;
+          this.showAttackPose();
+        } else if (kind === 'melee') {
+          // Lunge curto de golpe: se o jogador esquivou para fora do alcance, o golpe passa no vazio!
+          const strikeReach = this.definition.attackRange * COMBAT_FEEL_CONFIG.telegraph.whiffRangeMultiplier;
+          this.cooldown = this.definition.attackCooldown;
+          this.showAttackPose();
+          if (distance <= strikeReach) {
+            if (player.damage(this.currentDamage, this)) {
+              if (this.definition.paralyze) player.paralyze?.(this.definition.paralyze.durationMs);
+            }
+          } else {
+            this.scene.effects?.spawnDust?.(this.x + Math.cos(strikeAngle) * 10, this.y + 6, 3, 0xb8ad8a);
+          }
+        }
+      }
+    } else {
+      const homeDistance = Phaser.Math.Distance.Between(this.x, this.y, this.homeX, this.homeY);
+      if (this.leashing) {
+        if (homeDistance <= 85) {
+          this.leashing = false;
+        } else {
+          this.state = 'return';
+          const backAngle = Math.atan2(this.homeY - this.y, this.homeX - this.x);
+          this.body.setVelocity(Math.cos(backAngle) * this.speed * 1.1, Math.sin(backAngle) * this.speed * 1.1);
+          this.sprite.setFlipX(Math.cos(backAngle) < 0);
+          // Regenera suavemente ao voltar para o território de origem.
+          if (this.health < this.maxHealth) {
+            this.health = Math.min(this.maxHealth, this.health + this.maxHealth * 0.04 * (delta / 1000));
+          }
+        }
+      } else if (shouldLeash(this, distance, homeDistance)) {
+        this.leashing = true;
+        this.state = 'return';
+      } else {
+        const healthRatio = this.health / this.maxHealth;
+        if (!this.noFlee && healthRatio <= this.definition.fleeHealthRatio && this.definition.fleeHealthRatio > 0) {
+          this.state = 'flee';
+          const fleeAngle = Math.atan2(this.y - player.y, this.x - player.x);
+          this.body.setVelocity(Math.cos(fleeAngle) * this.speed, Math.sin(fleeAngle) * this.speed);
+        } else if (distance <= (this.perception ?? this.definition.perception)) {
+          this.state = 'chase';
+          if (this.definition.ranged) {
+            this.rangedMove(delta, dx, dy, distance);
+          } else {
+            // Flanqueamento + separação entre aliados + desvio automático de obstáculos.
+            let goalX = player.x;
+            let goalY = player.y;
+            if (distance > this.definition.attackRange * 1.15 && this.flankTotal > 1 && this.flankSlot > 0) {
+              const offset = computeFlankOffset(this.flankSlot, this.flankTotal, Math.atan2(dy, dx));
+              goalX += offset.x;
+              goalY += offset.y;
+            }
+            const gdx = goalX - this.x;
+            const gdy = goalY - this.y;
+            const gdist = Math.hypot(gdx, gdy);
+            let dirX = gdist > 0.01 ? gdx / gdist : 0;
+            let dirY = gdist > 0.01 ? gdy / gdist : 0;
+
+            // Separação suave evita empilhar vários monstros num único bloco.
+            const sep = computeSeparation(this, context.peers ?? this.scene.enemies);
+            dirX += sep.x;
+            dirY += sep.y;
+
+            // Detecta bloqueio em árvore/pedra/muro e aplica desvio tangencial temporário.
+            this.stuckMs += delta;
+            if (this.stuckMs >= COMBAT_FEEL_CONFIG.ai.stuckCheckMs) {
+              const moved = Math.hypot(this.x - this.lastStuckX, this.y - this.lastStuckY);
+              this.lastStuckX = this.x;
+              this.lastStuckY = this.y;
+              this.stuckMs = 0;
+              const blocked = this.body?.blocked && !this.body.blocked.none;
+              if ((blocked || moved < COMBAT_FEEL_CONFIG.ai.stuckMinDistance) && distance > this.definition.attackRange) {
+                if (this.avoidMs > 0) this.avoidSide *= -1;
+                this.avoidMs = COMBAT_FEEL_CONFIG.ai.avoidDurationMs;
+              }
+            }
+            if (this.avoidMs > 0) {
+              this.avoidMs = Math.max(0, this.avoidMs - delta);
+              const avoided = computeObstacleAvoidance(dirX, dirY, this.avoidSide);
+              dirX = avoided.x;
+              dirY = avoided.y;
+            }
+
+            const finalLen = Math.hypot(dirX, dirY);
+            if (finalLen > 0.01) {
+              dirX /= finalLen;
+              dirY /= finalLen;
+            }
+            this.body.setVelocity(dirX * this.speed, dirY * this.speed);
+            this.sprite.setFlipX((distance < 48 ? dx : dirX) < 0);
+          }
+        } else if (this.definition.behavior === 'patrol' || this.definition.behavior === 'pack') {
+          this.state = 'patrol';
+          this.patrolAroundHome(delta);
+        } else {
+          this.state = 'idle';
+          this.body.setVelocity(0, 0);
+        }
       }
     }
 
     const ranged = this.definition.ranged;
-    if (ranged && !enemyInSafeZone && !playerInSafeZone && this.state === 'chase' && this.cooldown === 0 &&
-        distance > this.definition.attackRange && distance <= ranged.range && this.scene.enemyProjectiles) {
-      this.scene.enemyProjectiles.fire(this, player);
-      this.cooldown = this.definition.attackCooldown;
-      this.showAttackPose();
-    } else if (!enemyInSafeZone && !playerInSafeZone &&
-        distance <= this.definition.attackRange && this.cooldown === 0 && this.canAttackInPack(player)) {
-      if (player.damage(this.currentDamage, this)) {
-        this.cooldown = this.definition.attackCooldown;
-        this.showAttackPose();
-        if (this.definition.paralyze) player.paralyze?.(this.definition.paralyze.durationMs);
+    if (!this.windupKind && !this.leashing && !enemyInSafeZone && !playerInSafeZone && this.cooldown === 0) {
+      if (ranged && this.state === 'chase' &&
+          distance > this.definition.attackRange && distance <= ranged.range && this.scene.enemyProjectiles) {
+        this.startTelegraph('ranged', Math.atan2(dy, dx));
+      } else if (distance <= this.definition.attackRange && this.canAttackInPack(player)) {
+        this.startTelegraph('melee', Math.atan2(dy, dx));
       }
     }
 
@@ -341,9 +529,20 @@ export class Enemy extends Phaser.GameObjects.Container {
 
   hit(amount, angle = null) {
     this.health = Math.max(0, this.health - amount);
-    // Acerto: 1 quadro branco puro (80 ms) e depois a cor volta.
+    const heavy = amount >= this.maxHealth * 0.25 || this.health <= 0;
+    // Golpes fortes durante o preparo interrompem o telegrafo do inimigo comum.
+    if (this.windupKind && heavy && !this.definition.boss) {
+      this.cancelTelegraph();
+      this.cooldown = Math.max(this.cooldown, 360);
+    }
+    // Acerto: 1 quadro branco puro (80 ms) + recuo elástico de pixel art e depois a cor volta.
+    this.flashingHit = true;
     this.sprite.setTintFill(0xffffff);
+    impactRecoil(this.scene, this.sprite, heavy
+      ? { scaleX: COMBAT_FEEL_CONFIG.recoil.heavyScaleX, scaleY: COMBAT_FEEL_CONFIG.recoil.heavyScaleY }
+      : undefined);
     this.scene.time.delayedCall(80, () => {
+      this.flashingHit = false;
       if (!this.sprite || !this.active) return;
       this.statusTint = undefined;
       if (this.isElite) {
@@ -352,12 +551,33 @@ export class Enemy extends Phaser.GameObjects.Container {
         this.sprite.clearTint();
       }
     });
-    if (angle !== null) this.applyKnockback(angle);
+    if (angle !== null) {
+      this.applyKnockback(angle);
+      this.scene.effects?.spawnDirectionalHit?.(this.x, this.y - 10, angle, {
+        tint: heavy ? 0xffd76b : 0xffe0a0,
+        count: heavy ? 9 : 5,
+        crit: heavy
+      });
+      cameraPunch(
+        this.scene,
+        angle,
+        heavy ? COMBAT_FEEL_CONFIG.cameraPunch.finisherPx : COMBAT_FEEL_CONFIG.cameraPunch.normalPx
+      );
+      if (heavy) this.scene.audio?.playCrit?.();
+      else microHitstop(this.scene, COMBAT_FEEL_CONFIG.hitstop.normalMs);
+    }
+    if (this.health <= 0) {
+      this.cancelTelegraph();
+      this.scene.audio?.playEnemyDefeat?.();
+    }
     return this.health <= 0;
   }
 
   applyKnockback(angle, force = null) {
     force ??= this.isElite ? COMBAT_CONFIG.knockback.elite : COMBAT_CONFIG.knockback.normal;
+    if (this.windupKind && force >= COMBAT_CONFIG.knockback.elite && !this.definition.boss) {
+      this.cancelTelegraph();
+    }
     this.knockbackTimer = 150;
     this.knockbackX = Math.cos(angle) * force;
     this.knockbackY = Math.sin(angle) * force;

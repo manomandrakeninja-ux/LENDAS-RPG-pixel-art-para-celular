@@ -2929,6 +2929,366 @@
         "night": 0
       },
       "level": 150
+    },
+    "bandit": {
+      "name": "Bandido da Estrada",
+      "period": "day",
+      "tier": 3,
+      "placeholder": {
+        "shape": "bandit"
+      },
+      "health": 86,
+      "damage": 16,
+      "xp": 36,
+      "speed": 102,
+      "perception": 360,
+      "attackRange": 34,
+      "attackCooldown": 950,
+      "hitbox": {
+        "width": 24,
+        "height": 28
+      },
+      "behavior": "pack",
+      "fleeHealthRatio": 0.1,
+      "packAttack": {
+        "enabled": true,
+        "maxAttackers": 3,
+        "radius": 160
+      },
+      "ignoresObstacles": false,
+      "drops": [
+        {
+          "type": "fabric",
+          "chance": 0.45,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "food",
+          "chance": 0.45,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "iron",
+          "chance": 0.25,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "gold",
+          "chance": 0.14,
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "spawnWeight": {
+        "day": 2.5,
+        "night": 1.2
+      },
+      "level": 14
+    },
+    "knight": {
+      "name": "Cavaleiro Corrompido",
+      "period": "night",
+      "tier": 5,
+      "placeholder": {
+        "shape": "knight"
+      },
+      "health": 220,
+      "damage": 29,
+      "xp": 92,
+      "speed": 76,
+      "perception": 390,
+      "attackRange": 38,
+      "attackCooldown": 1100,
+      "hitbox": {
+        "width": 28,
+        "height": 32
+      },
+      "behavior": "patrol",
+      "fleeHealthRatio": 0,
+      "packAttack": {
+        "enabled": true,
+        "maxAttackers": 2,
+        "radius": 150
+      },
+      "ignoresObstacles": false,
+      "drops": [
+        {
+          "type": "iron",
+          "chance": 0.6,
+          "min": 1,
+          "max": 3
+        },
+        {
+          "type": "bone",
+          "chance": 0.5,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "coal",
+          "chance": 0.35,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "silk",
+          "chance": 0.2,
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "spawnWeight": {
+        "day": 0,
+        "night": 2
+      },
+      "level": 32
+    },
+    "golem": {
+      "name": "Golem Rúnico",
+      "period": "day",
+      "tier": 6,
+      "placeholder": {
+        "shape": "golem"
+      },
+      "health": 340,
+      "damage": 36,
+      "xp": 145,
+      "speed": 64,
+      "perception": 370,
+      "attackRange": 42,
+      "attackCooldown": 1250,
+      "hitbox": {
+        "width": 34,
+        "height": 36
+      },
+      "behavior": "patrol",
+      "fleeHealthRatio": 0,
+      "packAttack": {
+        "enabled": false,
+        "maxAttackers": 1,
+        "radius": 130
+      },
+      "ignoresObstacles": false,
+      "drops": [
+        {
+          "type": "stone",
+          "chance": 0.85,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "type": "crystal",
+          "chance": 0.42,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "iron",
+          "chance": 0.4,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "gold",
+          "chance": 0.2,
+          "min": 1,
+          "max": 1
+        }
+      ],
+      "spawnWeight": {
+        "day": 1.6,
+        "night": 1.2
+      },
+      "level": 58
+    },
+    "emberKnight": {
+      "name": "Sentinela das Brasas",
+      "period": "any",
+      "tier": 8,
+      "placeholder": {
+        "shape": "emberKnight"
+      },
+      "health": 490,
+      "damage": 48,
+      "xp": 310,
+      "speed": 98,
+      "perception": 420,
+      "attackRange": 40,
+      "attackCooldown": 1150,
+      "hitbox": {
+        "width": 30,
+        "height": 34
+      },
+      "behavior": "chase",
+      "fleeHealthRatio": 0,
+      "packAttack": {
+        "enabled": true,
+        "maxAttackers": 2,
+        "radius": 160
+      },
+      "ignoresObstacles": false,
+      "ranged": {
+        "range": 240,
+        "keepDistance": 115
+      },
+      "projectile": {
+        "speed": 260,
+        "damageMultiplier": 0.9,
+        "lifetimeMs": 1400,
+        "color": "#ff7a30"
+      },
+      "drops": [
+        {
+          "type": "coal",
+          "chance": 0.75,
+          "min": 2,
+          "max": 4
+        },
+        {
+          "type": "magmaCore",
+          "chance": 0.25,
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "iron",
+          "chance": 0.55,
+          "min": 2,
+          "max": 3
+        },
+        {
+          "type": "gold",
+          "chance": 0.3,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "spawnWeight": {
+        "day": 1.5,
+        "night": 2.2
+      },
+      "level": 102
+    },
+    "banditBoss": {
+      "name": "Capitão Malcor",
+      "period": "any",
+      "tier": 11,
+      "boss": true,
+      "placeholder": {
+        "shape": "banditBoss"
+      },
+      "health": 4400,
+      "damage": 74,
+      "xp": 2800,
+      "speed": 112,
+      "perception": 560,
+      "attackRange": 58,
+      "attackCooldown": 1350,
+      "hitbox": {
+        "width": 54,
+        "height": 54
+      },
+      "behavior": "chase",
+      "fleeHealthRatio": 0,
+      "packAttack": {
+        "enabled": false,
+        "maxAttackers": 1,
+        "radius": 120
+      },
+      "ignoresObstacles": false,
+      "drops": [
+        {
+          "type": "gold",
+          "chance": 1,
+          "min": 6,
+          "max": 10
+        },
+        {
+          "type": "iron",
+          "chance": 1,
+          "min": 6,
+          "max": 10
+        },
+        {
+          "type": "elixir",
+          "chance": 0.7,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "fabric",
+          "chance": 0.9,
+          "min": 4,
+          "max": 6
+        }
+      ],
+      "spawnWeight": {
+        "day": 0,
+        "night": 0
+      },
+      "level": 160
+    },
+    "griffin": {
+      "name": "Grifo Guardião do Portal",
+      "period": "any",
+      "tier": 12,
+      "boss": true,
+      "placeholder": {
+        "shape": "griffin"
+      },
+      "health": 5200,
+      "damage": 82,
+      "xp": 3400,
+      "speed": 124,
+      "perception": 600,
+      "attackRange": 66,
+      "attackCooldown": 1400,
+      "hitbox": {
+        "width": 64,
+        "height": 58
+      },
+      "behavior": "chase",
+      "fleeHealthRatio": 0,
+      "packAttack": {
+        "enabled": false,
+        "maxAttackers": 1,
+        "radius": 120
+      },
+      "ignoresObstacles": false,
+      "drops": [
+        {
+          "type": "gold",
+          "chance": 1,
+          "min": 8,
+          "max": 12
+        },
+        {
+          "type": "crystal",
+          "chance": 1,
+          "min": 4,
+          "max": 7
+        },
+        {
+          "type": "elixir",
+          "chance": 0.85,
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "titanCore",
+          "chance": 0.65,
+          "min": 1,
+          "max": 2
+        }
+      ],
+      "spawnWeight": {
+        "day": 0,
+        "night": 0
+      },
+      "level": 180
     }
   }
 }

@@ -14,7 +14,9 @@ import { WEATHER_ICONS } from '../data/weather.js';
 const TEXT_STYLE = {
   fontFamily: 'Press Start 2P',
   color: '#fff1ce',
-  fontSize: '8px'
+  fontSize: '8px',
+  stroke: '#0b0a10',
+  strokeThickness: 2
 };
 
 export class GameUI {
@@ -50,25 +52,125 @@ export class GameUI {
     this.bossHealthFill = document.getElementById('boss-health-fill');
     this.lastBackpackFull = scene.inventory.isFull;
     this.metrics = this.getMetrics();
+    this.domCache = {};
+    this.lastShoutKey = '';
+    this.lastCompassKey = '';
+    this.rainDirty = false;
     // Apertar faz a ação; manter apertado continua minerando. O click só vale para teclado.
     let lastPointerAction = -Infinity;
-    this.worldAction.addEventListener('pointerdown', (event) => {
+    const worldDown = (event) => {
       event.preventDefault();
       lastPointerAction = performance.now();
       // Com controles de toque ligados, o TouchControls já faz a ação no pointerdown.
       if (!this.scene.touch?.enabled && !this.scene.overlayBlocked()) this.scene.attackNearby();
-    });
+    };
     const release = () => { this.scene.actionHeld = false; };
-    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, release);
-    this.worldAction.addEventListener('pointerleave', release);
-    this.worldAction.addEventListener('click', (event) => {
+    const worldClick = (event) => {
       // O toque/clique já agiu no pointerdown; aqui só vale teclado (Enter/Espaço no botão).
       if (event.detail === 0 && !this.scene.overlayBlocked()) this.scene.attackNearby();
+    };
+    const storeAllClick = () => this.scene.storeAllAtCamp();
+    this.worldAction.addEventListener('pointerdown', worldDown);
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, release);
+    this.worldAction.addEventListener('pointerleave', release);
+    this.worldAction.addEventListener('click', worldClick);
+    this.storeAllAction.addEventListener('click', storeAllClick);
+    this.scene.events.once('shutdown', () => {
+      this.worldAction?.removeEventListener('pointerdown', worldDown);
+      this.worldAction?.removeEventListener('pointerleave', release);
+      this.worldAction?.removeEventListener('click', worldClick);
+      this.storeAllAction?.removeEventListener('click', storeAllClick);
+      for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, release);
     });
-    this.storeAllAction.addEventListener('click', () => this.scene.storeAllAtCamp());
+    this.setupCameraCompass();
     this.ensureResourceIconTextures();
     this.ensureCoinIconTexture();
     this.makeHud();
+  }
+
+  /** Conecta o widget de bússola/ângulo de câmera (#camera-compass) aos eventos do CameraRig. */
+  setupCameraCompass() {
+    this.cameraCompass = document.getElementById('camera-compass');
+    this.cameraLeftBtn = document.getElementById('camera-rotate-left');
+    this.cameraRightBtn = document.getElementById('camera-rotate-right');
+    this.cameraResetBtn = document.getElementById('camera-reset');
+    this.cameraNeedle = document.getElementById('camera-compass-needle');
+    this.cameraDegLabel = document.getElementById('camera-compass-deg');
+    this.cameraAngleDeg = 0;
+    if (!this.cameraCompass) return;
+
+    const stop = (event) => event.stopPropagation();
+    const rotate = (deg) => {
+      this.scene.audio?.unlock?.();
+      window.dispatchEvent(new CustomEvent('lendas:camera-rotate', { detail: { deg } }));
+    };
+    const reset = () => {
+      this.scene.audio?.unlock?.();
+      window.dispatchEvent(new CustomEvent('lendas:camera-reset'));
+    };
+
+    const bindTap = (el, fn) => {
+      if (!el) return () => {};
+      const onPointerDown = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        fn();
+      };
+      const onClick = (event) => {
+        event.stopPropagation();
+        if (event.detail === 0) fn();
+      };
+      el.addEventListener('pointerdown', onPointerDown);
+      el.addEventListener('click', onClick);
+      return () => {
+        el.removeEventListener('pointerdown', onPointerDown);
+        el.removeEventListener('click', onClick);
+      };
+    };
+
+    const unbindLeft = bindTap(this.cameraLeftBtn, () => rotate(-45));
+    const unbindRight = bindTap(this.cameraRightBtn, () => rotate(45));
+    const unbindReset = bindTap(this.cameraResetBtn, reset);
+    for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
+      this.cameraCompass.addEventListener(type, stop);
+    }
+
+    const formatAngle = (deg) => {
+      const norm = ((Math.round(deg) % 360) + 360) % 360;
+      const cardinals = { 0: 'N', 45: 'NE', 90: 'L', 135: 'SE', 180: 'S', 225: 'SO', 270: 'O', 315: 'NO' };
+      return cardinals[norm] ?? `${norm}°`;
+    };
+
+    const updateAngleUi = (deg) => {
+      const norm = ((Number(deg) || 0) % 360 + 360) % 360;
+      this.cameraAngleDeg = norm;
+      const rotated = norm > 1 && norm < 359;
+      if (this.cameraNeedle) this.cameraNeedle.style.transform = `rotate(${norm.toFixed(1)}deg)`;
+      if (this.cameraDegLabel) this.cameraDegLabel.textContent = formatAngle(norm);
+      if (this.cameraResetBtn) {
+        this.cameraResetBtn.classList.toggle('is-rotated', rotated);
+        this.cameraResetBtn.setAttribute('aria-label', rotated
+          ? `Ângulo da câmera ${Math.round(norm)}° — tocar para voltar ao Norte`
+          : 'Câmera no Norte (0°)');
+      }
+    };
+
+    this.handleCameraAngle = (event) => {
+      const deg = event?.detail?.targetDeg ?? event?.detail?.deg ?? 0;
+      updateAngleUi(deg);
+    };
+    window.addEventListener('lendas:camera-angle', this.handleCameraAngle);
+    updateAngleUi(this.scene.getCameraAngleDeg?.() ?? 0);
+
+    this.scene.events.once('shutdown', () => {
+      unbindLeft();
+      unbindRight();
+      unbindReset();
+      for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
+        this.cameraCompass?.removeEventListener(type, stop);
+      }
+      window.removeEventListener('lendas:camera-angle', this.handleCameraAngle);
+    });
   }
 
   // O menu do acampamento (tecla C) é a visão geral dentro do painel de prédios.
@@ -79,14 +181,19 @@ export class GameUI {
   getMetrics() {
     const { width, height } = this.scene.scale;
     const compact = width < 700 || height < 520;
+    const portraitPhone = height > width && width <= 480;
     // Celular: painel enxuto (só vida, XP, vigor e moedas), minimapa menor e sem dicas de teclado.
     const phone = Boolean(this.scene.touch?.enabled) && (height < 560 || width < 560);
+    if (phone && portraitPhone) {
+      return { compact: true, phone, portraitPhone, hudWidth: 192, hudHeight: 70, hudTop: 4, hudX: 102, mapSize: 104, barWidth: 138 };
+    }
     if (phone) {
-      return { compact: true, phone, hudWidth: 206, hudHeight: 70, hudTop: 4, hudX: 109, mapSize: 116, barWidth: 152 };
+      return { compact: true, phone, portraitPhone: false, hudWidth: 206, hudHeight: 70, hudTop: 4, hudX: 109, mapSize: 116, barWidth: 152 };
     }
     return {
       compact,
       phone: false,
+      portraitPhone,
       barWidth: compact ? 200 : 232,
       hudWidth: compact ? 270 : 304,
       hudHeight: 156,
@@ -280,17 +387,24 @@ export class GameUI {
     this.drawMapBase();
     this.fixed.push(this.mapBg, this.mapLabel, this.minimapImage);
 
-    this.message = this.text(width / 2, 120, '', {
+    this.message = this.text(width / 2, this.messageY(), '', {
       fontSize: '8px', fontStyle: 'bold', align: 'center', backgroundColor: '#14161ee8',
       padding: { x: 12, y: 7 }, wordWrap: { width: Math.min(520, width - 32) }
     }).setOrigin(0.5).setAlpha(0);
     this.message.setDepth(OVERLAY_DEPTH + 5100);
 
-    this.warning = this.text(width / 2, 178, '', {
+    this.warning = this.text(width / 2, this.messageY() + 56, '', {
       fontSize: '8px', fontStyle: 'bold', align: 'center', color: '#ffe0a0',
       backgroundColor: '#4b2c27ee', padding: { x: 12, y: 8 }
     }).setOrigin(0.5).setVisible(false);
     this.warning.setDepth(OVERLAY_DEPTH + 5150);
+  }
+
+  /** Posição vertical dos avisos (longe da barra rápida e bússola da câmera no celular). */
+  messageY() {
+    if (this.metrics?.portraitPhone) return 248;
+    if (this.metrics?.phone) return 148;
+    return 120;
   }
 
   /**
@@ -407,9 +521,18 @@ export class GameUI {
 
   layoutHint() {
     const { width, height } = this.scene.scale;
-    if (this.scene.touch?.enabled) this.hint.setOrigin(0.5, 0).setPosition(width / 2, height - 96);
-    // No centro, entre o botão Guardar Tudo (esquerda) e o botão de ação (direita).
-    else this.hint.setOrigin(0.5, 0).setPosition(width / 2, height - 44);
+    if (this.scene.touch?.enabled) {
+      this.hint.setWordWrapWidth(Math.max(200, width - 32), true);
+      this.hint.setOrigin(0.5, 0).setPosition(width / 2, height - 96);
+    } else {
+      // No PC, centraliza na faixa livre entre #store-all-action (esquerda) e #gather-action/#world-action (direita).
+      const leftBound = width >= 900 ? 196 : 176;
+      const rightBound = width >= 900 ? width - 392 : width - 344;
+      const span = Math.max(220, rightBound - leftBound);
+      const cx = rightBound > leftBound + 200 ? Math.round((leftBound + rightBound) / 2) : Math.round(width / 2);
+      this.hint.setWordWrapWidth(span - 16, true);
+      this.hint.setOrigin(0.5, 1).setPosition(cx, height - 18);
+    }
   }
 
   /** Ajusta o recorte do minimapa ao tamanho atual da moldura. */
@@ -437,12 +560,16 @@ export class GameUI {
     rootStyle.setProperty('--minimap-width', `${Math.round(this.metrics.mapSize + 12)}px`);
     rootStyle.setProperty('--quickbar-bottom', `${Math.round(quick + (this.metrics.compact ? 8 : 26))}px`);
     document.body.classList.toggle('is-phone', this.metrics.phone);
+    document.body.classList.toggle('is-portrait-phone', Boolean(this.metrics.portraitPhone));
     this.mapLabel.setPosition(this.mapX, 10);
     this.drawMapBase();
     this.layoutHint();
-    this.message.setPosition(width / 2, 120);
+    const msgY = this.messageY();
+    this.message.setPosition(width / 2, msgY);
     this.message.setWordWrapWidth(Math.min(520, width - 32));
-    this.warning.setPosition(width / 2, 178);
+    this.warning.setPosition(width / 2, msgY + 56);
+    this.lastShoutKey = '';
+    this.lastCompassKey = '';
   }
 
   update(player, inventory, progression, economy, camp, time, nearestResource, nearestStructure, nearestBackpack, nearestEnemy, isNearCamp, enemies, world, storeAllAvailable = false) {
@@ -528,15 +655,25 @@ export class GameUI {
     }
     if (phone) hint = '';
     this.hint.setText(hint).setVisible(hint !== '');
-    this.worldAction.hidden = this.buildingMenuOpen;
-    this.gatherAction.hidden = this.buildingMenuOpen;
+    const setDomProp = (key, el, prop, value) => {
+      if (!el || this.domCache[key] === value) return;
+      this.domCache[key] = value;
+      el[prop] = value;
+    };
+    setDomProp('worldHidden', this.worldAction, 'hidden', this.buildingMenuOpen);
+    setDomProp('gatherHidden', this.gatherAction, 'hidden', this.buildingMenuOpen);
+    if (this.cameraCompass) {
+      const hideCompass = this.buildingMenuOpen || Boolean(this.scene.worldMap?.isOpen);
+      setDomProp('compassHidden', this.cameraCompass, 'hidden', hideCompass);
+    }
     this.storeAllAvailable = storeAllAvailable;
-    this.storeAllAction.hidden = !storeAllAvailable || this.buildingMenuOpen ||
+    const hideStoreAll = !storeAllAvailable || this.buildingMenuOpen ||
       (Boolean(this.scene.touch?.enabled) && inventory.total === 0);
-    this.storeAllAction.disabled = inventory.total === 0;
-    this.storeAllAction.textContent = inventory.total > 0 ? 'GUARDAR TUDO' : 'MOCHILA VAZIA';
-    this.worldAction.textContent = 'ATACAR';
-    this.gatherAction.textContent = questTarget
+    setDomProp('storeHidden', this.storeAllAction, 'hidden', hideStoreAll);
+    setDomProp('storeDisabled', this.storeAllAction, 'disabled', inventory.total === 0);
+    setDomProp('storeText', this.storeAllAction, 'textContent', inventory.total > 0 ? 'GUARDAR TUDO' : 'MOCHILA VAZIA');
+    setDomProp('worldText', this.worldAction, 'textContent', 'ATACAR');
+    const gatherText = questTarget
       ? questTarget.label.split(' ')[0].toUpperCase()
       : nearestStructure
       ? `${HARVEST_STRUCTURE_TYPES[nearestStructure.type].requiresPickaxe ? 'MINERAR' : 'COLETAR'} ${HARVEST_STRUCTURE_TYPES[nearestStructure.type].label.toUpperCase()}`
@@ -545,6 +682,7 @@ export class GameUI {
         : nearestBackpack
           ? (nearestBackpack.kind === 'chest' ? 'ABRIR BAÚ' : 'RECUPERAR MOCHILA')
           : 'COLETAR / MINERAR';
+    setDomProp('gatherText', this.gatherAction, 'textContent', gatherText);
 
     this.statusLabel.setText(this.statusText(time));
     this.updateCompass(player);
@@ -561,36 +699,46 @@ export class GameUI {
   updateCompass(player) {
     const target = this.scene.campaign?.trackedTarget?.();
     const g = this.compass;
-    g.clear();
     if (!target || !player || !player.x) {
-      this.compassText.setText('');
+      if (this.lastCompassKey !== '') {
+        g.clear();
+        this.compassText.setText('');
+        this.lastCompassKey = '';
+      }
       return;
     }
     const { width } = this.scene.scale;
+    const bossOpen = this.bossHealth && !this.bossHealth.hidden;
     const cx = width / 2;
-    const cy = this.metrics.hudTop + this.metrics.hudHeight + 36;
+    const cy = (bossOpen ? 82 : (this.metrics.phone ? 42 : 48));
     const dx = target.x - player.x;
     const dy = target.y - player.y;
     const dist = Math.hypot(dx, dy);
-    const angle = Math.atan2(dy, dx);
-    g.fillStyle(0x14161e, 0.85);
-    g.fillCircle(cx, cy, 14);
-    g.lineStyle(2, 0xc9a76b, 1);
-    g.strokeCircle(cx, cy, 14);
-    g.fillStyle(0xffd76b, 1);
-    g.beginPath();
-    g.moveTo(cx + Math.cos(angle) * 10, cy + Math.sin(angle) * 10);
-    g.lineTo(cx + Math.cos(angle + 2.6) * 7, cy + Math.sin(angle + 2.6) * 7);
-    g.lineTo(cx + Math.cos(angle - 2.6) * 7, cy + Math.sin(angle - 2.6) * 7);
-    g.closePath();
-    g.fillPath();
+    // Compensa a rotação da câmera para a seta apontar sempre na direção real da tela.
+    const angle = Math.atan2(dy, dx) + (this.scene.cameras.main.rotation || 0);
     const meters = Math.max(0, Math.round((dist / WORLD.tileSize) * 10));
     let label = `${(target.name ?? 'OBJETIVO').toUpperCase()} • ${meters} m`;
     // Na estrada, a bússola também aponta para a placa mais próxima (dica de direção).
     const roadHint = this.roadSignHint(player);
     if (roadHint) label += `\n🪧 ${roadHint}`;
+    const key = `${cx}|${cy}|${Math.round(angle * 30)}|${label}`;
+    if (key === this.lastCompassKey) return;
+    this.lastCompassKey = key;
+
+    g.clear();
+    g.fillStyle(0x14161e, 0.88);
+    g.fillCircle(cx, cy, 13);
+    g.lineStyle(2, 0xc9a76b, 1);
+    g.strokeCircle(cx, cy, 13);
+    g.fillStyle(0xffd76b, 1);
+    g.beginPath();
+    g.moveTo(cx + Math.cos(angle) * 9, cy + Math.sin(angle) * 9);
+    g.lineTo(cx + Math.cos(angle + 2.6) * 6.5, cy + Math.sin(angle + 2.6) * 6.5);
+    g.lineTo(cx + Math.cos(angle - 2.6) * 6.5, cy + Math.sin(angle - 2.6) * 6.5);
+    g.closePath();
+    g.fillPath();
     this.compassText.setText(label);
-    this.compassText.setPosition(cx, cy + 24);
+    this.compassText.setPosition(cx, cy + 22);
   }
 
   /** Placa de estrada mais próxima do herói: "<nome> • X m p/ o <direção>" ou null. */
@@ -608,26 +756,43 @@ export class GameUI {
     return `${best.label} • ${meters} m p/ o ${dir}`;
   }
 
-  /** Barra de Fúria (Grito, tecla Z): abaixo do HUD; dourada e piscando quando pronta. */
+  /** Barra de Fúria (Grito, tecla Z): no topo central (longe da fogueira/centro da tela); dourada quando pronta. */
   updateShoutBar() {
     const g = this.shoutBar;
-    g.clear();
     const charge = this.scene.player?.shoutCharge ?? 0;
     const cooldown = this.scene.player?.shoutCooldown ?? 0;
     const { width } = this.scene.scale;
-    const w = Math.min(140, this.metrics.hudWidth);
-    const x = width / 2 - w / 2;
-    const y = this.metrics.hudTop + this.metrics.hudHeight + 4;
+    // Em celulares muito estreitos (em pé), esconde a barra se estiver vazia para não apertar o topo.
+    const bossOpen = this.bossHealth && !this.bossHealth.hidden;
+    const hideEmptyPortrait = this.metrics.portraitPhone && charge <= 0 && !bossOpen;
+    if (hideEmptyPortrait) {
+      if (this.lastShoutKey !== 'hidden') {
+        g.clear();
+        this.shoutLabel.setVisible(false);
+        this.lastShoutKey = 'hidden';
+      }
+      return;
+    }
+    const pct = Math.floor(Math.max(0, Math.min(100, charge)));
     const ready = charge >= 100 && cooldown <= 0;
-    g.fillStyle(0x14161e, 0.85);
-    g.fillRect(x, y, w, 6);
+    const w = this.metrics.phone ? 112 : Math.min(156, this.metrics.hudWidth);
+    const x = Math.round(width / 2 - w / 2);
+    const y = bossOpen ? 62 : (this.metrics.phone ? 8 : 12);
+    const key = `${x}|${y}|${w}|${pct}|${ready ? 1 : 0}`;
+    if (key === this.lastShoutKey) return;
+    this.lastShoutKey = key;
+
+    g.clear();
+    g.fillStyle(0x14161e, 0.9);
+    g.fillRect(x, y, w, 7);
     g.fillStyle(ready ? 0xffd76b : 0xb13f8f, 1);
-    g.fillRect(x, y, w * Math.min(1, charge / 100), 6);
-    g.lineStyle(1, ready ? 0xffd76b : 0x6b4a8a, 1);
-    g.strokeRect(x + 0.5, y + 0.5, w - 1, 5);
-    this.shoutLabel.setText(ready ? 'Z • GRITO PRONTO!' : `FÚRIA ${Math.floor(charge)}%`);
-    this.shoutLabel.setPosition(width / 2, y + 13);
-    this.shoutLabel.setColor(ready ? '#ffd76b' : '#c99ad8');
+    g.fillRect(x + 1, y + 1, Math.max(0, (w - 2) * (pct / 100)), 5);
+    g.lineStyle(1, ready ? 0xffd76b : 0x7c5a9e, 1);
+    g.strokeRect(x + 0.5, y + 0.5, w - 1, 6);
+    this.shoutLabel.setVisible(true);
+    this.shoutLabel.setText(ready ? 'Z • GRITO PRONTO!' : `FÚRIA ${pct}%`);
+    this.shoutLabel.setPosition(width / 2, y + 15);
+    this.shoutLabel.setColor(ready ? '#ffd76b' : '#dec0ea');
   }
 
   /** Modo gráfico: quantidade de gotas de chuva. */
@@ -637,7 +802,16 @@ export class GameUI {
 
   /** Clima na tela: chuva, neve (gelo), poeira (deserto) ou cinzas (brasa), conforme a região. */
   updateRain(kind = this.scene.weather ?? 'rain') {
+    const active = kind !== 'clear' && (this.scene.isRaining || kind === 'dust' || kind === 'ash');
+    if (!active || this.buildingMenuOpen) {
+      if (this.rainDirty) {
+        this.rain.clear();
+        this.rainDirty = false;
+      }
+      return;
+    }
     this.rain.clear();
+    this.rainDirty = true;
     const styles = {
       rain: { color: 0xa9d4ff, alpha: 0.45, drift: 0.25, speedMul: 1 },
       snow: { color: 0xffffff, alpha: 0.75, drift: 0.1, speedMul: 0.32 },
@@ -645,8 +819,6 @@ export class GameUI {
       ash: { color: 0x8a8a8a, alpha: 0.4, drift: 0.3, speedMul: 0.28 }
     };
     const style = styles[kind] ?? styles.rain;
-    const active = kind !== 'clear' && (this.scene.isRaining || kind === 'dust' || kind === 'ash');
-    if (!active || this.buildingMenuOpen) return;
     const { width, height } = this.scene.scale;
     this.rain.lineStyle(1, style.color, style.alpha);
     const count = Math.min(this.rainDrops.length, this.rainLimit ?? this.rainDrops.length);
@@ -903,6 +1075,20 @@ export class GameUI {
       context.fillText('💀', toX(death.x), toY(death.y) + 3);
     }
 
+    // Indicador sutil da direção "para cima" da câmera quando girada (minimapa permanece Norte para cima).
+    const camRot = this.scene.cameras.main.rotation || 0;
+    if (Math.abs(camRot) > 0.02) {
+      const heading = -Math.PI / 2 - camRot;
+      context.save();
+      context.translate(size / 2, size / 2);
+      context.fillStyle = 'rgba(255, 224, 138, 0.24)';
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.arc(0, 0, 18, heading - 0.36, heading + 0.36);
+      context.closePath();
+      context.fill();
+      context.restore();
+    }
     renderer.drawPlayer(context, size / 2, size / 2, 5);
     // Vinheta e borda interna.
     const vignette = context.createRadialGradient(size / 2, size / 2, size * 0.32, size / 2, size / 2, size * 0.72);
@@ -960,7 +1146,7 @@ export class GameUI {
   showMessage(text) {
     if (this.messageTimer) this.messageTimer.remove(false);
     this.message.setText(text).setAlpha(1);
-    this.message.setPosition(this.scene.scale.width / 2, 120);
+    this.message.setPosition(this.scene.scale.width / 2, this.messageY());
     this.message.setDepth(OVERLAY_DEPTH + 5100);
     this.messageTimer = this.scene.time.delayedCall(1900, () => {
       this.scene.tweens.add({ targets: this.message, alpha: 0, duration: 300 });

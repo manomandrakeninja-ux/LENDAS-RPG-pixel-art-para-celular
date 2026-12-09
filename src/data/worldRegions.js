@@ -167,12 +167,12 @@ export function terrainAt(x, y) {
 // ---------- Monstros por região ----------
 
 export const REGION_SPAWNS = Object.freeze({
-  antiga: { day: ['goblin', 'goblin', 'bear', 'orc'], night: ['treant', 'orc', 'werewolf', 'bat'] },
-  brejo: { day: ['frog', 'frog', 'snake', 'slime'], night: ['zombie', 'witch', 'ghost', 'bat'] },
-  gelo: { day: ['frostWolf', 'frostWolf', 'yeti', 'snowOwl', 'mammoth'], night: ['iceElemental', 'frostWolf', 'yeti', 'snowOwl'] },
-  areia: { day: ['scorpion', 'scorpion', 'sandworm', 'snake', 'cobra', 'scarab', 'sandGolem'], night: ['mummy', 'scorpion', 'sandworm', 'djinn', 'scarab'] },
-  esmeralda: { day: ['crab', 'crab', 'snake'], night: ['pirate', 'crab', 'bat'] },
-  brasa: { day: ['imp', 'salamander', 'imp', 'lavaHound', 'magmaSlime', 'phoenix'], night: ['demon', 'imp', 'salamander', 'fireElemental', 'obsidianKnight', 'lavaHound'] }
+  antiga: { day: ['goblin', 'goblin', 'bandit', 'bear', 'orc'], night: ['treant', 'orc', 'knight', 'werewolf', 'bat'] },
+  brejo: { day: ['frog', 'frog', 'snake', 'slime'], night: ['zombie', 'witch', 'knight', 'ghost', 'bat'] },
+  gelo: { day: ['frostWolf', 'frostWolf', 'yeti', 'snowOwl', 'mammoth', 'golem'], night: ['iceElemental', 'frostWolf', 'yeti', 'snowOwl'] },
+  areia: { day: ['scorpion', 'scorpion', 'sandworm', 'snake', 'cobra', 'scarab', 'sandGolem', 'golem'], night: ['mummy', 'scorpion', 'sandworm', 'djinn', 'scarab'] },
+  esmeralda: { day: ['crab', 'crab', 'snake', 'bandit'], night: ['pirate', 'crab', 'bat'] },
+  brasa: { day: ['imp', 'salamander', 'imp', 'lavaHound', 'magmaSlime', 'phoenix', 'emberKnight'], night: ['demon', 'imp', 'salamander', 'fireElemental', 'obsidianKnight', 'emberKnight', 'lavaHound'] }
 });
 
 // ---------- Cavernas ----------
@@ -231,6 +231,17 @@ export const CAVES = Object.freeze([
     id: 'santuario-ouro', name: 'Santuário de Ouro', region: 'areia', entrance: { x: W(0.94), y: H(0.45) }, floors: 4, theme: 'tomb',
     levelRange: [80, 100],
     monsters: ['mummy', 'djinn', 'sandGolem', 'sandworm'], boss: 'pharaoh'
+  },
+  // --- Masmorras de Fronteira e Endgame (Crônicas da Praça da Vila) ---
+  {
+    id: 'covil-bandidos', name: 'Reduto do Capitão Bandido', region: 'antiga', entrance: { x: W(0.38), y: H(0.36) }, floors: 3, theme: 'earth',
+    levelRange: [152, 175],
+    monsters: ['bandit', 'knight', 'orc', 'werewolf'], boss: 'banditBoss'
+  },
+  {
+    id: 'ninho-grifo', name: 'Pico do Grifo Guardião', region: 'areia', entrance: { x: W(0.84), y: H(0.24) }, floors: 3, theme: 'tomb',
+    levelRange: [165, 195],
+    monsters: ['golem', 'emberKnight', 'djinn', 'sandGolem'], boss: 'griffin'
   }
 ]);
 
@@ -557,6 +568,33 @@ export const VILLAGES = Object.freeze([
     id: 'vila-brejo', name: 'Vila do Brejo Fundo', region: 'brejo', x: W(0.08), y: H(0.35),
     houses: [[-90, -20], [20, -60], [100, 10]],
     lines: ['Cuidado onde pisa, forasteiro. A Gruta Afogada é logo ali embaixo.', 'O Porto do Brejo leva às ilhas de barco.', 'As bruxas do brejo gostam de visitantes... à noite.']
+  },
+  {
+    id: 'vila-abeto', name: 'Vila do Velho Abeto', region: 'antiga', x: W(0.32), y: H(0.24),
+    houses: [[-100, -25], [0, -75], [105, -20]],
+    lines: [
+      'Boticária Lívia prepara tônicos sob as bandeirinhas da praça — e Lina Mercadora sempre traz novidades da feira!',
+      'O Vigia da Ordem jurou que o Reduto do Capitão Malcor fica logo ao sudeste daqui.',
+      'Toque a Pedra Rúnica junto ao Velho Abeto antes de seguir trilha adentro!'
+    ]
+  },
+  {
+    id: 'vila-esmeralda', name: 'Vila da Enseada Esmeralda', region: 'esmeralda', x: W(0.24), y: H(0.84),
+    houses: [[-95, -20], [10, -70], [95, 15]],
+    lines: [
+      'Brisa do mar e peixe fresco! Descansar aqui renova as forças antes da Torre do Farol.',
+      'Bandidos e piratas disputam os baús escondidos entre os coqueiros.',
+      'O Guardião de Durn passou por esta enseada procurando sinais dos arcos dourados.'
+    ]
+  },
+  {
+    id: 'posto-portal', name: 'Posto do Portal Rúnico', region: 'brasa', x: W(0.73), y: H(0.83),
+    houses: [[-95, -15], [5, -65], [95, 10]],
+    lines: [
+      'Mesmo sob cinzas, mantemos as lanternas acesas para os viajantes do Abismo.',
+      'Sentinelas das Brasas patrulham as encostas — leve poções grandes da botica!',
+      'Dizem que o arco dourado da vila ressoa com o Pico do Grifo no Grande Deserto.'
+    ]
   }
 ]);
 

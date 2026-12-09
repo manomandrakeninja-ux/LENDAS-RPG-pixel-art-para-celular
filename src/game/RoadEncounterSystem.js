@@ -1,7 +1,19 @@
 import Phaser from 'phaser';
 import { Enemy } from './Enemies.js';
-import { ENEMY_TYPE_NAMES } from '../data/enemies.js';
+import { ENEMY_TYPE_NAMES, ENEMY_TYPES } from '../data/enemies.js';
 import { REGION_SPAWNS, roadAt } from '../data/worldRegions.js';
+
+const VALE_ROAD_POOL = ['slime', 'wolf', 'boar', 'goblin', 'skeleton'];
+
+function roadEnemyPool(region) {
+  const reg = REGION_SPAWNS[region];
+  if (reg) {
+    const list = [...(reg.day ?? []), ...(reg.night ?? [])].filter((kind) => ENEMY_TYPES[kind] && !ENEMY_TYPES[kind].boss);
+    if (list.length) return list;
+  }
+  const vale = VALE_ROAD_POOL.filter((kind) => ENEMY_TYPES[kind] && !ENEMY_TYPES[kind].boss);
+  return vale.length ? vale : ENEMY_TYPE_NAMES.filter((kind) => !ENEMY_TYPES[kind]?.boss);
+}
 import {
   ROAD_ENCOUNTER_FIRST_MS, ROAD_ENCOUNTER_NEXT_MS,
   shouldFire, pickDef, nearestRoad, spawnPointOnRoad, rewardsFor
@@ -55,13 +67,20 @@ export class RoadEncounterSystem {
     this.showMarker(point.x, point.y);
 
     if (def.id === 'ambush') {
-      const pool = [...(REGION_SPAWNS[region]?.day ?? []), ...(REGION_SPAWNS[region]?.night ?? ENEMY_TYPE_NAMES)];
-      const kinds = pool.length ? pool : ENEMY_TYPE_NAMES;
+      const kinds = roadEnemyPool(region);
       for (let i = 0; i < reward.enemies; i += 1) {
         const kind = kinds[Math.floor(Math.random() * kinds.length)];
-        const angle = (Math.PI * 2 * i) / Math.max(1, reward.enemies);
-        const enemy = new Enemy(scene, point.x + Math.cos(angle) * 40, point.y + Math.sin(angle) * 40, kind, { elite: level >= 12 && i === 0 });
+        const angle = (Math.PI * 2 * i) / Math.max(1, reward.enemies) + 0.35;
+        let sx = point.x + Math.cos(angle) * 58;
+        let sy = point.y + Math.sin(angle) * 58;
+        if (scene.regionWorld && !scene.regionWorld.walkable(sx, sy)) {
+          sx = point.x;
+          sy = point.y;
+        }
+        scene.effects?.spawnSwirl?.(sx, sy, 380);
+        const enemy = new Enemy(scene, sx, sy, kind, { elite: level >= 12 && i === 0 });
         enemy.perception = 700;
+        if (!enemy.definition?.ignoresObstacles) scene.regionWorld?.collide?.(enemy);
         scene.enemies.push(enemy);
         scene.hudCamera?.ignore(enemy);
       }
@@ -82,10 +101,19 @@ export class RoadEncounterSystem {
       scene.effects?.spawnDamage(point.x, point.y - 30, '🤕', '#ffd0d0');
     } else if (def.id === 'guardedChest') {
       scene.deathBackpacks?.create(point.x, point.y, { coins: reward.coins });
+      const kinds = roadEnemyPool(region);
       for (let i = 0; i < reward.guardians; i += 1) {
-        const kind = ENEMY_TYPE_NAMES[Math.floor(Math.random() * ENEMY_TYPE_NAMES.length)];
-        const enemy = new Enemy(scene, point.x + 30 - i * 60, point.y + 20, kind, {});
+        const kind = kinds[Math.floor(Math.random() * kinds.length)];
+        let sx = point.x + 42 - i * 84;
+        let sy = point.y + 24;
+        if (scene.regionWorld && !scene.regionWorld.walkable(sx, sy)) {
+          sx = point.x;
+          sy = point.y + 18;
+        }
+        scene.effects?.spawnSwirl?.(sx, sy, 380);
+        const enemy = new Enemy(scene, sx, sy, kind, {});
         enemy.perception = 500;
+        if (!enemy.definition?.ignoresObstacles) scene.regionWorld?.collide?.(enemy);
         scene.enemies.push(enemy);
         scene.hudCamera?.ignore(enemy);
       }
@@ -102,6 +130,7 @@ export class RoadEncounterSystem {
       fontFamily: 'Press Start 2P', fontSize: '20px', color: '#ff5a4a',
       stroke: '#140f14', strokeThickness: 4
     }).setOrigin(0.5).setDepth(y + 40);
+    scene.hudCamera?.ignore(this.marker);
     this.markerUntil = scene.time.now + 20000;
   }
 

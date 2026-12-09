@@ -1,11 +1,20 @@
 import Phaser from 'phaser';
 import { COMBAT_CONFIG } from '../data/combat.js';
-import { ShieldBlocker, blockedDamage } from './ShieldBlock.js';
+import { SHIELD_BLOCK, ShieldBlocker, blockedDamage } from './ShieldBlock.js';
+import {
+  COMBAT_FEEL_CONFIG,
+  InputBuffer,
+  cameraPunch,
+  impactRecoil,
+  microHitstop,
+  rotateScreenVector
+} from './CombatFeel.js';
 import { heroTexture, normalizeGender } from './HeroStyle.js';
 import { heroFrameSize } from '../art/skins.js';
 import { PERK_EFFECTS } from '../data/progression.js';
 import { weaponLookFor } from '../art/weaponSprites.js';
 import { HeroAnimator } from './HeroAnimator.js';
+import { roadAt } from '../data/worldRegions.js';
 
 const BASE_ATTACK = 12;
 const BASE_DEFENSE = 0;
@@ -66,11 +75,26 @@ export class Player extends Phaser.GameObjects.Container {
     this.knockbackTimer = 0;
     this.knockbackX = 0;
     this.knockbackY = 0;
+    this.lungeTimer = 0;
+    this.lungeX = 0;
+    this.lungeY = 0;
+    this.staminaRegenDelayMs = 0;
+    this.dodgeInvulnUntil = -Infinity;
+    this.perfectDodgeTriggered = false;
+    this.lastPerfectDodgeAt = -Infinity;
+    this.inputBuffer = new InputBuffer(COMBAT_FEEL_CONFIG.inputBufferMs);
     this.sprite.play('player-idle-down');
 
     // Fase 22: a arma equipada fica nas costas; o HeroAnimator saca, golpeia, segura 5 s e guarda.
     this.animator = new HeroAnimator(scene, this, this.sprite, {
-      onStep: () => this.scene.effects?.spawnDust(this.x - this.facing.x * 4 + (Math.random() - 0.5) * 4, this.y + 6, 2, 0x9a9a72)
+      onStep: () => {
+        this.scene.effects?.spawnDust(this.x - this.facing.x * 4 + (Math.random() - 0.5) * 4, this.y + 6, 2, 0x9a9a72);
+        const region = this.scene.regionWorld?.currentRegion?.() ?? 'vale';
+        const surface = this.scene.regionWorld?.underground || roadAt(this.x, this.y)
+          ? 'stone'
+          : region === 'areia' ? 'sand' : region === 'gelo' ? 'snow' : 'grass';
+        this.scene.audio?.playStep?.(surface);
+      }
     });
     this.miningTarget = null;
     this.refreshGear();
@@ -87,12 +111,29 @@ export class Player extends Phaser.GameObjects.Container {
     return look;
   }
 
+  /** Enfileira um comando (ataque, esquiva, especial) por ~170 ms para disparar assim que o cooldown zerar. */
+  bufferAction(action) {
+    if (!action || (this.paralyzedMs ?? 0) > 0) return;
+    this.inputBuffer.queue(action, this.scene?.time?.now ?? 0);
+  }
+
   /** Golpe: vira para o alvo, saca se preciso e golpeia com a arma equipada. */
   swingWeapon(angle = Math.atan2(this.facing.y, this.facing.x), options = {}) {
     if (Math.abs(Math.cos(angle)) > 0.01 || Math.abs(Math.sin(angle)) > 0.01) {
-      this.direction = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))
-        ? (Math.cos(angle) < 0 ? 'left' : 'right')
-        : (Math.sin(angle) < 0 ? 'up' : 'down');
+      // Converte o ângulo de mundo para o referencial da câmera antes de escolher a direção da animação.
+      const camRot = this.scene?.cameras?.main?.rotation ?? 0;
+      const screenAngle = angle + camRot;
+      const cx = Math.cos(screenAngle);
+      const sy = Math.sin(screenAngle);
+      this.direction = Math.abs(cx) >= Math.abs(sy)
+        ? (cx < 0 ? 'left' : 'right')
+        : (sy < 0 ? 'up' : 'down');
+      // Avanço curto (lunge) no golpe corpo a corpo para dar peso ao ataque.
+      if (!options.handLook && this.dodgeTimer <= 0 && this.knockbackTimer <= 0) {
+        this.lungeTimer = COMBAT_FEEL_CONFIG.attackLunge.durationMs;
+        this.lungeX = Math.cos(angle) * COMBAT_FEEL_CONFIG.attackLunge.speed;
+        this.lungeY = Math.sin(angle) * COMBAT_FEEL_CONFIG.attackLunge.speed;
+      }
     }
     this.refreshGear();
     this.animator.attack(options);
@@ -100,7 +141,8 @@ export class Player extends Phaser.GameObjects.Container {
 
   startMining(x, y) {
     this.miningTarget = { x, y };
-    const angle = Math.atan2(y - this.y, x - this.x);
+    const camRot = this.scene?.cameras?.main?.rotation ?? 0;
+    const angle = Math.atan2(y - this.y, x - this.x) + camRot;
     this.direction = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))
       ? (Math.cos(angle) < 0 ? 'left' : 'right')
       : (Math.sin(angle) < 0 ? 'up' : 'down');
@@ -139,12 +181,15 @@ export class Player extends Phaser.GameObjects.Container {
   paralyze(ms) {
     this.paralyzedMs = Math.max(this.paralyzedMs ?? 0, ms);
     this.dodgeTimer = 0;
+    this.lungeTimer = 0;
+    this.inputBuffer.clear();
     this.sprite.setTint(0xfff27a);
     this.scene.ui?.showMessage?.('Paralisado!');
   }
 
   update(delta, keys, cursors, pointerWorld, analog = null) {
     const seconds = delta / 1000;
+    const now = this.scene?.time?.now ?? 0;
     if ((this.paralyzedMs ?? 0) > 0) {
       this.paralyzedMs = Math.max(0, this.paralyzedMs - delta);
       this.body.setVelocity(0, 0);
@@ -161,28 +206,46 @@ export class Player extends Phaser.GameObjects.Container {
     this.invulnerable = Math.max(0, this.invulnerable - delta);
     this.torchTimer = Math.max(0, this.torchTimer - delta);
     this.knockbackTimer = Math.max(0, this.knockbackTimer - delta);
+    this.lungeTimer = Math.max(0, this.lungeTimer - delta);
+    this.staminaRegenDelayMs = Math.max(0, this.staminaRegenDelayMs - delta);
     // Evento "onda de calor" (calor do deserto): regeneração de stamina pela metade por 30 s.
-    const regenFactor = this.scene.eventSlowRegenUntil && this.scene.time.now < this.scene.eventSlowRegenUntil ? 0.5 : 1;
-    this.stamina = Math.min(100, this.stamina + 13 * regenFactor * seconds);
+    const regenFactor = this.scene.eventSlowRegenUntil && now < this.scene.eventSlowRegenUntil ? 0.5 : 1;
+    if (this.staminaRegenDelayMs <= 0 && this.dodgeTimer <= 0) {
+      const outOfCombat = now - (this.scene.lastPlayerDamageAt ?? -Infinity) > 2800 &&
+        now - (this.scene.lastHitAt ?? -Infinity) > 2200;
+      const baseRegen = outOfCombat ? 16 : 13.5;
+      this.stamina = Math.min(100, this.stamina + baseRegen * regenFactor * seconds);
+    }
 
     let x = Number(keys.left.isDown || keys.a.isDown || cursors.left.isDown) * -1 +
       Number(keys.right.isDown || keys.d.isDown || cursors.right.isDown);
     let y = Number(keys.up.isDown || keys.w.isDown || cursors.up.isDown) * -1 +
       Number(keys.down.isDown || keys.s.isDown || cursors.down.isDown);
-    const movement = new Phaser.Math.Vector2(x, y);
+    const screenMove = new Phaser.Math.Vector2(x, y);
     this.stepTimer = Math.max(0, this.stepTimer - delta);
-    if (movement.lengthSq() > 0) {
-      movement.normalize();
+    if (screenMove.lengthSq() > 0) {
+      screenMove.normalize();
     } else if (analog && (analog.x !== 0 || analog.y !== 0)) {
-      movement.set(analog.x, analog.y);
-      if (movement.lengthSq() > 1) movement.normalize();
+      screenMove.set(analog.x, analog.y);
+      if (screenMove.lengthSq() > 1) screenMove.normalize();
     }
-    if (movement.lengthSq() > 0) {
+
+    // Mantém `this.direction` no referencial da tela (andar para cima na tela sempre toca andar-cima)
+    // e converte o vetor para o mundo conforme a rotação da câmera 2D.
+    const camRot = this.scene?.cameras?.main?.rotation ?? 0;
+    const worldVec = screenMove.lengthSq() > 0
+      ? (typeof this.scene?.cameraRig?.screenToWorldVec === 'function'
+          ? this.scene.cameraRig.screenToWorldVec(screenMove.x, screenMove.y)
+          : rotateScreenVector(screenMove.x, screenMove.y, camRot))
+      : { x: 0, y: 0 };
+    const movement = new Phaser.Math.Vector2(worldVec.x, worldVec.y);
+
+    if (screenMove.lengthSq() > 0) {
       const strength = movement.length();
-      this.facing.copy(movement).scale(1 / strength);
-      this.direction = Math.abs(movement.x) > Math.abs(movement.y)
-        ? movement.x < 0 ? 'left' : 'right'
-        : movement.y < 0 ? 'up' : 'down';
+      if (strength > 0) this.facing.copy(movement).scale(1 / strength);
+      this.direction = Math.abs(screenMove.x) > Math.abs(screenMove.y)
+        ? screenMove.x < 0 ? 'left' : 'right'
+        : screenMove.y < 0 ? 'up' : 'down';
     } else if (pointerWorld) {
       const aim = new Phaser.Math.Vector2(pointerWorld.x - this.x, pointerWorld.y - this.y);
       if (aim.lengthSq() > 0) this.facing.copy(aim.normalize());
@@ -191,18 +254,20 @@ export class Player extends Phaser.GameObjects.Container {
       this.body.setVelocity(this.knockbackX, this.knockbackY);
     } else if (this.dodgeTimer > 0) {
       this.body.setVelocity(this.dodgeX, this.dodgeY);
+    } else if (this.lungeTimer > 0) {
+      const decay = this.lungeTimer / COMBAT_FEEL_CONFIG.attackLunge.durationMs;
+      this.body.setVelocity(this.lungeX * decay, this.lungeY * decay);
     } else {
       // Lodo do brejo e dos oásis deixa o passo mais lento; evento "vento a favor" acelera.
       const terrainFactor = this.scene.regionWorld?.speedFactorAt(this.x, this.y) ?? 1;
-      const eventFactor = this.scene.eventSpeedUntil && this.scene.time.now < this.scene.eventSpeedUntil ? 1.25 : 1;
+      const eventFactor = this.scene.eventSpeedUntil && now < this.scene.eventSpeedUntil ? 1.25 : 1;
       // Evento "nevasca" (gelo à noite): deixa 20% mais lento por 20 s.
-      const slowFactor = this.scene.eventSlowUntil && this.scene.time.now < this.scene.eventSlowUntil ? 0.8 : 1;
+      const slowFactor = this.scene.eventSlowUntil && now < this.scene.eventSlowUntil ? 0.8 : 1;
       const speed = 130 * this.speedMultiplier * terrainFactor * eventFactor * slowFactor * (this.scene.companions?.speed ?? 1);
       const targetX = movement.x * speed;
       const targetY = movement.y * speed;
-      // 0.10 s para ganhar velocidade e 0.14 s para parar: resposta imediata
-      // no controle, mas sem o efeito de “boneco deslizando/teleportando”.
-      const blend = movement.lengthSq() > 0 ? Math.min(1, delta / 100) : Math.min(1, delta / 140);
+      // 0.09 s para ganhar velocidade e 0.13 s para parar: resposta imediata no mobile e PC.
+      const blend = movement.lengthSq() > 0 ? Math.min(1, delta / 90) : Math.min(1, delta / 130);
       this.moveVelocity.x = Phaser.Math.Linear(this.moveVelocity.x, targetX, blend);
       this.moveVelocity.y = Phaser.Math.Linear(this.moveVelocity.y, targetY, blend);
       this.body.setVelocity(this.moveVelocity.x, this.moveVelocity.y);
@@ -227,10 +292,23 @@ export class Player extends Phaser.GameObjects.Container {
     }
     this.poseGear(delta, this.moveSpeedRatio > 0.08 && this.knockbackTimer === 0);
     this.setDepth(this.y + 30);
+
+    // Drena o buffer de entrada assim que o cooldown correspondente zera (toques rápidos no celular e PC).
+    const uiBlocked = Boolean(this.scene.overlayBlocked?.() || this.scene.isUiPaused?.() || this.scene.gameOver);
+    if (!uiBlocked && this.dodgeTimer <= 0 && this.knockbackTimer <= 0) {
+      if (this.dodgeCooldown <= 0 && this.inputBuffer.has('dodge', now)) {
+        if (this.dodge(keys, true)) this.inputBuffer.clear('dodge');
+      } else if (this.specialCooldown <= 0 && this.stamina >= COMBAT_CONFIG.specialStaminaCost && this.inputBuffer.consume('special', now)) {
+        this.scene.specialAttack?.();
+      } else if (this.attackCooldown <= 0 && this.inputBuffer.consume('attack', now)) {
+        this.scene.attackNearby?.();
+      }
+    }
   }
 
   // forced: esquiva pedida pelo botão de toque, além da tecla Espaço.
   dodge(keys, forced = false) {
+    const now = this.scene?.time?.now ?? 0;
     const fleetfoot = this.progression?.hasPerk?.('fleetfoot') ?? false;
     // Skill Esquiva: cada esquiva treina a skill (menos vigor, mais invulnerabilidade).
     const dodgeSkill = this.scene.skills;
@@ -238,20 +316,36 @@ export class Player extends Phaser.GameObjects.Container {
       (fleetfoot ? PERK_EFFECTS.fleetfootStaminaMultiplier : 1) *
       (dodgeSkill?.dodgeStaminaMultiplier?.() ?? 1));
     const pressed = Phaser.Input.Keyboard.JustDown(keys.dodge) || forced;
-    if (!pressed || this.dodgeCooldown > 0 ||
-        this.stamina < staminaCost) return false;
+    if (!pressed) return false;
+    if (this.dodgeCooldown > 0 || this.dodgeTimer > 0) {
+      // Se o jogador apertou pouco antes do fim do cooldown, guarda no buffer curto.
+      if (this.dodgeCooldown <= 240 && this.stamina >= staminaCost) this.inputBuffer.queue('dodge', now);
+      return false;
+    }
+    if (this.stamina < staminaCost) return false;
+    this.inputBuffer.clear('dodge');
     this.stamina -= staminaCost;
+    this.staminaRegenDelayMs = 200;
     this.dodgeCooldown = Math.round(COMBAT_CONFIG.dodgeCooldownMs *
       (fleetfoot ? PERK_EFFECTS.fleetfootCooldownMultiplier : 1));
     this.invulnerable = COMBAT_CONFIG.dodgeInvulnerabilityMs + (dodgeSkill?.dodgeIframeBonusMs?.() ?? 0);
+    this.dodgeInvulnUntil = now + this.invulnerable;
+    this.perfectDodgeTriggered = false;
     this.scene.grantSkillXp?.('dodge', 8);
     // A velocidade é mantida por dodgeDurationMs em update(); antes ela durava um único frame.
     this.dodgeTimer = COMBAT_CONFIG.dodgeDurationMs;
+    this.lungeTimer = 0;
     this.dodgeX = this.facing.x * COMBAT_CONFIG.dodgeSpeed;
     this.dodgeY = this.facing.y * COMBAT_CONFIG.dodgeSpeed;
-    // Rastro visual da esquiva (2 fantasmas defasados).
+    // Contra-guarda: se tiver escudo, sair da esquiva abre janela curta de Aparar.
+    if (this.hasShield) {
+      this.shieldBlocker ??= new ShieldBlocker();
+      this.shieldBlocker.openParryWindow(now + COMBAT_CONFIG.dodgeDurationMs, SHIELD_BLOCK.parryWindowMs);
+    }
+    // Rastro visual da esquiva (2 fantasmas defasados) + compressão elástica breve.
+    impactRecoil(this.scene, this.sprite, { scaleX: 1.12, scaleY: 0.9, durationMs: 110 });
     this.scene.effects?.spawnDodgeGhost?.(this.x, this.y);
-    this.scene.time.delayedCall(90, () => this.scene.effects?.spawnDodgeGhost?.(this.x, this.y));
+    this.scene.time.delayedCall(85, () => this.scene.effects?.spawnDodgeGhost?.(this.x, this.y));
     this.knockbackTimer = 0;
     this.body.setVelocity(this.dodgeX, this.dodgeY);
     this.moveVelocity.set(this.dodgeX, this.dodgeY);
@@ -267,19 +361,44 @@ export class Player extends Phaser.GameObjects.Container {
   }
 
   damage(amount, source = null, options = {}) {
+    const now = this.scene?.time?.now ?? 0;
     // Marca o último dano sofrido (usado pela regeneração fora de combate na cena).
-    if (this.scene?.time) this.scene.lastPlayerDamageAt = this.scene.time.now;
-    if (this.invulnerable > 0) return false;
+    if (this.scene?.time) this.scene.lastPlayerDamageAt = now;
+    if (this.invulnerable > 0) {
+      // Esquiva Perfeita: desviou de um golpe real durante os quadros de invulnerabilidade da esquiva.
+      if (source && now <= this.dodgeInvulnUntil && !this.perfectDodgeTriggered &&
+          now - this.lastPerfectDodgeAt >= COMBAT_FEEL_CONFIG.perfectDodge.cooldownMs) {
+        this.perfectDodgeTriggered = true;
+        this.lastPerfectDodgeAt = now;
+        this.stamina = Math.min(100, this.stamina + COMBAT_FEEL_CONFIG.perfectDodge.staminaRefund);
+        this.addShoutCharge(COMBAT_FEEL_CONFIG.perfectDodge.shoutCharge);
+        this.scene.grantSkillXp?.('dodge', 6);
+        this.scene.effects?.spawnPerfectDodge?.(this.x, this.y);
+        this.scene.effects?.spawnDamage?.(this.x, this.y - 30, 'ESQUIVA!', '#8af3ff');
+        this.scene.audio?.playDodgePerfect?.() ?? this.scene.audio?.playDodge?.();
+      }
+      return false;
+    }
     this.addShoutCharge(COMBAT_CONFIG.shout.chargePerDamageTaken);
     const fireFactor = options.fire ? 1 - this.fireResistance : 1;
     // fullDamage: o Golem de Fogo bate com o dano cheio (só a defesa reduz).
     const scaling = options.fullDamage ? 1 : COMBAT_CONFIG.enemyDamageToPlayer ?? 1;
     let scaled = amount * fireFactor * scaling;
-    // Escudo: bloqueia boa parte do dano só dos 2 primeiros atacantes de cada janela de ~1 s.
+    // Escudo: bloqueio direcional + janela de Aparar (Parry) com recompensa de vigor, fúria e contra-recuo.
     this.lastBlockRatio = 0;
+    let parried = false;
     if (source && this.hasShield) {
       this.shieldBlocker ??= new ShieldBlocker();
-      this.lastBlockRatio = this.shieldBlocker.tryBlock(source, this.scene.time.now);
+      let facingDot = null;
+      if (Number.isFinite(source.x) && Number.isFinite(source.y)) {
+        const dx = source.x - this.x;
+        const dy = source.y - this.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.01) facingDot = (dx / dist) * this.facing.x + (dy / dist) * this.facing.y;
+      }
+      const block = this.shieldBlocker.evaluateBlock(source, now, { facingDot, allowPassiveParry: true });
+      this.lastBlockRatio = block.ratio;
+      parried = block.parried;
       if (this.lastBlockRatio > 0) scaled = blockedDamage(scaled, this.lastBlockRatio);
     }
     // Defesa reduz em porcentagem (100 de defesa = metade do dano); assim os monstros
@@ -288,30 +407,57 @@ export class Player extends Phaser.GameObjects.Container {
     const effectiveDefense = Math.max(0, this.defense + (this.scene.skills?.blockDefenseBonus?.() ?? 0));
     const dealt = Math.max(1, Math.round(scaled * 100 / (100 + effectiveDefense)));
     this.health = Math.max(0, this.health - dealt);
-    this.invulnerable = 450;
+    this.invulnerable = parried ? 520 : 450;
     this.scene.companions?.onPlayerDamaged();
     this.animator.hurt();
-    this.scene.effects?.spawnHit(this.x, this.y - 9, 0xff9b78, 6);
-    this.scene.effects?.spawnDamage(this.x, this.y - 20, dealt, '#ffb59a');
-    this.scene.audio?.playHit();
-    if (this.lastBlockRatio > 0) {
-      this.scene.audio?.playBlock();
-      this.scene.effects?.spawnDamage(this.x, this.y - 32, 'BLOQ', '#a9d8ff');
-      this.scene.grantSkillXp?.('block', 10);
+    if (parried) {
+      this.stamina = Math.min(100, this.stamina + SHIELD_BLOCK.parryStaminaReward);
+      this.addShoutCharge(SHIELD_BLOCK.parryShoutReward);
+      this.scene.audio?.playParry?.() ?? this.scene.audio?.playBlock?.();
+      this.scene.effects?.spawnParry?.(this.x, this.y - 10, true);
+      this.scene.effects?.spawnDamage(this.x, this.y - 20, dealt, '#cfe8ff');
+      this.scene.effects?.spawnDamage(this.x, this.y - 34, 'APAROU!', '#ffe875');
+      this.scene.grantSkillXp?.('block', 18);
+      microHitstop(this.scene, COMBAT_FEEL_CONFIG.hitstop.parryMs);
+      if (source && !source.isBoss && Number.isFinite(source.x) && Number.isFinite(source.y)) {
+        const dist = Phaser.Math.Distance.Between(this.x, this.y, source.x, source.y);
+        if (dist <= 115) {
+          const pushAngle = Phaser.Math.Angle.Between(this.x, this.y, source.x, source.y);
+          source.stun?.(SHIELD_BLOCK.parryStaggerMs);
+          source.applyKnockback?.(pushAngle, 185);
+          source.cancelTelegraph?.();
+        }
+      }
+    } else {
+      this.scene.effects?.spawnHit(this.x, this.y - 9, 0xff9b78, 6);
+      this.scene.effects?.spawnDamage(this.x, this.y - 20, dealt, '#ffb59a');
+      this.scene.audio?.playHit();
+      if (this.lastBlockRatio > 0) {
+        this.scene.audio?.playBlock();
+        this.scene.effects?.spawnParry?.(this.x, this.y - 10, false);
+        this.scene.effects?.spawnDamage(this.x, this.y - 32, 'BLOQ', '#a9d8ff');
+        this.scene.grantSkillXp?.('block', 10);
+      }
     }
-    if (source) {
+    if (source && Number.isFinite(source.x) && Number.isFinite(source.y)) {
       const angle = Phaser.Math.Angle.Between(source.x, source.y, this.x, this.y);
-      this.knockbackTimer = COMBAT_CONFIG.knockback.durationMs;
-      this.knockbackX = Math.cos(angle) * COMBAT_CONFIG.knockback.normal;
-      this.knockbackY = Math.sin(angle) * COMBAT_CONFIG.knockback.normal;
+      const kbFactor = parried ? 0.35 : this.lastBlockRatio > 0 ? 0.65 : 1;
+      this.knockbackTimer = Math.round(COMBAT_CONFIG.knockback.durationMs * (parried ? 0.6 : 1));
+      this.knockbackX = Math.cos(angle) * COMBAT_CONFIG.knockback.normal * kbFactor;
+      this.knockbackY = Math.sin(angle) * COMBAT_CONFIG.knockback.normal * kbFactor;
+      cameraPunch(
+        this.scene,
+        angle,
+        parried ? COMBAT_FEEL_CONFIG.cameraPunch.parryPx : COMBAT_FEEL_CONFIG.cameraPunch.playerHitPx
+      );
     }
     if (this.scene.damageFlash) {
-      this.scene.damageFlash.setAlpha(0.2);
+      this.scene.damageFlash.setAlpha(parried ? 0.08 : 0.2);
       this.scene.tweens.add({ targets: this.scene.damageFlash, alpha: 0, duration: 140 });
     }
     this.scene.cameras.main.shake(
-      COMBAT_CONFIG.screenShake.playerHit.duration,
-      COMBAT_CONFIG.screenShake.playerHit.intensity,
+      COMBAT_CONFIG.screenShake.playerHit.duration * (parried ? 0.6 : 1),
+      COMBAT_CONFIG.screenShake.playerHit.intensity * (parried ? 0.5 : 1),
       true
     );
     this.scene.onPlayerDamaged?.(dealt);
@@ -351,6 +497,8 @@ export class Player extends Phaser.GameObjects.Container {
     const frame = heroFrameSize(this.animPrefix);
     this.sprite.setOrigin(0.5, (frame.feet + 1 - 8.2 / frame.scale) / frame.height);
     this.sprite.setScale(frame.scale);
+    this.sprite.__baseScaleX = frame.scale;
+    this.sprite.__baseScaleY = frame.scale;
     this.animator?.setSkin(this.animPrefix);
     this.sprite.play(`${this.animPrefix}-idle-${this.direction}`);
   }

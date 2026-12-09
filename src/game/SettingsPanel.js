@@ -92,7 +92,12 @@ export class SettingsPanel {
         return;
       }
       const button = event.target.closest('button[data-settings]');
-      if (!button || button.disabled) return;
+      if (!button) return;
+      if (button.disabled) {
+        this.scene.audio?.playDeny?.();
+        return;
+      }
+      this.scene.audio?.playClick?.();
       const { settings: action, value } = button.dataset;
       if (action === 'close') this.close();
       else if (action === 'restart') {
@@ -114,7 +119,13 @@ export class SettingsPanel {
         this.scene.setHeroGender?.(value);
         this.render();
       } else if (action === 'fullscreen') this.scene.touch?.toggleFullscreen();
-      else if (action === 'save') {
+      else if (action === 'camera-rotate') {
+        window.dispatchEvent(new CustomEvent('lendas:camera-rotate', { detail: { deg: Number(value) || 0 } }));
+        this.render();
+      } else if (action === 'camera-reset') {
+        window.dispatchEvent(new CustomEvent('lendas:camera-reset'));
+        this.render();
+      } else if (action === 'save') {
         this.scene.save();
         this.scene.ui?.showMessage('Jogo salvo.');
       } else if (action === 'volume') this.set('volume', this.settings.volume + Number(value));
@@ -365,6 +376,15 @@ export class SettingsPanel {
     this.body.innerHTML = `
       ${this.choiceRow('interface', 'Interface', `Agora: ${touch ? 'celular (controles de toque)' : 'computador (teclado e mouse)'}.${forcedByUrl ? ' O endereço da página está forçando um modo.' : ''}`)}
       ${this.choiceRow('zoom', 'Zoom da câmera', 'Longe mostra mais mapa e deixa os personagens menores.')}
+      <div class="settings-panel__row">
+        <h3>Ângulo da câmera</h3>
+        <p>Gire a câmera de cima para explorar a vila e o terreno por outros ângulos (teclas , / . e 0 no PC).</p>
+        <div class="settings-panel__choices">
+          <button type="button" data-settings="camera-rotate" data-value="-45">⟲ −45°</button>
+          <button type="button" data-settings="camera-reset">NORTE (0°)</button>
+          <button type="button" data-settings="camera-rotate" data-value="45">⟳ +45°</button>
+        </div>
+      </div>
       ${this.skinsRow()}
       ${this.choiceRow('graphics', 'Gráficos', `${GRAPHICS_NOTES[this.settings.graphics]}${this.scene.graphics?.suggestion ? ` Sugerido para este aparelho: ${GRAPHICS_LABELS[this.scene.graphics.suggestion]}.` : ''}`)}
       ${this.choiceRow('fpsCap30', 'Limite de quadros', 'Limitar a 30 fps gasta menos bateria e esquenta menos.')}

@@ -48,7 +48,11 @@
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 14px max(14px, env(safe-area-inset-right)) 14px max(14px, env(safe-area-inset-left));
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
   background: rgba(10, 7, 4, 0.6);
 }
 
@@ -88,8 +92,8 @@
 }
 
 .bestiary__close {
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
   border: 2px solid var(--parchment-edge);
   background: var(--wood-900);
   color: var(--parchment);
@@ -111,6 +115,10 @@
   gap: 6px;
   align-content: start;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #8a6b43 #14161e;
   min-height: 0;
 }
 
@@ -155,6 +163,10 @@
 
 .bestiary__detail {
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #8a6b43 #14161e;
   min-height: 0;
   padding: 10px;
   border: 2px solid var(--parchment-edge);
@@ -247,7 +259,16 @@
 .bestiary__drop--uncommon small { color: #6ad0ff; }
 .bestiary__drop--rare small { color: #ffc84a; }
 
-.achievements__body { overflow-y: auto; max-height: 70vh; padding: 8px 12px; color: #f3e6c8; }
+.achievements__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #8a6b43 #14161e;
+  max-height: 70dvh;
+  padding: 8px 12px;
+  color: #f3e6c8;
+}
 .achievements__body h3 { margin: 8px 0 4px; font-size: 13px; color: #ffd56b; }
 .achievements__body ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .achievements__body li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; background: rgba(0, 0, 0, 0.3); border: 1px solid #5b4630; font-size: 12px; opacity: 0.65; }
