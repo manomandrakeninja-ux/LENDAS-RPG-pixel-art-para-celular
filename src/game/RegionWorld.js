@@ -12,7 +12,7 @@ import { levelInRange } from '../data/enemyScaling.js';
 import { rollGearDrop, GEAR_ITEMS, RARITIES } from '../data/gear.js';
 import { WORLD } from './config.js';
 import { drawNpc } from '../art/person.js';
-import { ensureNpcAnims, ensureNpcPortrait, hasNpcSheet, npcOriginY, npcSheetKey } from './npcArt.js';
+import { directionOf, ensureNpcAnims, ensureNpcPortrait, hasNpcSheet, npcOriginY, npcSheetKey, npcTop } from './npcArt.js';
 import { SPEAKERS } from '../data/story.js';
 import { quantizePixels } from '../art/palette.js';
 import { PixelCanvas } from '../art/pixel.js';
@@ -466,26 +466,37 @@ export class RegionWorld {
         scene.hudCamera?.ignore(lantern);
       }
       const def = VILLAGERS[index % VILLAGERS.length];
-      for (const frame of [0, 1]) {
-        const key = `villager-${village.id}-${frame}`;
-        if (!scene.textures.exists(key)) {
-          const pixels = drawVillager(def.palette, def.prop, frame);
-          const texture = scene.textures.createCanvas(key, pixels.width, pixels.height);
-          texture.getContext().putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
-          texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-          texture.refresh();
+      const painted = hasNpcSheet(scene, def.id) && ensureNpcAnims(scene, def.id);
+      let npc;
+      if (painted) {
+        const sheetKey = npcSheetKey(def.id);
+        npc = scene.add.sprite(village.x, village.y + 30, sheetKey)
+          .setOrigin(0.5, npcOriginY(def.id))
+          .setDepth(village.y + 30);
+        npc.play({ key: `${sheetKey}-idle`, startFrame: index % 4 });
+      } else {
+        for (const frame of [0, 1]) {
+          const key = `villager-${village.id}-${frame}`;
+          if (!scene.textures.exists(key)) {
+            const pixels = drawVillager(def.palette, def.prop, frame);
+            const texture = scene.textures.createCanvas(key, pixels.width, pixels.height);
+            texture.getContext().putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
+            texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+            texture.refresh();
+          }
         }
+        const animKey = `villager-${village.id}-idle`;
+        if (!scene.anims.exists(animKey)) {
+          scene.anims.create({ key: animKey, frames: [{ key: `villager-${village.id}-0` }, { key: `villager-${village.id}-1` }], frameRate: 2, repeat: -1 });
+        }
+        npc = scene.add.sprite(village.x, village.y + 30, `villager-${village.id}-0`).setOrigin(0.5, 0.86).setDepth(village.y + 30);
+        npc.play(animKey);
       }
-      const animKey = `villager-${village.id}-idle`;
-      if (!scene.anims.exists(animKey)) {
-        scene.anims.create({ key: animKey, frames: [{ key: `villager-${village.id}-0` }, { key: `villager-${village.id}-1` }], frameRate: 2, repeat: -1 });
-      }
-      const npc = scene.add.sprite(village.x, village.y + 30, `villager-${village.id}-0`).setOrigin(0.5, 0.86).setDepth(village.y + 30);
-      npc.play(animKey);
-      const npcShadow = scene.add.ellipse(village.x, village.y + 34, 22, 7, 0x000000, 0.26).setDepth(village.y - 1);
+      const npcShadow = scene.add.ellipse(village.x, village.y + 32, 22, 7, 0x000000, 0.28).setDepth(village.y - 1);
+      npcShadow.skipBillboard = true;
       scene.hudCamera?.ignore([npc, npcShadow]);
       this.features.push({ type: 'villager', village, x: village.x, y: village.y + 30, sprite: npc, label: `CONVERSAR • ${village.name}` });
-      this.addHint(npc, village.x, village.y - 40, village.name);
+      this.addHint(npc, village.x, village.y + 30 - (painted ? npcTop(def.id) + 10 : 70), village.name);
       // Cama na primeira casa do vilarejo: permite dormir até amanhecer fora do acampamento.
       const [bedDx, bedDy] = village.houses[0];
       const bedX = village.x + bedDx;
@@ -510,27 +521,39 @@ export class RegionWorld {
     this.travelers = travelerRoads.map((road, index) => {
       const id = `viajante-${index}`;
       const def = VILLAGERS[(index + 2) % VILLAGERS.length];
-      for (const frame of [0, 1]) {
-        const key = `villager-${id}-${frame}`;
-        if (!scene.textures.exists(key)) {
-          const pixels = drawVillager(def.palette, def.prop, frame);
-          const texture = scene.textures.createCanvas(key, pixels.width, pixels.height);
-          texture.getContext().putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
-          texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
-          texture.refresh();
-        }
-      }
-      const animKey = `villager-${id}-walk`;
-      if (!scene.anims.exists(animKey)) {
-        scene.anims.create({ key: animKey, frames: [{ key: `villager-${id}-0` }, { key: `villager-${id}-1` }], frameRate: 5, repeat: -1 });
-      }
+      const painted = hasNpcSheet(scene, def.id) && ensureNpcAnims(scene, def.id);
+      const sheetKey = painted ? npcSheetKey(def.id) : null;
       const start = pointOnRoad(road, 0.2 + index * 0.3);
-      const sprite = scene.add.sprite(start.x, start.y, `villager-${id}-0`).setOrigin(0.5, 0.86).setDepth(start.y).play(animKey);
-      const shadow = scene.add.ellipse(start.x, start.y + 4, 22, 7, 0x000000, 0.26).setDepth(start.y - 1);
+      let sprite;
+      if (painted) {
+        sprite = scene.add.sprite(start.x, start.y, sheetKey)
+          .setOrigin(0.5, npcOriginY(def.id))
+          .setDepth(start.y)
+          .play(`${sheetKey}-walk-down`);
+      } else {
+        for (const frame of [0, 1]) {
+          const key = `villager-${id}-${frame}`;
+          if (!scene.textures.exists(key)) {
+            const pixels = drawVillager(def.palette, def.prop, frame);
+            const texture = scene.textures.createCanvas(key, pixels.width, pixels.height);
+            texture.getContext().putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
+            texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+            texture.refresh();
+          }
+        }
+        const animKey = `villager-${id}-walk`;
+        if (!scene.anims.exists(animKey)) {
+          scene.anims.create({ key: animKey, frames: [{ key: `villager-${id}-0` }, { key: `villager-${id}-1` }], frameRate: 5, repeat: -1 });
+        }
+        sprite = scene.add.sprite(start.x, start.y, `villager-${id}-0`).setOrigin(0.5, 0.86).setDepth(start.y).play(animKey);
+      }
+      const shadow = scene.add.ellipse(start.x, start.y + 2, 22, 7, 0x000000, 0.28).setDepth(start.y - 1);
+      shadow.skipBillboard = true;
       scene.hudCamera?.ignore([sprite, shadow]);
-      const traveler = { id, road, t: 0.2 + index * 0.3, dir: index % 2 === 0 ? 1 : -1, speed: 24 + index * 4, sprite, shadow, lines: travelerLines };
+      const hintOffset = painted ? npcTop(def.id) + 10 : 40;
+      const traveler = { id, road, t: 0.2 + index * 0.3, dir: index % 2 === 0 ? 1 : -1, speed: 24 + index * 4, sprite, shadow, lines: travelerLines, painted, sheetKey, facing: 'down', hintOffset };
       this.features.push({ type: 'traveler', traveler, get x() { return traveler.sprite.x; }, get y() { return traveler.sprite.y; }, sprite, label: 'CONVERSAR • VIAJANTE' });
-      this.addHint(sprite, start.x, start.y - 40, 'Viajante');
+      this.addHint(sprite, start.x, start.y - hintOffset, 'Viajante');
       return traveler;
     });
     // Baús de tesouro escondidos no overworld (longe do acampamento e dos POIs).
@@ -1583,13 +1606,25 @@ export class RegionWorld {
     const seconds = delta / 1000;
     for (const traveler of this.travelers) {
       if (!traveler.sprite?.active) continue;
+      const prevX = traveler.sprite.x;
+      const prevY = traveler.sprite.y;
       traveler.t += traveler.dir * (traveler.speed * seconds) / 2400;
       if (traveler.t >= 1) { traveler.t = 1; traveler.dir = -1; }
       if (traveler.t <= 0) { traveler.t = 0; traveler.dir = 1; }
       const point = pointOnRoad(traveler.road, traveler.t);
+      const dx = point.x - prevX;
+      const dy = point.y - prevY;
+      if (traveler.painted && (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05)) {
+        const dir = directionOf(dx, dy);
+        if (dir !== traveler.facing) {
+          traveler.facing = dir;
+          traveler.sprite.play(`${traveler.sheetKey}-walk-${dir}`, true);
+        }
+      }
       traveler.sprite.setPosition(point.x, point.y).setDepth(point.y);
-      // Sombra de contato acompanha o viajante.
-      traveler.shadow?.setPosition(point.x, point.y + 4).setDepth(point.y - 1);
+      // Sombra de contato e rótulo acompanham o viajante.
+      traveler.shadow?.setPosition(point.x, point.y + 2).setDepth(point.y - 1);
+      traveler.sprite.hintLabel?.setPosition(point.x, point.y - (traveler.hintOffset ?? 40));
     }
   }
 

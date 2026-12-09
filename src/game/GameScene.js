@@ -113,6 +113,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   preload() {
+    // Cache-busting automático de build nos assets (personagens, NPCs, monstros, terrenos, VFX, sons):
+    // impede que cache HTTP ou SW antigo sirvam sprites pré-atualização.
+    const buildTag = typeof __LENDAS_BUILD__ !== 'undefined' ? __LENDAS_BUILD__ : '';
+    if (buildTag) {
+      this.load.on('addfile', (_key, _type, _loader, file) => {
+        if (typeof file?.url === 'string' && file.url.startsWith('assets/') && !file.url.includes('?')) {
+          file.url = `${file.url}?v=${buildTag}`;
+        }
+      });
+    }
     // A tela de início (Splash.js) acompanha o carregamento por este evento.
     this.load.on('progress', (value) => window.dispatchEvent(new CustomEvent('lendas:progress', { detail: value })));
     preloadGameAssets(this);
