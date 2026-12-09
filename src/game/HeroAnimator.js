@@ -4,7 +4,7 @@
 // arma equipada nas costas, sacar / golpear / segurar 5 s / guardar (HeroStance), ferramenta na coleta,
 // e reação ao dano (quadro de recuo, clarão e piscar).
 import { HERO_DIRS, HERO_FRAME, rigFor, weaponAngle } from '../art/heroRig.js';
-import { WEAPON_STYLE, drawWeaponSprite, toolLookFor, weaponPose } from '../art/weaponSprites.js';
+import { WEAPON_SPRITE_SIZE, WEAPON_STYLE, drawWeaponSprite, toolLookFor, weaponPose } from '../art/weaponSprites.js';
 import { quantizePixels } from '../art/palette.js';
 import { HeroStance } from './heroStance.js';
 import { walkTimeScale } from './CombatFeel.js';
@@ -30,13 +30,11 @@ export function createHeroAnimations(scene, prefix) {
     if (scene.anims.exists(idleKey)) scene.anims.remove(idleKey);
     scene.anims.create({
       key: walkKey,
-      // Ida e volta evita o salto brusco do último quadro para o primeiro.
-      // O pé que avança retorna antes de trocar de lado, deixando a passada
-      // mais natural mesmo nas folhas de quatro quadros.
+      // Ciclo simétrico de 4 tempos: passo esquerdo (0) → neutro (1) → passo direito (2) → neutro (3).
       frames: scene.anims.generateFrameNumbers(prefix, {
-        frames: [first, first + 1, first + 2, first + 3, first + 2, first + 1]
+        frames: [first, first + 1, first + 2, first + 3]
       }),
-      frameRate: 12,
+      frameRate: 9,
       repeat: -1
     });
     const idle = cols >= 12
@@ -141,8 +139,8 @@ export class HeroAnimator {
   onAnimFrame(anim, frame) {
     if (!anim?.key?.includes('-walk-')) return;
     const col = Number(frame.textureFrame) % this.cols;
-    // Cada pé dispara uma vez por ciclo, inclusive no ping-pong 0-1-2-3-2-1.
-    if ((col === 0 || col === 3) && col !== this.lastStepCol && this.onStep) this.onStep(col);
+    // Cada pé dispara uma vez por passada completa (0 = passo esquerdo, 2 = passo direito).
+    if ((col === 0 || col === 2) && col !== this.lastStepCol && this.onStep) this.onStep(col);
     this.lastStepCol = col;
   }
 
@@ -191,15 +189,10 @@ export class HeroAnimator {
       col = Number(sprite.frame.name) % this.cols;
       if (!Number.isFinite(col)) col = 1;
     }
-    const rig = this.rig[showDir];
-    const walkingPose = moving && pose.col === null && !locomotion.dodging && col < 4;
-    const bob = walkingPose ? (rig.walkBob[col] ?? 0) : 0;
     const motionOffsetY = locomotion.offsetY ?? 0;
     const motionOffsetX = locomotion.offsetX ?? 0;
-    const idleBreath = !moving && pose.col === null && !locomotion.dodging
-      ? Math.sin((this.scene.time?.now ?? 0) / 540) * 0.5
-      : 0;
-    sprite.y = this.baseY + bob + idleBreath + motionOffsetY;
+    // Pés sempre plantados no chão (sem pulo vertical de walkBob/idleBreath no sprite inteiro).
+    sprite.y = this.baseY + motionOffsetY;
     sprite.x = offsetX + motionOffsetX;
 
     // Dano: clarão avermelhado curto, depois pisca enquanto dura a reação.
@@ -212,18 +205,29 @@ export class HeroAnimator {
     this.placeItems(pose, showDir, col);
   }
 
-  /** Ponto do quadro (pixel da folha) em coordenadas do contêiner. */
+  /** Ponto do quadro (pixel da folha) em coordenadas do contêiner, respeitando escala do sprite. */
   framePoint([x, y]) {
     const s = this.sprite;
-    return [s.x - s.displayOriginX + x + 0.5, s.y - s.displayOriginY + y + 0.5];
+    const sx = s.scaleX ?? 1;
+    const sy = s.scaleY ?? 1;
+    return [
+      s.x + (x + 0.5 - s.displayOriginX) * sx,
+      s.y + (y + 0.5 - s.displayOriginY) * sy
+    ];
   }
 
   placeItem(image, look, point, angle, front) {
     if (!look) { image.setVisible(false); return; }
     const pose = weaponPose(look.look, angle);
-    const size = 32;
-    image.setTexture(`${look.key}-${pose.flipX ? 1 : 0}${pose.flipY ? 1 : 0}`)
+    const texKey = `${look.key}-${pose.flipX ? 1 : 0}${pose.flipY ? 1 : 0}`;
+    image.setTexture(texKey);
+    // Usa o tamanho real da textura (40 px, WEAPON_SPRITE_SIZE) para o cabo cair exatamente na palma da mão.
+    const size = image.width || WEAPON_SPRITE_SIZE;
+    const baseScaleX = this.sprite.__baseScaleX ?? this.sprite.scaleX ?? 1;
+    const baseScaleY = this.sprite.__baseScaleY ?? this.sprite.scaleY ?? 1;
+    image
       .setOrigin((pose.grip[0] + 0.5) / size, (pose.grip[1] + 0.5) / size)
+      .setScale(baseScaleX, baseScaleY)
       .setRotation((pose.rotation * Math.PI) / 180)
       .setPosition(...this.framePoint(point))
       .setAlpha(this.sprite.alpha)
@@ -249,14 +253,14 @@ export class HeroAnimator {
     let angle = weaponAngle(style, dir, col);
     let point = rig.hands[col] ?? rig.hands[1];
     if (pose.swingCol !== null && pose.mix < 1) {
-      // Meio do golpe: a arma gira do preparo até o golpe e a mão acompanha.
+      // Meio do golpe: a arma gira do preparo até o golpe e a mão acompanha suavemente.
       const from = weaponAngle(style, dir, pose.swingCol);
       const delta = ((angle - from + 540) % 360) - 180;
       const arc = style === 'slash' || style === 'heavy' || style === 'tool';
       const sweep = !arc ? delta : dir === 'down' || dir === 'right' ? (delta < 0 ? delta + 360 : delta) : (delta > 0 ? delta - 360 : delta);
       angle = from + sweep * pose.mix;
       const a = rig.hands[pose.swingCol];
-      point = [Math.round(a[0] + (point[0] - a[0]) * pose.mix), Math.round(a[1] + (point[1] - a[1]) * pose.mix)];
+      point = [a[0] + (point[0] - a[0]) * pose.mix, a[1] + (point[1] - a[1]) * pose.mix];
     }
     this.placeItem(this.hand, look, point, angle, rig.layer[col] !== 'back');
   }

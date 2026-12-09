@@ -24,24 +24,23 @@ export const POSE = Object.freeze({ walk: [0, 1, 2, 3], idle: 1, breath: 4, reac
 
 const W1 = HERO_FRAME.width - 1;
 
-// Mãos por coluna (0..11). Valores pensados para o corpo "normal" do pintor (ombros em y 28, mão em y 40).
+// Mãos por coluna (0..11) medidas pixel a pixel nas folhas Nano Banana 56x64 (pés em y = 62, palma em y = 44..45).
+// walkBob = [0, 0, 0, 0]: pés firmes no chão sem pular; o passo real está desenhado nas pernas e braços.
 const DOWN = {
-  hands: [[17, 40], [17, 40], [17, 41], [17, 40], [17, 41], [19, 32], [20, 22], [16, 15], [25, 45], [19, 41], [14, 37], [17, 40]],
+  hands: [[16, 46], [16, 44], [15, 42], [16, 43], [16, 45], [19, 36], [20, 27], [16, 20], [24, 48], [18, 45], [14, 42], [16, 44]],
   // Camada da arma na mão: 'front' = por cima do corpo, 'back' = por trás.
   layer: ['front', 'front', 'front', 'front', 'front', 'front', 'back', 'back', 'front', 'front', 'front', 'front'],
-  // Arma nas costas: cabo sobre o ombro direito do herói (esquerda da tela), ponta na anca oposta.
-  back: { grip: [20, 21], angle: 45, layer: 'back' },
-  walkBob: [-1, 0, -1, 0]
+  // Arma nas costas: cabo atrás do ombro direito do herói (esquerda da tela), ponta na anca oposta.
+  back: { grip: [19, 27], angle: 45, layer: 'back' },
+  walkBob: [0, 0, 0, 0]
 };
 
 const RIGHT = {
-  hands: [[25, 39], [29, 40], [33, 39], [29, 40], [29, 41], [29, 32], [25, 21], [21, 15], [40, 38], [33, 40], [23, 37], [29, 40]],
+  hands: [[26, 45], [28, 45], [30, 45], [29, 45], [28, 46], [29, 36], [25, 28], [22, 20], [38, 42], [32, 45], [24, 43], [28, 45]],
   layer: ['front', 'front', 'front', 'front', 'front', 'front', 'back', 'back', 'front', 'front', 'front', 'front'],
-  // De perfil as costas ficam atrás: cabo atrás da nuca, ponta para baixo e para trás.
-  // Nas folhas novas o ombro fica alguns pixels mais para a direita do quadro;
-  // manter 24 fazia a espada escapar do corpo ao ser guardada de perfil.
-  back: { grip: [29, 22], angle: 135, layer: 'back' },
-  walkBob: [-1, 0, -1, 0]
+  // De perfil olhando para a direita, as costas ficam à esquerda (x = 24, ombro/nuca em y = 28).
+  back: { grip: [24, 28], angle: 135, layer: 'back' },
+  walkBob: [0, 0, 0, 0]
 };
 
 const mirrorPoint = ([x, y]) => [W1 - x, y];

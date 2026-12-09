@@ -230,28 +230,25 @@ export function computeActorMotion({
   let offsetY = 0;
 
   // 1. Movimento base (parado / andando / voando / saltando) por arquétipo.
+  // Pés plantados no chão para herói, bípedes, pesados e quadrúpedes (ZERO pulo ao andar);
+  // salto elástico vertical apenas em slimes e flutuação suave apenas em voadores.
   if (archetype === 'hero') {
     if (dodging) {
-      scaleX = 1.13;
-      scaleY = 0.89;
-      tiltRad = clampMotion(mx * 0.085, -0.09, 0.09);
-      offsetY = -1.2;
+      scaleX = 1.11;
+      scaleY = 0.91;
+      tiltRad = clampMotion(mx * 0.075, -0.08, 0.08);
     } else if (r > 0.08) {
-      const step = Math.abs(Math.sin(phase));
-      offsetY = -step * 1.75 * Math.min(1.15, r);
-      const squash = (step - 0.5) * 0.055 * Math.min(1.1, r);
-      scaleY = 1 + squash;
-      scaleX = 1 - squash * 0.7;
-      tiltRad = clampMotion(mx * Math.min(1, r) * 0.052, -0.055, 0.055);
+      // Caminhada plantada e fluida: apenas leve inclinação na direção da corrida (sem pulo vertical).
+      tiltRad = clampMotion(mx * Math.min(1, r) * 0.034, -0.038, 0.038);
     } else {
-      const breath = Math.sin(timeMs / 540);
-      scaleY = 1 + breath * 0.02;
-      scaleX = 1 - breath * 0.012;
+      const breath = Math.sin(timeMs / 580);
+      scaleY = 1 + breath * 0.014;
+      scaleX = 1 - breath * 0.008;
     }
     if (dodgeLandRatio > 0) {
       const land = clampMotion(dodgeLandRatio, 0, 1);
-      scaleX *= 1 + land * 0.09;
-      scaleY *= 1 - land * 0.08;
+      scaleX *= 1 + land * 0.05;
+      scaleY *= 1 - land * 0.045;
     }
   } else if (archetype === 'slime') {
     if (r > 0.08) {
@@ -275,41 +272,34 @@ export function computeActorMotion({
     tiltRad = clampMotion(mx * (0.06 + r * 0.055), -0.12, 0.12);
   } else if (archetype === 'quadruped') {
     if (r > 0.08) {
-      const bound = Math.sin(phase);
-      const lift = Math.abs(bound);
-      offsetY = -lift * 2.6 * Math.min(1.15, r);
-      scaleX = 1 + lift * 0.065 * Math.min(1, r);
-      scaleY = 1 - lift * 0.048 * Math.min(1, r);
-      tiltRad = clampMotion(mx * 0.05 + bound * 0.028 * Math.min(1, r), -0.08, 0.08);
+      // Galope/corrida rente ao chão: estiramento horizontal suave sem quicar no ar.
+      const stride = Math.sin(phase);
+      scaleX = 1 + Math.abs(stride) * 0.04 * Math.min(1, r);
+      scaleY = 1 - Math.abs(stride) * 0.024 * Math.min(1, r);
+      tiltRad = clampMotion(mx * 0.038 + stride * 0.02 * Math.min(1, r), -0.055, 0.055);
     } else {
-      const breath = Math.sin(timeMs / 480 + phase);
-      scaleY = 1 + breath * 0.024;
-      scaleX = 1 - breath * 0.015;
+      const breath = Math.sin(timeMs / 500 + phase);
+      scaleY = 1 + breath * 0.018;
+      scaleX = 1 - breath * 0.012;
     }
   } else if (archetype === 'heavy') {
     if (r > 0.08) {
+      // Marcha pesada com balanço lateral sutil e pés firmes no chão.
       const stride = Math.sin(phase);
-      offsetY = -Math.abs(stride) * 2.1 * Math.min(1.1, r);
-      scaleY = 1 + (Math.abs(stride) - 0.5) * 0.05 * Math.min(1, r);
-      scaleX = 1 - (Math.abs(stride) - 0.5) * 0.04 * Math.min(1, r);
-      tiltRad = clampMotion(stride * 0.04 * Math.min(1, r) + mx * 0.025, -0.065, 0.065);
+      tiltRad = clampMotion(stride * 0.032 * Math.min(1, r) + mx * 0.02, -0.05, 0.05);
     } else {
-      const breath = Math.sin(timeMs / 660 + phase);
-      scaleY = 1 + breath * 0.028;
-      scaleX = 1 - breath * 0.018;
-    }
-  } else {
-    // 'biped'
-    if (r > 0.08) {
-      const step = Math.abs(Math.sin(phase));
-      offsetY = -step * 2.0 * Math.min(1.15, r);
-      scaleY = 1 + (step - 0.5) * 0.05 * Math.min(1, r);
-      scaleX = 1 - (step - 0.5) * 0.036 * Math.min(1, r);
-      tiltRad = clampMotion(mx * Math.min(1, r) * 0.055, -0.06, 0.06);
-    } else {
-      const breath = Math.sin(timeMs / 520 + phase);
+      const breath = Math.sin(timeMs / 680 + phase);
       scaleY = 1 + breath * 0.022;
       scaleX = 1 - breath * 0.014;
+    }
+  } else {
+    // 'biped': caminhada humana firme no solo com inclinação natural na direção do passo.
+    if (r > 0.08) {
+      tiltRad = clampMotion(mx * Math.min(1, r) * 0.036, -0.042, 0.042);
+    } else {
+      const breath = Math.sin(timeMs / 540 + phase);
+      scaleY = 1 + breath * 0.016;
+      scaleX = 1 - breath * 0.01;
     }
   }
 

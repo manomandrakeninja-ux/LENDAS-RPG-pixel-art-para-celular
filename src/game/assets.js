@@ -88,8 +88,8 @@ export const ASSET_CONFIG = {
     kind: 'spritesheet',
     key: 'env-dragon',
     file: 'assets/vfx/env-dragon.png',
-    frameWidth: 192,
-    frameHeight: 96
+    frameWidth: 160,
+    frameHeight: 144
   }
 };
 

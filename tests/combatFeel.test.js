@@ -214,13 +214,27 @@ test('animação secundária por arquétipo: slime, voador, quadrúpede, pesado,
   const strike = computeActorMotion({ archetype: 'biped', faceSign: 1, attackProgress: 0.25, timeMs: 0 });
   assert.ok(strike.scaleX > 1.08 && strike.tiltRad > 0.05 && strike.offsetX > 2);
 
-  // Herói em esquiva estica aerodinamicamente; parado sem movimento volta centrado em ~1 sem drift.
+  // Herói e monstros bípedes/pesados/quadrúpedes andam com pés plantados no chão (ZERO pulo vertical).
+  for (const arch of ['hero', 'biped', 'heavy', 'quadruped']) {
+    const walk = computeActorMotion({ archetype: arch, phase: Math.PI / 2, speedRatio: 1, moveDirX: 1, timeMs: 300 });
+    assert.equal(walk.offsetY, 0, `${arch} não deve pular verticalmente ao andar`);
+  }
+
+  // Herói em esquiva estica aerodinamicamente sem pular; parado volta centrado em 1 sem drift.
   const heroDash = computeActorMotion({ archetype: 'hero', dodging: true, moveDirX: 1 });
-  assert.ok(heroDash.scaleX > 1.1 && heroDash.scaleY < 0.92 && heroDash.tiltRad > 0.05);
+  assert.ok(heroDash.scaleX > 1.08 && heroDash.scaleY < 0.94 && heroDash.tiltRad > 0.04 && heroDash.offsetY === 0);
   const heroNeutral = computeActorMotion({ archetype: 'hero', speedRatio: 0, timeMs: 0 });
   assert.equal(heroNeutral.scaleX, 1);
   assert.equal(heroNeutral.scaleY, 1);
   assert.equal(heroNeutral.tiltRad, 0);
   assert.equal(heroNeutral.offsetX, 0);
   assert.equal(heroNeutral.offsetY, 0);
+});
+
+test('HeroAnimator: empunhadura usa WEAPON_SPRITE_SIZE (40) e caminhada sem pulo vertical', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/game/HeroAnimator.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('WEAPON_SPRITE_SIZE'), 'HeroAnimator deve usar WEAPON_SPRITE_SIZE (40)');
+  assert.equal(src.includes('const size = 32'), false, 'tamanho antigo 32 deslocava a espada da mão');
+  assert.ok(src.includes('frames: [first, first + 1, first + 2, first + 3]'), 'ciclo de caminhada simétrico de 4 tempos');
 });
