@@ -4,7 +4,7 @@
   position: absolute;
   left: max(16px, env(safe-area-inset-left));
   top: 160px;
-  z-index: 6;
+  z-index: 14;
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -58,7 +58,7 @@
   position: absolute;
   left: 20px;
   top: 204px;
-  z-index: 7;
+  z-index: 15;
   display: grid;
   gap: 4px;
   max-width: 260px;

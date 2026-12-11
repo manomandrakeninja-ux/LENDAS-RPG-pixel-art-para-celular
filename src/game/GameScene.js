@@ -88,6 +88,7 @@ import { SettingsPanel } from './SettingsPanel.js';
 import { loadSettings } from './Settings.js';
 import { fitScreenRect, viewReach, zoomFor } from './cameraZoom.js';
 import { CameraRig } from './CameraRig.js';
+import { World3DRenderer, resolveInitialRenderMode } from './World3DRenderer.js';
 import { WorldTexts } from './worldText.js';
 import { rollMonsterChest } from '../data/monsterChests.js';
 import { MISSIONS } from '../data/campaign.js';
@@ -365,6 +366,8 @@ export class GameScene extends Phaser.Scene {
     this.campaign.state.refreshDaily(this.timeState.dayCount);
     // Moradores dos prédios (níveis 4 e 8): andam no acampamento, falam e ajudam nas invasões.
     this.villagers = new VillagerManager(this);
+    // Renderizador 3D HD-2D real em Three.js (sincronizado ao vivo com CameraRig, sprites e iluminação).
+    this.world3d = new World3DRenderer(this);
 
     this.keys = this.input.keyboard.addKeys({
       up: 'W', down: 'S', left: 'A', right: 'D',
@@ -535,7 +538,29 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       if (this.gameOver) return;
-      const worldPoint = this.cameras.main.getWorldPoint(x, y);
+      if (this.world3d?.active) {
+        const picked = this.world3d.pickInteractive(x, y);
+        if (picked?.type === 'building') {
+          this.openBuilding(picked.key);
+          return;
+        }
+        if (picked?.type === 'plazaNpc') {
+          const npc = this.camp?.plazaNpcs?.find((n) => n.id === picked.id);
+          if (npc) {
+            this.interactPlazaNpc(npc);
+            return;
+          }
+        }
+      }
+      const worldPoint = (this.world3d?.active ? this.world3d.screenToWorld(x, y) : null)
+        ?? this.cameras.main.getWorldPoint(x, y);
+      const clickedPlazaNpc = (this.camp?.plazaNpcs ?? []).find((npc) =>
+        npc?.sprite?.visible && Phaser.Math.Distance.Between(worldPoint.x, worldPoint.y, npc.x, npc.y) <= 30
+      );
+      if (clickedPlazaNpc) {
+        this.interactPlazaNpc(clickedPlazaNpc);
+        return;
+      }
       const localHit = { x: 0, y: 0 };
       const clickedBuilding = Object.entries(this.camp.buildings).find(([, building]) =>
         (building.sprites ?? [building.sprite]).some((sprite) => {
@@ -566,6 +591,7 @@ export class GameScene extends Phaser.Scene {
       this.applyCameraZoom();
       this.lighting.resize();
       this.ui.resize();
+      this.world3d?.resize();
       this.syncActiveSkillsHudVisibility();
     };
     this.scale.on('resize', this.handleScaleResize);
@@ -618,6 +644,7 @@ export class GameScene extends Phaser.Scene {
       window.removeEventListener('lendas:cast-skill', this.handleCastSkillEvent);
     });
     this.events.once('shutdown', () => {
+      this.world3d?.destroy();
       this.cameraRig?.destroy();
       this.scale.off('resize', this.handleScaleResize);
       this.helpCloseEl?.removeEventListener('click', this.handleHelpClose);
@@ -656,6 +683,8 @@ export class GameScene extends Phaser.Scene {
     this.lan = new LanSync(this);
     this.lan.attach();
 
+    // Renderiza o primeiro quadro 3D imediatamente (inclusive atrás da tela de início).
+    this.world3d?.update(0, 16.67);
     // Atrás da tela de início o mundo fica parado; ele volta quando o jogador começa.
     window.dispatchEvent(new CustomEvent('lendas:ready', { detail: this }));
     if (window.__lendasSplash?.active) this.scene.pause();
@@ -676,10 +705,21 @@ export class GameScene extends Phaser.Scene {
       setCameraAngleDeg: (deg, immediate = false) => this.setCameraAngleDeg(deg, immediate),
       resetCameraAngle: (immediate = false) => this.resetCameraAngle(immediate),
       getCameraAngleDeg: () => this.getCameraAngleDeg(),
-      getCameraAngleRad: () => this.getCameraAngleRad()
+      getCameraAngleRad: () => this.getCameraAngleRad(),
+      setRenderMode: (mode) => this.setRenderMode(mode),
+      getRenderMode: () => this.getRenderMode()
     };
     if (this.game) Object.assign(this.game, api);
     if (typeof window !== 'undefined' && window.__LENDAS__) Object.assign(window.__LENDAS__, api);
+  }
+
+  setRenderMode(mode = '3d') {
+    return this.world3d?.setMode?.(mode) ?? '2d';
+  }
+
+  getRenderMode() {
+    if (this.world3d) return this.world3d.active ? '3d' : '2d';
+    return resolveInitialRenderMode();
   }
 
   rotateCameraBy(deg = 45, immediate = false) {
@@ -1022,7 +1062,7 @@ export class GameScene extends Phaser.Scene {
     const mapOpaque = Boolean(this.worldMap?.isOpen);
     if (mapOpaque !== this.wasMapOpaque) {
       this.wasMapOpaque = mapOpaque;
-      this.cameras.main.setVisible(!mapOpaque);
+      this.cameras.main.setVisible(!mapOpaque && !this.world3d?.active);
       this.hudCamera?.setVisible(!mapOpaque && !this.photoMode);
     }
 
@@ -1096,7 +1136,8 @@ export class GameScene extends Phaser.Scene {
       this.boss?.body?.setVelocity(0, 0);
     } else {
       const pointer = this.input.activePointer;
-      const pointerWorld = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const pointerWorld = (this.world3d?.active ? this.world3d.screenToWorld(pointer.x, pointer.y) : null)
+        ?? this.cameras.main.getWorldPoint(pointer.x, pointer.y);
       this.player.update(delta, this.keys, this.cursors, pointerWorld, this.touch.vector);
       this.player.dodge(this.keys, this.touch.consumeDodge());
       this.world.revealAround(this.player.x, this.player.y);
@@ -1149,8 +1190,9 @@ export class GameScene extends Phaser.Scene {
     this.companions?.update(delta, paused);
     this.achievements?.update();
     this.arena?.update(delta);
-    // Sincroniza rotação suave da câmera, billboard 2D, profundidade 2.5D e culling espacial.
+    // Sincroniza rotação suave da câmera, billboard 2D, profundidade 2.5D, cena 3D e culling espacial.
     this.cameraRig?.update(delta);
+    this.world3d?.update(time, delta);
     this.world.updateCulling(this.cameras.main, false, delta);
     // Progresso de exploração de cavernas para as Crônicas da Praça da Vila.
     const ug = this.regionWorld?.underground;

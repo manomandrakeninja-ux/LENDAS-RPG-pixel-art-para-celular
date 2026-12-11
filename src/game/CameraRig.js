@@ -491,6 +491,13 @@ export class CameraRig {
       this.lastOffsetActive = offX !== 0 || offY !== 0;
     }
 
+    // Quando o renderizador 3D HD-2D está ativo, ele próprio orbita a câmera 3D com `this.angle`
+    // (não é necessário rodar billboards/diorama 2D na câmera principal oculta).
+    if (this.scene.world3d?.active) {
+      this.wasRotated = false;
+      return;
+    }
+
     // 3. Billboard + ordenação de profundidade projetada + padding de culling dos tilemaps.
     // Quando em 0° estável, evita percorrer os objetos estáticos da cena para rotação/profundidade.
     const rotated = Math.abs(this.angle) > 1e-4;
@@ -839,11 +846,15 @@ export class CameraRig {
       if (depth <= GROUND_DEPTH_CUTOFF) continue;
 
       // Detecta na 1ª visita objetos com rotação intencional no mundo (flechas, cortes, telégrafos, cercas 90°).
+      // Nunca marca sprites verticais (prédios, NPCs, árvores, barracas, lampiões com originY >= 0.65)
+      // nem a pequena inclinação do diorama (<= 0.032 rad) como skipBillboard.
       if (obj.__camSeen === undefined) {
         obj.__camSeen = true;
         const rotNow = obj.rotation || 0;
-        const isManagedRot = (obj.__camDioramaActive || obj.__camAnimActive) && Math.abs(rotNow - (obj.__camLastDioramaRot ?? 0)) < 0.002;
-        if (!obj.skipBillboard && !isManagedRot && obj.__animTiltRad === undefined && type !== 'Text' && type !== 'Container' && Math.abs(rotNow) > 0.01) {
+        const isManagedRot = (obj.__camDioramaActive || obj.__camAnimActive) && Math.abs(rotNow - (obj.__camLastDioramaRot ?? 0)) < 0.005;
+        const isUprightProp = (obj.originY ?? 0.5) >= 0.65;
+        if (!obj.skipBillboard && !isManagedRot && !isUprightProp && obj.__animTiltRad === undefined &&
+            type !== 'Text' && type !== 'Container' && Math.abs(rotNow) > 0.12) {
           obj.skipBillboard = true;
         }
       }

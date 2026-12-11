@@ -32,7 +32,7 @@ document.fonts.load('10px "Press Start 2P"').then(() => {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
-    backgroundColor: '#213d31',
+    transparent: true,
     pixelArt: true,
     antialias: false,
     roundPixels: true,

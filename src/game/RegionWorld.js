@@ -986,17 +986,30 @@ export class RegionWorld {
     const scene = this.scene;
     const camera = scene.cameras.main;
     this.teleporting = true;
-    camera.fadeOut(220, 0, 0, 0);
-    camera.once('camerafadeoutcomplete', () => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
       scene.player.body.reset(x, y);
       if (bounds) camera.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
       else camera.setBounds(0, 0, OVERWORLD.width, OVERWORLD.height);
       camera.centerOn(x, y);
       this.updateStreaming(true);
       onArrive?.();
-      camera.fadeIn(260, 0, 0, 0);
+      scene.world3d?.redrawGround?.(x, y);
+      if (camera.visible) camera.fadeIn(260, 0, 0, 0);
+      else scene.hudCamera?.fadeIn?.(180, 0, 0, 0);
       this.teleporting = false;
-    });
+    };
+    if (!camera.visible) {
+      // Modo 3D: cameras.main fica invisível e Phaser não avança fadeEffect nela — usa hudCamera + delayedCall.
+      scene.hudCamera?.fadeOut?.(120, 0, 0, 0);
+      if (scene.time?.delayedCall) scene.time.delayedCall(120, finish);
+      else finish();
+      return;
+    }
+    camera.fadeOut(220, 0, 0, 0);
+    camera.once('camerafadeoutcomplete', finish);
   }
 
   // ---------- Cavernas ----------

@@ -848,7 +848,7 @@ body.is-phone .quest-tracker {
 /* ---------- Controle de Câmera / Bússola 2D ---------- */
 .camera-compass {
   position: absolute;
-  z-index: 7;
+  z-index: 15;
   top: calc(max(10px, env(safe-area-inset-top)) + 54px);
   right: calc(var(--minimap-width, 180px) + max(14px, env(safe-area-inset-right)));
   display: inline-flex;
@@ -890,7 +890,7 @@ body.is-phone .quest-tracker {
 .camera-compass__dial {
   grid-template-rows: auto auto;
   gap: 2px;
-  min-width: 40px;
+  min-width: 46px;
   padding: 3px 5px;
   background: linear-gradient(180deg, #1f2330, #13151e);
 }
@@ -910,6 +910,7 @@ body.is-phone .quest-tracker {
   line-height: 1;
   color: #efe2c2;
   letter-spacing: 0.3px;
+  white-space: nowrap;
 }
 
 .camera-compass__dial.is-rotated {
@@ -1149,7 +1150,7 @@ body.is-portrait-phone .world-action::before {
 /* ---------- Botão de Fúria (Z) no celular e Gaveta Rápida Mobile ---------- */
 .touch-fury {
   position: absolute;
-  z-index: 8;
+  z-index: 16;
   right: max(14px, env(safe-area-inset-right));
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + 168px);
   min-width: 110px;
@@ -1176,7 +1177,7 @@ body.is-portrait-phone .world-action::before {
 
 .mobile-drawer {
   position: absolute;
-  z-index: 8;
+  z-index: 16;
   top: calc(max(10px, env(safe-area-inset-top)) + 108px);
   right: calc(var(--minimap-width, 128px) + max(14px, env(safe-area-inset-right)));
   display: grid;
@@ -1257,7 +1258,7 @@ body.has-boss-bar #boss-health {
 
 .boss-bar {
   position: absolute;
-  z-index: 19;
+  z-index: 22;
   top: max(10px, env(safe-area-inset-top));
   left: 50%;
   width: min(560px, calc(100% - 28px));
@@ -1404,7 +1405,7 @@ body.has-boss-bar #boss-health {
 /* ---------- Barra Mobile de Skills Ativas (6-9) ---------- */
 .mobile-skills {
   position: absolute;
-  z-index: 8;
+  z-index: 16;
   left: 50%;
   bottom: calc(max(10px, env(safe-area-inset-bottom)) + 6px);
   transform: translateX(-50%);

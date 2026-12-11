@@ -150,20 +150,23 @@ export class GameUI {
 
     const formatAngle = (deg) => {
       const norm = ((Math.round(deg) % 360) + 360) % 360;
-      const cardinals = { 0: 'N', 45: 'NE', 90: 'L', 135: 'SE', 180: 'S', 225: 'SO', 270: 'O', 315: 'NO' };
-      return cardinals[norm] ?? `${norm}°`;
+      return `${norm}°`;
     };
 
+    this.cameraNeedleDeg = 0;
     const updateAngleUi = (deg) => {
       const norm = ((Number(deg) || 0) % 360 + 360) % 360;
+      const prevNorm = ((this.cameraNeedleDeg % 360) + 360) % 360;
+      const delta = ((norm - prevNorm + 540) % 360) - 180;
+      this.cameraNeedleDeg += delta;
       this.cameraAngleDeg = norm;
       const rotated = norm > 1 && norm < 359;
-      if (this.cameraNeedle) this.cameraNeedle.style.transform = `rotate(${norm.toFixed(1)}deg)`;
+      if (this.cameraNeedle) this.cameraNeedle.style.transform = `rotate(${this.cameraNeedleDeg.toFixed(1)}deg)`;
       if (this.cameraDegLabel) this.cameraDegLabel.textContent = formatAngle(norm);
       if (this.cameraResetBtn) {
         this.cameraResetBtn.classList.toggle('is-rotated', rotated);
         this.cameraResetBtn.setAttribute('aria-label', rotated
-          ? `Ângulo da câmera ${Math.round(norm)}° — tocar para voltar ao Norte`
+          ? `Ângulo da câmera ${formatAngle(norm)} — tocar para voltar ao Norte`
           : 'Câmera no Norte (0°)');
       }
     };

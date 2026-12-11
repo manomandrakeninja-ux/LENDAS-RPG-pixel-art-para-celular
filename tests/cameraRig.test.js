@@ -15,6 +15,12 @@ import {
 } from '../src/game/CameraRig.js';
 import { CAMERA_KEYBINDS, DEFAULT_KEYBINDS, isReservedCode } from '../src/game/Keybinds.js';
 import { OVERLAY_DEPTH } from '../src/game/depths.js';
+import {
+  classifyBiomeProp,
+  heroAttachmentDepthBias,
+  orbitCameraPosition,
+  resolveInitialRenderMode
+} from '../src/game/World3DRenderer.js';
 
 const approx = (a, b, eps = 1e-4) => assert.ok(Math.abs(a - b) <= eps, `esperado ${a} ≈ ${b}`);
 
@@ -359,4 +365,121 @@ test('keybinds: teclas de câmera registradas sem alterar DEFAULT_KEYBINDS', () 
   assert.equal(CAMERA_KEYBINDS.reset, 'Digit0');
   assert.equal(isReservedCode('Digit0'), true);
   assert.deepEqual({ ...DEFAULT_KEYBINDS }, { attack: 'KeyJ', special: 'KeyQ', dodge: 'Space', interact: 'KeyE', potion: 'Digit1' });
+});
+
+test('cameraRig 2D regressão: prédios e NPCs altos inclinados a 0° continuam em pé ao girar para 92° e 180°', () => {
+  const prevWindow = globalThis.window;
+  const prevCustomEvent = globalThis.CustomEvent;
+  globalThis.CustomEvent = class MockCustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
+
+  try {
+    const building = {
+      active: true, visible: true, cameraFilter: 0, scrollFactorX: 1, scrollFactorY: 1,
+      x: 380, y: 280, depth: 290, type: 'Image', originY: 0.9, displayHeight: 140,
+      scaleX: 1, scaleY: 1, rotation: 0,
+      setScale(sx, sy = sx) { this.scaleX = sx; this.scaleY = sy; return this; },
+      setRotation(r) { this.rotation = r; return this; },
+      setDepth(d) { this.depth = d; return this; }
+    };
+    const lantern = {
+      active: true, visible: true, cameraFilter: 0, scrollFactorX: 1, scrollFactorY: 1,
+      x: 120, y: 120, depth: 130, type: 'Image', originY: 0.92, displayHeight: 96,
+      scaleX: 1, scaleY: 1, rotation: 0,
+      setScale(sx, sy = sx) { this.scaleX = sx; this.scaleY = sy; return this; },
+      setRotation(r) { this.rotation = r; return this; },
+      setDepth(d) { this.depth = d; return this; }
+    };
+    const camera = {
+      id: 1, visible: true, rotation: 0, zoom: 2, width: 800, height: 600,
+      midPoint: { x: 250, y: 200 }, setRotation(r) { this.rotation = r; }, setFollowOffset() {}
+    };
+    const scene = {
+      cameras: { main: camera },
+      scale: { width: 800, height: 600 },
+      game: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      children: { list: [building, lantern] },
+      isUiPaused: () => false
+    };
+    const rig = new CameraRig(scene);
+    // Primeiro roda em 0° (diorama aplica lean suave > 0.01 rad nos sprites altos).
+    rig.update(16);
+    assert.ok(Math.abs(building.rotation) > 0.01 && Math.abs(building.rotation) < 0.05);
+
+    // Ao girar para 92°, ambos devem contra-rotacionar para ~-92° (nunca ficar deitados!).
+    rig.setAngleDeg(92, true);
+    rig.update(16);
+    const rad92 = (92 * Math.PI) / 180;
+    approx(building.rotation, -rad92, 0.06);
+    approx(lantern.rotation, -rad92, 0.06);
+    assert.ok(!building.skipBillboard);
+    assert.ok(!lantern.skipBillboard);
+
+    // Em 180°, continuam perfeitamente em pé (-π).
+    rig.setAngleDeg(180, true);
+    rig.update(16);
+    approx(building.rotation, -Math.PI, 0.06);
+    approx(lantern.rotation, -Math.PI, 0.06);
+    rig.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.CustomEvent = prevCustomEvent;
+  }
+});
+
+test('world3d helpers: resolveInitialRenderMode respeita padrão 3D, URL e localStorage', () => {
+  const mkStore = (val) => ({ getItem: () => val });
+  assert.equal(resolveInitialRenderMode('', mkStore(null)), '3d');
+  assert.equal(resolveInitialRenderMode('?mode=2d', mkStore('3d')), '2d');
+  assert.equal(resolveInitialRenderMode('?3d=0', mkStore('3d')), '2d');
+  assert.equal(resolveInitialRenderMode('?3d=false', mkStore('3d')), '2d');
+  assert.equal(resolveInitialRenderMode('?mode=3d', mkStore('2d')), '3d');
+  assert.equal(resolveInitialRenderMode('?3d=1', mkStore('2d')), '3d');
+  assert.equal(resolveInitialRenderMode('?3d=true', mkStore('2d')), '3d');
+  assert.equal(resolveInitialRenderMode('', mkStore('2d')), '2d');
+  assert.equal(resolveInitialRenderMode('', mkStore('3d')), '3d');
+});
+
+test('world3d helpers: orbitCameraPosition mantém paridade 360° com screenToWorldVec', () => {
+  const tx = 1440;
+  const tz = 1080;
+  const dist = 520;
+  const pitch = (46 * Math.PI) / 180;
+  const horiz = Math.cos(pitch) * dist;
+  const height = Math.sin(pitch) * dist;
+
+  // Para qualquer ângulo yaw, a direção "para frente" (câmera -> alvo no plano XZ)
+  // deve coincidir exatamente com screenToWorldVec(0, -1, yaw) ("Cima" na tela).
+  for (const deg of [0, 45, 90, 135, 180, 225, 270, 315]) {
+    const yaw = (deg * Math.PI) / 180;
+    const pos = orbitCameraPosition(tx, tz, yaw, dist, pitch);
+    approx(pos.y, height, 1e-3);
+    const fx = (tx - pos.x) / horiz;
+    const fz = (tz - pos.z) / horiz;
+    const up = screenToWorldVec(0, -1, yaw);
+    approx(fx, up.x, 1e-4);
+    approx(fz, up.y, 1e-4);
+  }
+});
+
+test('world3d helpers: heroAttachmentDepthBias e classifyBiomeProp para os 11 biomas', () => {
+  // No plano inclinado HD-2D (-0.22 rad), a superfície do herói em y=30 recua ~6.55 px.
+  const backBias = heroAttachmentDepthBias(30, false, 2.2);
+  const frontBias = heroAttachmentDepthBias(30, true, 2.2);
+  const heroSurfaceAt30 = -30 * Math.sin(0.22);
+  assert.ok(backBias < heroSurfaceAt30 - 1.5, `bainha nas costas (${backBias}) deve ficar atrás do tronco (${heroSurfaceAt30})`);
+  assert.ok(frontBias > heroSurfaceAt30 + 1.5, `escudo/mão (${frontBias}) deve ficar na frente do tronco (${heroSurfaceAt30})`);
+
+  // Classificação 3D dos props de bioma de RegionWorld
+  assert.deepEqual(classifyBiomeProp('autumn-tree'), { builder: 'tree', kind: 'autumn' });
+  assert.deepEqual(classifyBiomeProp('snow-pine-0'), { builder: 'tree', kind: 'snow-pine' });
+  assert.deepEqual(classifyBiomeProp('palm-1'), { builder: 'tree', kind: 'palm' });
+  assert.deepEqual(classifyBiomeProp('willow'), { builder: 'tree', kind: 'willow' });
+  assert.deepEqual(classifyBiomeProp('charred-tree'), { builder: 'tree', kind: 'charred' });
+  assert.deepEqual(classifyBiomeProp('ancient-oak-0'), { builder: 'tree', kind: 'oak' });
+  assert.deepEqual(classifyBiomeProp('ice-crystal'), { builder: 'rock', kind: 'crystal' });
+  assert.deepEqual(classifyBiomeProp('obsidian'), { builder: 'rock', kind: 'coal' });
+  assert.deepEqual(classifyBiomeProp('desert-rock'), { builder: 'rock', kind: 'stone' });
+  assert.equal(classifyBiomeProp('yellow-flower-0'), null);
+  assert.equal(classifyBiomeProp('pebbles-0'), null);
 });

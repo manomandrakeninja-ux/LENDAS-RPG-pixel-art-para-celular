@@ -307,7 +307,7 @@
 /* ===== Engrenagem (Configurações) ao lado do minimapa ===== */
 .settings-button {
   position: absolute;
-  z-index: 7;
+  z-index: 15;
   top: max(10px, env(safe-area-inset-top));
   right: calc(var(--minimap-width, 180px) + max(14px, env(safe-area-inset-right)));
   display: grid;

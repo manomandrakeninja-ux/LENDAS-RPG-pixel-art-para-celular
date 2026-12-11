@@ -27,8 +27,39 @@ function gearIconUrl() {
   return canvas.toDataURL();
 }
 
+const RENDER_MODE_KEY = 'lendas-render-mode';
+
+function parseRenderModeUrl(search = window.location?.search ?? '') {
+  const params = new URLSearchParams(search);
+  const mode = params.get('mode')?.toLowerCase();
+  if (mode === '2d' || mode === '3d') return mode;
+  const flag3d = params.get('3d');
+  if (flag3d === '0' || flag3d === 'false') return '2d';
+  if (flag3d === '1' || flag3d === 'true') return '3d';
+  return null;
+}
+
+function loadRenderMode() {
+  const fromUrl = parseRenderModeUrl();
+  if (fromUrl) return fromUrl;
+  try {
+    const saved = window.localStorage?.getItem(RENDER_MODE_KEY);
+    if (saved === '2d' || saved === '3d') return saved;
+  } catch { /* modo privado / sem storage */ }
+  return '3d';
+}
+
+function saveRenderMode(mode) {
+  const normalized = mode === '2d' ? '2d' : '3d';
+  try {
+    window.localStorage?.setItem(RENDER_MODE_KEY, normalized);
+  } catch { /* modo privado / sem storage */ }
+  return normalized;
+}
+
 const OPTIONS = {
   interface: [['auto', 'Automática'], ['pc', 'Computador'], ['mobile', 'Celular']],
+  renderMode: [['3d', '3D (HD-2D)'], ['2d', '2D Clássico']],
   sound: [[true, 'Ligado'], [false, 'Desligado']],
   music: [[true, 'Ligada'], [false, 'Desligada']],
   shake: [[true, 'Ligado'], [false, 'Desligado']],
@@ -49,6 +80,7 @@ export class SettingsPanel {
   constructor(scene) {
     this.scene = scene;
     this.settings = loadSettings();
+    this.renderMode = this.scene.getRenderMode?.() ?? loadRenderMode();
     this.keybinds = loadKeybinds();
     this.listening = null;
     this.keyMessage = '';
@@ -119,7 +151,9 @@ export class SettingsPanel {
         this.scene.setHeroGender?.(value);
         this.render();
       } else if (action === 'fullscreen') this.scene.touch?.toggleFullscreen();
-      else if (action === 'camera-rotate') {
+      else if (action === 'renderMode') {
+        this.setRenderMode(value);
+      } else if (action === 'camera-rotate') {
         window.dispatchEvent(new CustomEvent('lendas:camera-rotate', { detail: { deg: Number(value) || 0 } }));
         this.render();
       } else if (action === 'camera-reset') {
@@ -174,11 +208,20 @@ export class SettingsPanel {
       this.button.addEventListener(type, this.stopDown);
       this.root.addEventListener(type, this.stopDown);
     }
+    this.handleRenderMode = (event) => {
+      const mode = event?.detail?.mode;
+      if (mode !== '2d' && mode !== '3d') return;
+      if (this.renderMode === mode) return;
+      this.renderMode = mode;
+      if (this.isOpen) this.render();
+    };
     this.root.addEventListener('click', this.handleClick);
     this.root.addEventListener('change', this.handleChange);
     window.addEventListener('keydown', this.handleKey, true);
+    window.addEventListener('lendas:render-mode', this.handleRenderMode);
     scene.events.once('shutdown', () => {
       window.removeEventListener('keydown', this.handleKey, true);
+      window.removeEventListener('lendas:render-mode', this.handleRenderMode);
       this.button.remove();
       this.root.remove();
     });
@@ -205,6 +248,14 @@ export class SettingsPanel {
   toggle() {
     if (this.isOpen) this.close();
     else this.open();
+  }
+
+  setRenderMode(mode) {
+    const next = saveRenderMode(mode);
+    this.renderMode = next;
+    this.scene.setRenderMode?.(next);
+    window.dispatchEvent(new CustomEvent('lendas:render-mode', { detail: { mode: next } }));
+    this.render();
   }
 
   set(key, value) {
@@ -256,8 +307,8 @@ export class SettingsPanel {
   }
 
   choiceRow(key, title, description) {
+    const current = key === 'renderMode' ? this.renderMode : this.settings[key];
     const buttons = OPTIONS[key].map(([value, label]) => {
-      const current = this.settings[key];
       const active = current === value;
       return `<button type="button" data-settings="${key}" data-value="${value}" aria-pressed="${active}" class="${active ? 'is-active' : ''}">${label}</button>`;
     }).join('');
@@ -375,12 +426,16 @@ export class SettingsPanel {
     if (!this.isOpen) return;
     const touch = this.scene.touch?.enabled;
     const forcedByUrl = /[?&](toque|touch)=/.test(window.location.search);
+    const forcedRenderUrl = parseRenderModeUrl();
+    const sceneMode = this.scene.getRenderMode?.();
+    if (sceneMode === '2d' || sceneMode === '3d') this.renderMode = sceneMode;
     this.body.innerHTML = `
       ${this.choiceRow('interface', 'Interface', `Agora: ${touch ? 'celular (controles de toque)' : 'computador (teclado e mouse)'}.${forcedByUrl ? ' O endereço da página está forçando um modo.' : ''}`)}
+      ${this.choiceRow('renderMode', 'Modo de Visão', `3D (HD-2D): terreno com relevo, sombras e câmera giratória 360°. 2D Clássico: visão superior leve.${forcedRenderUrl ? ' O endereço da página está forçando um modo inicial.' : ''}`)}
       ${this.choiceRow('zoom', 'Zoom da câmera', 'Longe mostra mais mapa e deixa os personagens menores.')}
       <div class="settings-panel__row">
         <h3>Ângulo da câmera</h3>
-        <p>Gire a câmera de cima para explorar a vila e o terreno por outros ângulos (teclas , / . e 0 no PC).</p>
+        <p>Gire a câmera 360° para explorar a vila e o terreno por outros ângulos (teclas , / . e 0 no PC, ou arraste com o botão direito).</p>
         <div class="settings-panel__choices">
           <button type="button" data-settings="camera-rotate" data-value="-45">⟲ −45°</button>
           <button type="button" data-settings="camera-reset">NORTE (0°)</button>
