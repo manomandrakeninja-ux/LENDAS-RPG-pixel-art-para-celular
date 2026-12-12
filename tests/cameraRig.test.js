@@ -15,12 +15,32 @@ import {
 } from '../src/game/CameraRig.js';
 import { CAMERA_KEYBINDS, DEFAULT_KEYBINDS, isReservedCode } from '../src/game/Keybinds.js';
 import { OVERLAY_DEPTH } from '../src/game/depths.js';
+import * as THREE from 'three';
 import {
   classifyBiomeProp,
   heroAttachmentDepthBias,
   orbitCameraPosition,
-  resolveInitialRenderMode
+  resolveInitialRenderMode,
+  resolveNpcRigId
 } from '../src/game/World3DRenderer.js';
+import { loadActor3DTextures } from '../src/game/Actor3DTextures.js';
+import {
+  animateHero3D,
+  animateNpc3D,
+  buildHero3DRig,
+  buildNpc3DRig,
+  updateHeroEquipment3D
+} from '../src/game/Hero3DRigs.js';
+import {
+  animateAnimal3D,
+  animateHorse3D,
+  animateMonster3D,
+  animateSkyDragon3D,
+  buildAnimal3DRig,
+  buildHorse3DRig,
+  buildMonster3DRig,
+  buildSkyDragon3DRig
+} from '../src/game/Monster3DRigs.js';
 
 const approx = (a, b, eps = 1e-4) => assert.ok(Math.abs(a - b) <= eps, `esperado ${a} ≈ ${b}`);
 
@@ -482,4 +502,49 @@ test('world3d helpers: heroAttachmentDepthBias e classifyBiomeProp para os 11 bi
   assert.deepEqual(classifyBiomeProp('desert-rock'), { builder: 'rock', kind: 'stone' });
   assert.equal(classifyBiomeProp('yellow-flower-0'), null);
   assert.equal(classifyBiomeProp('pebbles-0'), null);
+});
+
+test('world3d Wave 6: resolveNpcRigId e ciclo completo dos rigs 3D articulados (Herói, NPCs, Monstros, Cavalo, Dragão)', () => {
+  assert.equal(resolveNpcRigId('boticaLivia'), 'livia');
+  assert.equal(resolveNpcRigId('linaMercadora'), 'lina');
+  assert.equal(resolveNpcRigId('npcsheet-vigia'), 'vigia');
+  assert.equal(resolveNpcRigId('', 'villager-tiao-0'), 'tiao');
+
+  const tex = loadActor3DTextures(THREE, 'test');
+  try {
+    // Herói + Equipamento 3D + Animação de caminhada/combo
+    const hero = buildHero3DRig(THREE, 'player', tex);
+    updateHeroEquipment3D(hero, { weaponLook: 'fire-blade', shieldLook: 'iron-shield', element: 'fire', inHand: true, onBack: false }, tex, THREE);
+    animateHero3D(hero, { time: 1.2, vx: 110, vz: 20, speed: 112, speedRatio: 0.9, facingX: 1, facingZ: 0.2, moving: true, attacking: true, attackT: 0.45, comboStep: 1, armed: true }, 0.016);
+    assert.ok(Number.isFinite(hero.rotation.y));
+
+    // NPCs da praça
+    const livia = buildNpc3DRig(THREE, 'livia', tex);
+    animateNpc3D(livia, { time: 0.5, facingX: 0, facingZ: 1, talking: true, nearPlayer: true }, 0.016);
+    assert.ok(Number.isFinite(livia.rotation.y));
+
+    // Monstros & Chefes variados (incl. Hydra de 3 cabeças e Titã)
+    for (const [kind, isElite, isBoss] of [['slime', false, false], ['wolf', true, false], ['spider', false, false], ['titan', false, true], ['hydra', false, true]]) {
+      const m = buildMonster3DRig(THREE, kind, isElite, isBoss, tex);
+      animateMonster3D(m, { time: 2.0, vx: 60, vz: 40, speed: 72, speedRatio: 0.85, facingX: 0.8, facingZ: 0.6, moving: true, telegraphing: true, telegraphT: 0.5, attacking: false, enraged: isBoss, isBoss, isElite }, 0.016);
+      assert.ok(Number.isFinite(m.rotation.y), `rotação válida para ${kind}`);
+    }
+
+    // Animal da fazenda + Cavalo de Guerra + Dragão Carmesim 3D com mandíbula articulada
+    const sheep = buildAnimal3DRig(THREE, 'sheep', tex);
+    animateAnimal3D(sheep, { time: 1.0, moving: true, speedRatio: 0.7, facingX: 1, facingZ: 0 }, 0.016);
+    const horse = buildHorse3DRig(THREE, tex);
+    assert.equal(horse.userData.saddleY, 34);
+    animateHorse3D(horse, { time: 1.5, moving: true, galloping: true, speedRatio: 1.2, facingX: 0, facingZ: -1 }, 0.016);
+
+    const dragon = buildSkyDragon3DRig(THREE, tex);
+    dragon.position.set(1400, 118, 1050);
+    animateSkyDragon3D(dragon, { time: 2.5, facingX: 1, facingZ: 0, roaring: true, roarIntensity: 1, bankRoll: 0.05, altitude: 118 }, 0.016);
+    dragon.updateMatrixWorld(true);
+    const mouthPos = new THREE.Vector3();
+    dragon.userData.mouthNode.getWorldPosition(mouthPos);
+    assert.ok(mouthPos.x > 1400 && Number.isFinite(mouthPos.y), `mouthNode posicionado à frente do dragão: ${mouthPos.x}, ${mouthPos.y}`);
+  } finally {
+    tex.dispose();
+  }
 });

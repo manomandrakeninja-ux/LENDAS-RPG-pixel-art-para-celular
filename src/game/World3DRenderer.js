@@ -1,5 +1,24 @@
 import * as THREE from 'three';
 import * as Meshes from './World3DMeshes.js';
+import { loadActor3DTextures } from './Actor3DTextures.js';
+import {
+  animateHero3D,
+  animateNpc3D,
+  buildHero3DRig,
+  buildNpc3DRig,
+  updateHeroEquipment3D
+} from './Hero3DRigs.js';
+import {
+  animateAnimal3D,
+  animateHorse3D,
+  animateMonster3D,
+  animateSkyDragon3D,
+  buildAnimal3DRig,
+  buildHorse3DRig,
+  buildMonster3DRig,
+  buildSkyDragon3DRig
+} from './Monster3DRigs.js';
+import { ATTACK_MS, HURT_MS, TOOL_SWING_MS } from './heroStance.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { TILE, VILLAGES, WORLD_STRUCTURES } from '../data/worldRegions.js';
 
@@ -97,6 +116,25 @@ export function heroAttachmentDepthBias(yPos, isFront, offset = 2.2) {
   return -yPos * BILLBOARD_TILT_SIN + (isFront ? offset : -offset);
 }
 
+/** Normaliza IDs de NPCs da praça, campanha, moradores e vilas para Hero3DRigs.buildNpc3DRig. */
+export function resolveNpcRigId(rawId = '', textureKey = '') {
+  const s = String(rawId || textureKey || 'vigia').toLowerCase();
+  if (s.includes('livia') || s.includes('curandeira') || s.includes('botic')) return 'livia';
+  if (s.includes('lina') || s.includes('mercadora')) return 'lina';
+  return s.replace(/^npcsheet-|^npc-|^villager-/i, '').replace(/-\d+$/, '') || 'vigia';
+}
+
+const ELEMENT_SLASH_COLORS = Object.freeze({
+  fire: 0xff7a22,
+  frost: 0x52e5ff,
+  poison: 0x5ac54f,
+  void: 0xb455ff,
+  holy: 0xffe46b
+});
+
+const FLYING_ANIMALS = new Set(['fairy', 'magpie', 'dragonling', 'phoenix']);
+const HOPPING_ANIMALS = new Set(['chicken']);
+
 function classifyRockKind(type = '') {
   const t = String(type).toLowerCase();
   if (t.includes('gold')) return 'gold';
@@ -160,6 +198,34 @@ export class World3DRenderer {
     this.threeScene = null;
     this.camera = null;
     this.textures3d = null;
+    this.actorTex = null;
+
+    // Rigs 3D articulados (Wave 6 — Tudo 3D com movimentos realistas).
+    this.heroRig = null;
+    this.heroSkinId = '';
+    this.lastEquipSig = '';
+    this.heroComboStep = 0;
+    this.lastHeroAttackT = null;
+    this.horseRig = null;
+    this.petRig = null;
+    this.petRigId = '';
+    this.petLastX = NaN;
+    this.petLastZ = NaN;
+    this.skyDragonRig = null;
+    this.npcRigMap = new Map();     // keyObj -> { rig, npcId, lastX, lastZ, fx, fz }
+    this.animalRigMap = new Map();  // animal -> { rig, type, lastX, lastZ, fx, fz }
+    this.monsterRigMap = new Map(); // enemy/boss -> { rig, kind, isElite, isBoss, lastX, lastZ, fx, fz }
+
+    // Pools de VFX volumétricos 3D (bolas de fogo do dragão, cortes elementais, anéis de telegráfo).
+    this.vfxOrbPool = [];
+    this.vfxOrbUsed = 0;
+    this.vfxRingPool = [];
+    this.vfxRingUsed = 0;
+    this.vfxSlashMesh = null;
+    this.vfxSlashGeom = null;
+    this.vfxSlashMat = null;
+    this.vfxRingGeom = null;
+    this.tmpVec3 = new THREE.Vector3();
 
     this.camTargetX = scene.player?.x ?? 1440;
     this.camTargetZ = scene.player?.y ?? 1080;
@@ -270,7 +336,7 @@ export class World3DRenderer {
     const aspect = (this.scene.scale.width || 960) / Math.max(1, this.scene.scale.height || 640);
     this.camera = new THREE.PerspectiveCamera(38, aspect, 24, 3400);
 
-    // Carrega texturas pixel-art 3D (Nano Banana) via World3DMeshes.js.
+    // Carrega texturas pixel-art 3D (Nano Banana) de cenário e de atores/monstros/dragão.
     const buildTag = typeof __LENDAS_BUILD__ !== 'undefined' ? __LENDAS_BUILD__ : '';
     try {
       this.textures3d = Meshes.load3DTextures?.(THREE, buildTag) ?? {};
@@ -278,10 +344,17 @@ export class World3DRenderer {
       console.warn('[LENDAS 3D] Fallback de texturas 3D:', error);
       this.textures3d = {};
     }
+    try {
+      this.actorTex = loadActor3DTextures(THREE, buildTag);
+    } catch (error) {
+      console.warn('[LENDAS 3D] Fallback de texturas 3D de atores:', error);
+      this.actorTex = null;
+    }
 
     this.setupLights();
     this.setupGround();
     this.setupShadowDiscResources();
+    this.setupVolumetricVfxResources();
     this.buildCampAndPlaza();
     this.ready = true;
   }
@@ -362,6 +435,145 @@ export class World3DRenderer {
       opacity: 0.42,
       depthWrite: false
     });
+  }
+
+  /** Cria recursos compartilhados de VFX volumétricos 3D (esferas de fogo, anéis, arcos de espada). */
+  setupVolumetricVfxResources() {
+    this.vfxRingGeom = new THREE.RingGeometry(0.76, 1.0, 20);
+    this.vfxRingGeom.rotateX(-Math.PI / 2);
+
+    this.vfxSlashGeom = new THREE.RingGeometry(18, 38, 16, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    this.vfxSlashGeom.rotateX(-Math.PI / 2);
+    this.vfxSlashMat = new THREE.MeshBasicMaterial({
+      color: 0xe6f2ff,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    this.vfxSlashMesh = new THREE.Mesh(this.vfxSlashGeom, this.vfxSlashMat);
+    this.vfxSlashMesh.visible = false;
+    this.vfxSlashMesh.renderOrder = 12;
+    this.threeScene.add(this.vfxSlashMesh);
+  }
+
+  /** Aloca/reutiliza uma esfera/icosaedro 3D volumétrico (fogo do dragão, brasas, explosões). */
+  placeVolumetricOrb(wx, wy, wz, radius = 8, { color = 0xffa214, opacity = 0.9, additive = true, textured = false, spin = 0 } = {}) {
+    let entry = this.vfxOrbPool[this.vfxOrbUsed];
+    if (!entry) {
+      const geom = this.actorTex?.unit?.octa ?? new THREE.IcosahedronGeometry(0.5, 0);
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.renderOrder = 10;
+      this.threeScene.add(mesh);
+      entry = { mesh, mat, lastTextured: false };
+      this.vfxOrbPool.push(entry);
+    }
+    this.vfxOrbUsed += 1;
+    const { mesh, mat } = entry;
+    const fireTex = textured ? (this.actorTex?.textures?.['fireball-ember'] ?? null) : null;
+    const wantMap = fireTex && fireTex.image ? fireTex : null;
+    if (mat.map !== wantMap) {
+      mat.map = wantMap;
+      mat.needsUpdate = true;
+    }
+    mat.color.setHex(color);
+    mat.opacity = opacity;
+    const blend = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+    if (mat.blending !== blend) {
+      mat.blending = blend;
+      mat.needsUpdate = true;
+    }
+    mesh.position.set(wx, wy, wz);
+    mesh.scale.setScalar(Math.max(1.5, radius * 2));
+    mesh.rotation.set(spin * 0.7, spin, spin * 0.5);
+    mesh.visible = true;
+    return mesh;
+  }
+
+  /** Aloca/reutiliza um anel 3D no chão (telegráfo de ataque, aura de elite, onda de choque). */
+  placeVolumetricRing(wx, wz, radius = 24, { color = 0xff4c3b, opacity = 0.65, y = 1.1 } = {}) {
+    let entry = this.vfxRingPool[this.vfxRingUsed];
+    if (!entry) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.vfxRingGeom, mat);
+      mesh.renderOrder = 8;
+      this.threeScene.add(mesh);
+      entry = { mesh, mat };
+      this.vfxRingPool.push(entry);
+    }
+    this.vfxRingUsed += 1;
+    entry.mat.color.setHex(color);
+    entry.mat.opacity = opacity;
+    entry.mesh.position.set(wx, y, wz);
+    entry.mesh.scale.set(radius, 1, radius);
+    entry.mesh.visible = true;
+    return entry.mesh;
+  }
+
+  /** Obtém ou cria rig 3D articulado de um NPC, morador ou viajante. */
+  ensureNpcRig(keyObj, npcId, x, z, interactiveMeta = null) {
+    let rec = this.npcRigMap.get(keyObj);
+    if (!rec) {
+      const rig = buildNpc3DRig(THREE, npcId, this.actorTex);
+      rig.position.set(x, 0, z);
+      if (interactiveMeta) {
+        rig.userData = { ...(rig.userData ?? {}), ...interactiveMeta };
+        this.interactiveRoots.push(rig);
+      }
+      this.threeScene.add(rig);
+      rec = { rig, npcId, lastX: x, lastZ: z, fx: 0, fz: 1, lastFrame: this.frameCount, interactive: Boolean(interactiveMeta) };
+      this.npcRigMap.set(keyObj, rec);
+    }
+    rec.lastFrame = this.frameCount;
+    rec.rig.visible = true;
+    return rec;
+  }
+
+  /** Obtém ou cria rig 3D articulado de um animal da fazenda. */
+  ensureAnimalRig(animalKey, type, x, z) {
+    let rec = this.animalRigMap.get(animalKey);
+    if (!rec || rec.type !== type) {
+      if (rec) this.threeScene.remove(rec.rig);
+      const rig = buildAnimal3DRig(THREE, type, this.actorTex);
+      rig.position.set(x, 0, z);
+      this.threeScene.add(rig);
+      rec = { rig, type, lastX: x, lastZ: z, fx: 0, fz: 1, lastFrame: this.frameCount };
+      this.animalRigMap.set(animalKey, rec);
+    }
+    rec.lastFrame = this.frameCount;
+    rec.rig.visible = true;
+    return rec;
+  }
+
+  /** Obtém ou cria rig 3D articulado de um monstro ou chefe. */
+  ensureMonsterRig(enemy, kind, isElite, isBoss) {
+    let rec = this.monsterRigMap.get(enemy);
+    if (!rec || rec.kind !== kind || rec.isElite !== isElite || rec.isBoss !== isBoss) {
+      if (rec) this.threeScene.remove(rec.rig);
+      const rig = buildMonster3DRig(THREE, kind, isElite, isBoss, this.actorTex);
+      rig.position.set(enemy.x ?? 0, 0, enemy.y ?? 0);
+      this.threeScene.add(rig);
+      rec = { rig, kind, isElite, isBoss, lastX: enemy.x ?? 0, lastZ: enemy.y ?? 0, fx: 0, fz: 1, lastFrame: this.frameCount };
+      this.monsterRigMap.set(enemy, rec);
+    }
+    rec.lastFrame = this.frameCount;
+    rec.rig.visible = true;
+    return rec;
   }
 
   /** Desenha um TilemapLayer do Phaser no canvas 3D do chão sem suavização. */
@@ -889,8 +1101,14 @@ export class World3DRenderer {
       rec.lastColor = curColor;
     }
     const res = phaserText.style?.resolution || 2;
-    const w = (phaserText.canvas.width / res) * (phaserText.baseScale ?? 0.55) * scaleFactor * 2.2;
-    const h = (phaserText.canvas.height / res) * (phaserText.baseScale ?? 0.55) * scaleFactor * 2.2;
+    let w = (phaserText.canvas.width / res) * (phaserText.baseScale ?? 0.55) * scaleFactor * 2.2;
+    let h = (phaserText.canvas.height / res) * (phaserText.baseScale ?? 0.55) * scaleFactor * 2.2;
+    const maxW = 148;
+    if (w > maxW) {
+      const k = maxW / w;
+      w = maxW;
+      h *= k;
+    }
     rec.sprite.position.set(wx, wy, wz);
     rec.sprite.scale.set(w, h, 1);
     rec.mat.opacity = phaserText.alpha ?? 1;
@@ -898,85 +1116,223 @@ export class World3DRenderer {
     rec.lastFrame = this.frameCount;
   }
 
-  /** Sincroniza todos os personagens, NPCs, monstros, chefes, dragão, VFX e placas no espaço 3D. */
-  syncDynamicEntities(yaw, px, pz) {
+  /** Sincroniza todos os personagens, NPCs, monstros, chefes, dragão 3D articulados, VFX 3D e placas. */
+  syncDynamicEntities(yaw, px, pz, timeSec = 0, dt = 0.0167) {
     const scene = this.scene;
+    const stepDt = clamp(dt, 0.001, 0.06);
     this.billboardUsed = 0;
     this.shadowDiscUsed = 0;
-    const rightX = Math.cos(yaw);
-    const rightZ = -Math.sin(yaw);
+    this.vfxOrbUsed = 0;
+    this.vfxRingUsed = 0;
+    if (this.vfxSlashMesh) this.vfxSlashMesh.visible = false;
 
-    // 1. Herói + Espada + Escudo + Montaria
+    // 1. Herói 3D articulado + Equipamentos 3D + Cavalo de Guerra 3D + Mascote 3D
     const player = scene.player;
-    if (player?.active && player.visible && player.sprite) {
-      const tilt = -(player.__animTiltRad ?? 0);
-      this.placeShadowDisc(player.x, player.y, 17);
-      // Montaria (se montado)
-      const comp = scene.companions;
-      if (comp?.mountSprite?.active && comp.mountSprite.visible) {
-        this.placeBillboard(comp.mountSprite, player.x, 0, player.y, yaw, { depthBias: -2.4 });
+    const comp = scene.companions;
+    if (player?.active && player.visible) {
+      const skinId = player.animPrefix || player.sprite?.texture?.key || 'player';
+      if (!this.heroRig || this.heroSkinId !== skinId) {
+        if (this.heroRig) this.threeScene.remove(this.heroRig);
+        this.heroRig = buildHero3DRig(THREE, skinId, this.actorTex);
+        this.heroSkinId = skinId;
+        this.lastEquipSig = '';
+        this.threeScene.add(this.heroRig);
       }
-      // Ordem exata das camadas do Container do herói no plano inclinado HD-2D
-      const bodyIdx = player.list?.indexOf?.(player.sprite) ?? -1;
-      const partIsFront = (part, fallbackFront) => {
-        const idx = player.list?.indexOf?.(part) ?? -1;
-        return bodyIdx >= 0 && idx >= 0 ? idx > bodyIdx : fallbackFront;
-      };
-      // Arma nas costas (bainha)
+      this.heroRig.visible = true;
+
       const anim = player.animator;
-      if (anim?.back?.active && anim.back.visible) {
-        const ox = anim.back.x ?? 0;
-        const oy = -(anim.back.y ?? 0);
-        const yBack = Math.max(4, oy + 20);
-        this.placeBillboard(anim.back, player.x + rightX * ox, yBack, player.y + rightZ * ox, yaw, {
-          tiltZ: -(anim.back.rotation ?? 0),
-          depthBias: heroAttachmentDepthBias(yBack, partIsFront(anim.back, player.direction === 'up'), 2.2),
-          centerOrigin: true
-        });
+      const stance = anim?.stance;
+      const vx = player.body?.velocity?.x ?? 0;
+      const vz = player.body?.velocity?.y ?? 0;
+      const speed = Math.hypot(vx, vz);
+      const speedRatio = clamp(speed / 130, 0, 1.5);
+      const moving = speed > 6;
+      const facingX = Number.isFinite(player.facing?.x) ? player.facing.x : (moving ? vx / speed : 0);
+      const facingZ = Number.isFinite(player.facing?.y) ? player.facing.y : (moving ? vz / speed : 1);
+      const mounted = Boolean(comp?.state?.mounted && comp?.mountSprite?.active);
+
+      const attackTRaw = stance?.attackT;
+      const attacking = attackTRaw !== null && attackTRaw !== undefined;
+      if (attacking && (this.lastHeroAttackT === null || attackTRaw < this.lastHeroAttackT)) {
+        this.heroComboStep = (this.heroComboStep + 1) % 3;
       }
-      // Corpo do herói
-      this.placeBillboard(player.sprite, player.x, 0, player.y, yaw, { tiltZ: tilt });
-      // Escudo na mão esquerda
-      if (anim?.shield?.active && anim.shield.visible) {
-        const ox = anim.shield.x ?? 0;
-        const oy = -(anim.shield.y ?? 0);
-        const yShield = Math.max(6, oy + 20);
-        this.placeBillboard(anim.shield, player.x + rightX * ox, yShield, player.y + rightZ * ox, yaw, {
-          tiltZ: -(anim.shield.rotation ?? 0),
-          depthBias: heroAttachmentDepthBias(yShield, partIsFront(anim.shield, player.direction !== 'up'), 2.2),
-          centerOrigin: true
-        });
+      this.lastHeroAttackT = attacking ? attackTRaw : null;
+      const attackT = attacking ? clamp(attackTRaw / Math.max(1, ATTACK_MS), 0, 1) : 0;
+
+      const tool = stance?.tool ?? null;
+      const toolT = tool ? clamp((stance?.toolT ?? 0) / Math.max(1, TOOL_SWING_MS), 0, 1) : 0;
+      const armed = Boolean(attacking || stance?.mode === 'armed' || stance?.mode === 'drawing');
+      const weaponLook = stance?.handLook ?? anim?.weaponLook ?? null;
+      const shieldLook = anim?.shieldLook ?? null;
+      const element = anim?.weaponElement ?? null;
+      const inHand = Boolean(weaponLook && armed && !tool);
+      const onBack = Boolean(anim?.weaponLook && !inHand);
+
+      const equipSig = `${weaponLook ?? ''}|${shieldLook ?? ''}|${element ?? ''}|${inHand ? 1 : 0}|${onBack ? 1 : 0}`;
+      if (equipSig !== this.lastEquipSig) {
+        this.lastEquipSig = equipSig;
+        updateHeroEquipment3D(this.heroRig, {
+          weaponLook: inHand ? weaponLook : anim?.weaponLook ?? weaponLook,
+          shieldLook,
+          element,
+          inHand,
+          onBack
+        }, this.actorTex, THREE);
       }
-      // Arma / ferramenta na mão direita
-      if (anim?.hand?.active && anim.hand.visible) {
-        const ox = anim.hand.x ?? 0;
-        const oy = -(anim.hand.y ?? 0);
-        const yHand = Math.max(6, oy + 20);
-        this.placeBillboard(anim.hand, player.x + rightX * ox, yHand, player.y + rightZ * ox, yaw, {
-          tiltZ: -(anim.hand.rotation ?? 0),
-          depthBias: heroAttachmentDepthBias(yHand, partIsFront(anim.hand, player.direction !== 'up'), 2.4),
-          centerOrigin: true
-        });
+
+      const dodging = (player.dodgeTimer ?? 0) > 0;
+      const dodgeT = dodging ? clamp(1 - (player.dodgeTimer / 220), 0, 1) : 0;
+      const hurtRaw = stance?.hurtT;
+      const hurt = Boolean((hurtRaw !== null && hurtRaw !== undefined) || (anim?.flashMs ?? 0) > 0);
+      const hurtT = hurtRaw !== null && hurtRaw !== undefined ? clamp(hurtRaw / Math.max(1, HURT_MS), 0, 1) : (hurt ? 0.45 : 0);
+
+      const heroState = {
+        time: timeSec,
+        vx,
+        vz,
+        speed,
+        speedRatio,
+        facingX,
+        facingZ,
+        moving,
+        dodging,
+        dodgeT,
+        mounted,
+        attacking,
+        attackT,
+        attackStyle: stance?.style ?? 'slash',
+        comboStep: this.heroComboStep,
+        armed,
+        tool,
+        toolT,
+        blocking: (anim?.blockMs ?? 0) > 0,
+        parried: Boolean(anim?.blockParried),
+        hurt,
+        hurtT
+      };
+
+      let heroBaseY = 0;
+      if (mounted) {
+        if (!this.horseRig) {
+          this.horseRig = buildHorse3DRig(THREE, this.actorTex);
+          this.threeScene.add(this.horseRig);
+        }
+        this.horseRig.visible = true;
+        this.horseRig.position.set(player.x, 0, player.y);
+        animateHorse3D(this.horseRig, {
+          time: timeSec,
+          vx,
+          vz,
+          speed,
+          speedRatio,
+          facingX,
+          facingZ,
+          moving,
+          galloping: speed > 92
+        }, stepDt);
+        heroBaseY = this.horseRig.userData?.saddleY ?? 34;
+        this.placeShadowDisc(player.x, player.y, 26);
+      } else {
+        if (this.horseRig) this.horseRig.visible = false;
+        this.placeShadowDisc(player.x, player.y, 16);
       }
-      // Frente da montaria
-      if (comp?.mountFront?.active && comp.mountFront.visible) {
-        this.placeBillboard(comp.mountFront, player.x, 0, player.y, yaw, { depthBias: 2.4 });
+
+      this.heroRig.position.set(player.x, heroBaseY, player.y);
+      animateHero3D(this.heroRig, heroState, stepDt);
+
+      // Arco de corte 3D volumétrico durante o combo de espada do herói!
+      if (this.vfxSlashMesh && attacking && attackT > 0.14 && attackT < 0.86) {
+        const swingProg = (attackT - 0.14) / 0.72;
+        const baseYaw = Math.atan2(facingX, facingZ);
+        const dirSign = this.heroComboStep === 1 ? -1 : 1;
+        const slashColor = ELEMENT_SLASH_COLORS[element] ?? 0xe6f2ff;
+        this.vfxSlashMat.color.setHex(slashColor);
+        this.vfxSlashMat.opacity = Math.sin(swingProg * Math.PI) * 0.85;
+        this.vfxSlashMesh.position.set(
+          player.x + facingX * 14,
+          heroBaseY + 26,
+          player.y + facingZ * 14
+        );
+        this.vfxSlashMesh.rotation.set(
+          this.heroComboStep === 2 ? 0.55 : 0.16,
+          baseYaw - Math.PI * 0.5 + (swingProg - 0.5) * 1.15 * dirSign,
+          this.heroComboStep === 2 ? 0.25 : -0.18 * dirSign
+        );
+        const s = 0.85 + Math.sin(swingProg * Math.PI) * 0.35;
+        this.vfxSlashMesh.scale.set(s, 1, s);
+        this.vfxSlashMesh.visible = true;
       }
-      // Mascote
-      if (comp?.petSprite?.active && comp.petSprite.visible) {
-        this.placeShadowDisc(comp.petSprite.x, comp.petSprite.y, 10);
-        this.placeBillboard(comp.petSprite, comp.petSprite.x, 2, comp.petSprite.y, yaw);
-      }
+
       if (scene.achievements?.titleText?.visible) {
-        this.placeLabel(scene.achievements.titleText, player.x, 66, player.y, 0.5);
+        this.placeLabel(scene.achievements.titleText, player.x, heroBaseY + 66, player.y, 0.5);
       }
+    } else {
+      if (this.heroRig) this.heroRig.visible = false;
+      if (this.horseRig) this.horseRig.visible = false;
     }
 
-    // 2. NPCs vivos da Praça (Boticária Lívia, Lina Mercadora, Marco Rúnico)
+    // Mascote companheiro 3D articulado
+    if (comp?.petSprite?.active && comp.petSprite.visible) {
+      const petId = comp.petId || 'wolfpup';
+      if (!this.petRig || this.petRigId !== petId) {
+        if (this.petRig) this.threeScene.remove(this.petRig);
+        this.petRig = buildAnimal3DRig(THREE, petId, this.actorTex);
+        this.petRigId = petId;
+        this.petLastX = comp.petSprite.x;
+        this.petLastZ = comp.petSprite.y;
+        this.threeScene.add(this.petRig);
+      }
+      const ptx = comp.petSprite.x;
+      const ptz = comp.petSprite.y;
+      const pvx = Number.isFinite(this.petLastX) ? (ptx - this.petLastX) / stepDt : 0;
+      const pvz = Number.isFinite(this.petLastZ) ? (ptz - this.petLastZ) / stepDt : 0;
+      this.petLastX = ptx;
+      this.petLastZ = ptz;
+      const pspeed = Math.hypot(pvx, pvz);
+      const pmoving = pspeed > 5;
+      const isFly = FLYING_ANIMALS.has(petId);
+      this.petRig.visible = true;
+      this.petRig.position.set(ptx, isFly ? 12 : 0, ptz);
+      animateAnimal3D(this.petRig, {
+        time: timeSec,
+        vx: pvx,
+        vz: pvz,
+        speed: pspeed,
+        speedRatio: clamp(pspeed / 110, 0, 1.4),
+        facingX: pmoving ? pvx / pspeed : (px - ptx),
+        facingZ: pmoving ? pvz / pspeed : (pz - ptz),
+        moving: pmoving,
+        hopping: HOPPING_ANIMALS.has(petId),
+        flying: isFly
+      }, stepDt);
+      this.placeShadowDisc(ptx, ptz, 10);
+    } else if (this.petRig) {
+      this.petRig.visible = false;
+    }
+
+    // 2. NPCs vivos da Praça 3D articulados (Boticária Lívia, Lina Mercadora; Marco Rúnico já é o portal 3D)
     for (const npc of scene.camp?.plazaNpcs ?? []) {
-      if (npc.sprite?.type === 'Sprite' && npc.sprite.visible) {
+      const isHumanNpc = npc.sprite?.type === 'Sprite' && npc.sprite.visible;
+      if (isHumanNpc && !scene.regionWorld?.underground && Math.hypot(npc.x - px, npc.y - pz) <= PROP_CULL_RADIUS) {
+        const npcId = resolveNpcRigId(npc.id, npc.sprite?.texture?.key);
+        const rec = this.ensureNpcRig(npc, npcId, npc.x, npc.y, { plazaNpcId: npc.id });
+        const distP = Math.hypot(px - npc.x, pz - npc.y);
+        const nearPlayer = distP < 170;
+        rec.rig.position.set(npc.x, 0, npc.y);
+        animateNpc3D(rec.rig, {
+          time: timeSec,
+          vx: 0,
+          vz: 0,
+          speed: 0,
+          speedRatio: 0,
+          facingX: nearPlayer ? (px - npc.x) : 0,
+          facingZ: nearPlayer ? (pz - npc.y) : 1,
+          moving: false,
+          talking: distP < 86,
+          nearPlayer,
+          hurt: false
+        }, stepDt);
         this.placeShadowDisc(npc.x, npc.y, 14);
-        this.placeBillboard(npc.sprite, npc.x, 0, npc.y, yaw);
       }
       if (npc.label?.visible) this.placeLabel(npc.label, npc.x, npc.sprite?.type === 'Sprite' ? 62 : 76, npc.y, 0.58);
       if (npc.marker?.visible) {
@@ -998,17 +1354,40 @@ export class World3DRenderer {
       if (Math.hypot(b.x - px, b.y - pz) < 620) this.placeLabel(b, b.x, 12, b.y, 0.55);
     }
 
-    // 4. NPCs e Locais de Missão da Campanha (Vigia, Curandeira, Ferreiro, etc.)
-    for (const npc of scene.campaign?.npcs?.values?.() ?? []) {
+    // 4. NPCs 3D articulados e Locais de Missão da Campanha (Vigia, Curandeira, Ferreiro, Aurelian, etc.)
+    for (const [idKey, npc] of scene.campaign?.npcs?.entries?.() ?? []) {
       const s = npc.sprite;
       if (!s?.active || !s.visible) continue;
       if (Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
+      const npcId = resolveNpcRigId(npc.def?.id ?? idKey, s.texture?.key);
+      const rec = this.ensureNpcRig(npc, npcId, s.x, s.y);
+      const vx = (s.x - rec.lastX) / stepDt;
+      const vz = (s.y - rec.lastZ) / stepDt;
+      rec.lastX = s.x;
+      rec.lastZ = s.y;
+      const speed = Math.hypot(vx, vz);
+      const moving = speed > 5;
+      const distP = Math.hypot(px - s.x, pz - s.y);
+      const nearPlayer = distP < 180;
+      rec.rig.position.set(s.x, 0, s.y);
+      animateNpc3D(rec.rig, {
+        time: timeSec,
+        vx,
+        vz,
+        speed,
+        speedRatio: clamp(speed / 90, 0, 1.3),
+        facingX: moving ? vx : (nearPlayer ? px - s.x : 0),
+        facingZ: moving ? vz : (nearPlayer ? pz - s.y : 1),
+        moving,
+        talking: distP < 90,
+        nearPlayer,
+        hurt: false
+      }, stepDt);
       this.placeShadowDisc(s.x, s.y, 14);
-      this.placeBillboard(s, s.x, 0, s.y, yaw);
-      if (npc.label?.visible) this.placeLabel(npc.label, s.x, 62, s.y, 0.58);
+      if (npc.label?.visible) this.placeLabel(npc.label, s.x, 64, s.y, 0.58);
       if (npc.marker?.visible) {
         const bob = Math.abs(Math.sin(this.frameCount * 0.08)) * 5;
-        this.placeLabel(npc.marker, s.x, 76 + bob, s.y, 0.72);
+        this.placeLabel(npc.marker, s.x, 78 + bob, s.y, 0.72);
       }
     }
     for (const site of scene.campaign?.sites?.values?.() ?? []) {
@@ -1023,75 +1402,229 @@ export class World3DRenderer {
       if (site.marker?.visible) this.placeLabel(site.marker, ax, 66, ay, 0.7);
     }
 
-    // 5. Moradores andantes do acampamento (Villagers) + animais da fazenda
+    // 5. Moradores andantes 3D (Villagers) + animais da fazenda 3D (Camp.animals)
     for (const v of scene.villagers?.villagers?.values?.() ?? []) {
       const c = v.container;
       if (!c?.active || !c.visible || !v.sprite) continue;
       if (Math.hypot(c.x - px, c.y - pz) > PROP_CULL_RADIUS) continue;
+      const npcId = resolveNpcRigId(v.def?.id, v.sprite?.texture?.key);
+      const rec = this.ensureNpcRig(v, npcId, c.x, c.y);
+      const vx = c.body?.velocity?.x ?? ((c.x - rec.lastX) / stepDt);
+      const vz = c.body?.velocity?.y ?? ((c.y - rec.lastZ) / stepDt);
+      rec.lastX = c.x;
+      rec.lastZ = c.y;
+      const speed = Math.hypot(vx, vz);
+      const moving = speed > 4;
+      const distP = Math.hypot(px - c.x, pz - c.y);
+      const nearPlayer = distP < 150;
+      if (moving) { rec.fx = vx; rec.fz = vz; }
+      rec.rig.position.set(c.x, 0, c.y);
+      animateNpc3D(rec.rig, {
+        time: timeSec,
+        vx,
+        vz,
+        speed,
+        speedRatio: clamp(speed / 72, 0, 1.25),
+        facingX: moving ? vx : (nearPlayer ? px - c.x : rec.fx),
+        facingZ: moving ? vz : (nearPlayer ? pz - c.y : rec.fz),
+        moving,
+        talking: (v.bubbleMs ?? 0) > 0,
+        nearPlayer,
+        hurt: false
+      }, stepDt);
       this.placeShadowDisc(c.x, c.y, 13);
-      this.placeBillboard(v.sprite, c.x, 0, c.y, yaw);
       if (v.bubble?.visible) this.placeLabel(v.bubble, c.x, 66, c.y, 0.58);
     }
-    for (const animal of scene.camp?.pen?.animals ?? []) {
+    const farmAnimals = scene.camp?.animals ?? scene.camp?.pen?.animals ?? [];
+    for (const animal of farmAnimals) {
       const s = animal?.sprite ?? animal;
       if (!s?.active || !s.visible) continue;
-      if (Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
-      this.placeShadowDisc(s.x, s.y, 11);
-      this.placeBillboard(s, s.x, 0, s.y, yaw);
+      if (scene.regionWorld?.underground || Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
+      const aType = animal?.type || 'sheep';
+      const rec = this.ensureAnimalRig(animal, aType, s.x, s.y);
+      const vx = (s.x - rec.lastX) / stepDt;
+      const vz = (s.y - rec.lastZ) / stepDt;
+      rec.lastX = s.x;
+      rec.lastZ = s.y;
+      const speed = Math.hypot(vx, vz);
+      const moving = speed > 3;
+      if (moving) { rec.fx = vx; rec.fz = vz; }
+      rec.rig.position.set(s.x, 0, s.y);
+      animateAnimal3D(rec.rig, {
+        time: timeSec,
+        vx,
+        vz,
+        speed,
+        speedRatio: clamp(speed / 55, 0, 1.3),
+        facingX: rec.fx,
+        facingZ: rec.fz,
+        moving,
+        hopping: HOPPING_ANIMALS.has(aType),
+        flying: FLYING_ANIMALS.has(aType)
+      }, stepDt);
+      this.placeShadowDisc(s.x, s.y, aType === 'cow' ? 16 : 11);
     }
 
-    // 6. NPCs de vilas de bioma e viajantes de estrada (RegionWorld)
+    // 6. NPCs de vilas de bioma e viajantes de estrada 3D (RegionWorld)
     for (const f of scene.regionWorld?.features ?? []) {
       if (!f?.sprite?.active || !f.sprite.visible) continue;
       if (Math.hypot(f.x - px, f.y - pz) > PROP_CULL_RADIUS) continue;
-      if (f.type === 'villager' || f.type === 'npc' || f.type === 'chest' || f.type === 'runestone' || f.type === 'dock') {
+      if (f.type === 'villager' || f.type === 'npc') {
+        const npcId = resolveNpcRigId(f.npcId ?? f.id, f.sprite?.texture?.key);
+        const rec = this.ensureNpcRig(f, npcId, f.x, f.y);
+        const distP = Math.hypot(px - f.x, pz - f.y);
+        rec.rig.position.set(f.x, 0, f.y);
+        animateNpc3D(rec.rig, {
+          time: timeSec,
+          vx: 0,
+          vz: 0,
+          speed: 0,
+          speedRatio: 0,
+          facingX: distP < 190 ? px - f.x : 0,
+          facingZ: distP < 190 ? pz - f.y : 1,
+          moving: false,
+          talking: distP < 86,
+          nearPlayer: distP < 190,
+          hurt: false
+        }, stepDt);
+        this.placeShadowDisc(f.x, f.y, 13);
+      } else if (f.type === 'chest' || f.type === 'runestone' || f.type === 'dock') {
         this.placeShadowDisc(f.x, f.y, 13);
         this.placeBillboard(f.sprite, f.x, 0, f.y, yaw);
       }
-      if (f.label?.visible) this.placeLabel(f.label, f.x, 58, f.y, 0.55);
+      if (f.label?.visible) this.placeLabel(f.label, f.x, 60, f.y, 0.55);
     }
     for (const tr of scene.regionWorld?.travelers ?? []) {
       const s = tr?.sprite;
       if (!s?.active || !s.visible) continue;
       if (Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
+      const npcId = resolveNpcRigId(tr.id ?? tr.role ?? 'mercador', s.texture?.key);
+      const rec = this.ensureNpcRig(tr, npcId, s.x, s.y);
+      const vx = (s.x - rec.lastX) / stepDt;
+      const vz = (s.y - rec.lastZ) / stepDt;
+      rec.lastX = s.x;
+      rec.lastZ = s.y;
+      const speed = Math.hypot(vx, vz);
+      const moving = speed > 3;
+      if (moving) { rec.fx = vx; rec.fz = vz; }
+      rec.rig.position.set(s.x, 0, s.y);
+      animateNpc3D(rec.rig, {
+        time: timeSec,
+        vx,
+        vz,
+        speed,
+        speedRatio: clamp(speed / 70, 0, 1.25),
+        facingX: rec.fx,
+        facingZ: rec.fz,
+        moving,
+        talking: false,
+        nearPlayer: Math.hypot(px - s.x, pz - s.y) < 160,
+        hurt: false
+      }, stepDt);
       this.placeShadowDisc(s.x, s.y, 13);
-      this.placeBillboard(s, s.x, 0, s.y, yaw);
     }
 
-    // 7. Inimigos ativos e Chefes (Enemies + BiomeBoss)
-    for (const enemy of scene.enemies ?? []) {
-      if (!enemy?.active || enemy.dead || !enemy.visible || !enemy.sprite) continue;
-      if (Math.hypot(enemy.x - px, enemy.y - pz) > PROP_CULL_RADIUS) continue;
-      const liftY = Math.max(0, -(enemy.sprite.y ?? 0) - 2);
-      const radius = enemy.isElite ? 22 : 16;
-      this.placeShadowDisc(enemy.x, enemy.y, radius);
-      this.placeBillboard(enemy.sprite, enemy.x, liftY, enemy.y, yaw, {
-        tiltZ: -(enemy.sprite.rotation ?? 0)
-      });
-      if (enemy.glowSprite?.active && enemy.glowSprite.visible) {
-        this.placeBillboard(enemy.glowSprite, enemy.x, liftY, enemy.y, yaw, {
-          tiltZ: -(enemy.sprite.rotation ?? 0),
-          depthBias: 0.6,
-          additive: true
+    // 7. Todos os 65 Monstros e Chefes em 3D Articulado (Enemies + BiomeBoss)
+    const syncMonsterActor = (actor, isBossActor = false) => {
+      if (!actor?.active || actor.dead || !actor.visible) return;
+      const maxRange = isBossActor || actor.isBoss ? MONUMENT_CULL_RADIUS : PROP_CULL_RADIUS;
+      if (Math.hypot(actor.x - px, actor.y - pz) > maxRange) return;
+
+      const rawKind = actor.kind === 'boss' ? 'titan' : (actor.kind || 'slime');
+      const isBoss = Boolean(isBossActor || actor.isBoss);
+      const isElite = Boolean(actor.isElite);
+      const rec = this.ensureMonsterRig(actor, rawKind, isElite, isBoss);
+
+      const vx = actor.body?.velocity?.x ?? ((actor.x - rec.lastX) / stepDt);
+      const vz = actor.body?.velocity?.y ?? ((actor.y - rec.lastZ) / stepDt);
+      rec.lastX = actor.x;
+      rec.lastZ = actor.y;
+      const speed = Math.hypot(vx, vz);
+      const baseSpd = Math.max(40, actor.baseSpeed || actor.speed || 80);
+      const speedRatio = clamp(speed / baseSpd, 0, 1.5);
+      const moving = speed > 6;
+
+      const telegraphing = isBossActor
+        ? actor.stage === 'telegraph'
+        : Boolean(actor.windupKind && (actor.windupMs ?? 0) > 0);
+      const telegraphT = isBossActor
+        ? (telegraphing && actor.telegraphTotal > 0 ? clamp(1 - (actor.timer / actor.telegraphTotal), 0, 1) : 0)
+        : (telegraphing && actor.windupTotalMs > 0 ? clamp(1 - (actor.windupMs / actor.windupTotalMs), 0, 1) : 0);
+
+      const attacking = isBossActor
+        ? actor.stage === 'active'
+        : (actor.attackPoseMs ?? 0) > 0;
+      const attackT = isBossActor
+        ? (attacking ? clamp(1 - ((actor.timer ?? 0) / Math.max(1, actor.activeDuration || 450)), 0, 1) : 0)
+        : (attacking ? clamp(1 - ((actor.attackPoseMs ?? 0) / Math.max(1, actor.attackPoseTotalMs || 280)), 0, 1) : 0);
+
+      let fx = rec.fx;
+      let fz = rec.fz;
+      if (telegraphing && Number.isFinite(actor.windupAngle)) {
+        fx = Math.cos(actor.windupAngle);
+        fz = Math.sin(actor.windupAngle);
+      } else if (isBossActor && telegraphing && Number.isFinite(actor.chargeAngle)) {
+        fx = Math.cos(actor.chargeAngle);
+        fz = Math.sin(actor.chargeAngle);
+      } else if (moving) {
+        fx = vx / speed;
+        fz = vz / speed;
+      } else if (Math.hypot(px - actor.x, pz - actor.y) < 380) {
+        fx = px - actor.x;
+        fz = pz - actor.y;
+      }
+      rec.fx = fx;
+      rec.fz = fz;
+
+      const hurt = Boolean(actor.flashingHit || (actor.hurtMs ?? 0) > 0);
+      rec.rig.position.set(actor.x, 0, actor.y);
+      animateMonster3D(rec.rig, {
+        time: timeSec,
+        vx,
+        vz,
+        speed,
+        speedRatio,
+        facingX: fx,
+        facingZ: fz,
+        moving,
+        telegraphing,
+        telegraphT,
+        attacking,
+        attackT,
+        hurt,
+        hurtT: hurt ? 0.5 : 0,
+        enraged: Boolean(actor.enraged),
+        dead: Boolean(actor.dead),
+        isBoss,
+        isElite
+      }, stepDt);
+
+      const radius = isBoss ? 44 : isElite ? 22 : 16;
+      this.placeShadowDisc(actor.x, actor.y, radius, isBoss ? 0.54 : 0.42);
+      if (telegraphing) {
+        const ringR = (isBoss ? 58 : isElite ? 34 : 26) * (0.7 + telegraphT * 0.45);
+        this.placeVolumetricRing(actor.x, actor.y, ringR, {
+          color: actor.enraged ? 0xff3b2f : 0xff9224,
+          opacity: 0.42 + telegraphT * 0.4
+        });
+      } else if (isElite && actor.auraColor != null) {
+        this.placeVolumetricRing(actor.x, actor.y, 24, {
+          color: actor.auraColor,
+          opacity: 0.36
         });
       }
-      const eliteLabel = scene.eliteLabels?.get?.(enemy);
+
+      const eliteLabel = scene.eliteLabels?.get?.(actor);
       if (eliteLabel?.visible) {
-        this.placeLabel(eliteLabel, enemy.x, 62 + liftY, enemy.y, 0.58);
+        const topH = (rec.rig.userData?.baseH ?? (isBoss ? 108 : isElite ? 64 : 52)) + 16;
+        this.placeLabel(eliteLabel, actor.x, topH, actor.y, 0.28);
       }
-    }
+    };
 
-    const boss = scene.boss;
-    if (boss?.active && !boss.dead && boss.visible && boss.sprite) {
-      if (Math.hypot(boss.x - px, boss.y - pz) <= MONUMENT_CULL_RADIUS) {
-        this.placeShadowDisc(boss.x, boss.y, 44, 0.55);
-        this.placeBillboard(boss.sprite, boss.x, 0, boss.y, yaw, {
-          tiltZ: -(boss.sprite.rotation ?? 0)
-        });
-      }
-    }
+    for (const enemy of scene.enemies ?? []) syncMonsterActor(enemy, false);
+    if (scene.boss) syncMonsterActor(scene.boss, true);
 
-    // 8. Baús / Mochilas de morte / Pickups (XP & moedas)
+    // 8. Baús / Mochilas de morte / Pickups 3D (XP & moedas) / Projéteis 3D
     for (const bag of scene.deathBackpacks?.backpacks ?? []) {
       if (!bag?.sprite?.active || !bag.sprite.visible) continue;
       if (Math.hypot(bag.x - px, bag.y - pz) > PROP_CULL_RADIUS) continue;
@@ -1099,51 +1632,118 @@ export class World3DRenderer {
       this.placeBillboard(bag.sprite, bag.x, 0, bag.y, yaw);
       if (bag.hint?.visible) this.placeLabel(bag.hint, bag.x, 34, bag.y, 0.55);
     }
+    for (const xp of scene.experiencePickups?.pickups ?? []) {
+      const s = xp?.sprite;
+      if (!s?.active || !s.visible || Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
+      this.placeVolumetricOrb(s.x, 10 + Math.sin(timeSec * 6 + s.x) * 3, s.y, 4.4, {
+        color: 0x62f295, opacity: 0.92, additive: true, spin: timeSec * 4
+      });
+    }
+    for (const coin of scene.coinPickups?.pickups ?? []) {
+      const s = coin?.sprite;
+      if (!s?.active || !s.visible || Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
+      this.placeVolumetricOrb(s.x, 9 + Math.sin(timeSec * 7 + s.y) * 2.5, s.y, 4.2, {
+        color: 0xffd54a, opacity: 0.96, additive: false, spin: timeSec * 5.5
+      });
+    }
+    for (const proj of scene.enemyProjectiles?.list ?? []) {
+      const s = proj?.image;
+      if (!s?.active || !s.visible || Math.hypot(s.x - px, s.y - pz) > PROP_CULL_RADIUS) continue;
+      this.placeVolumetricOrb(s.x, 22, s.y, Math.max(4.5, (proj.data?.size ?? 8) * 0.72), {
+        color: proj.color ?? 0xff7a22, opacity: 0.95, additive: true, spin: timeSec * 9
+      });
+    }
+    for (const bproj of scene.boss?.projectiles ?? []) {
+      const s = bproj?.sprite ?? bproj?.image ?? bproj;
+      if (!s?.active || !s.visible || Math.hypot(s.x - px, s.y - pz) > MONUMENT_CULL_RADIUS) continue;
+      this.placeVolumetricOrb(s.x, 24, s.y, 9, {
+        color: 0xff6a1a, opacity: 0.95, additive: true, textured: true, spin: timeSec * 7
+      });
+    }
     if (scene.world?.sharedHint?.visible) {
       const h = scene.world.sharedHint;
       this.placeLabel(h, h.x, 34, h.y + 20, 0.55);
     }
 
-    // 9. Dragão de Fogo nos céus em altitude 3D real (Y ≈ 118) + sombra no chão + baforada de fogo 3D!
+    // 9. Dragão Carmesim 3D Articulado nos céus (Y ≈ 118) + Baforada de Fogo 3D Volumétrica!
     const dragonActive = scene.envDragon?.active;
     const dragonVfxHandled = new Set();
     if (dragonActive?.sprite?.active && dragonActive.sprite.visible) {
       const ds = dragonActive.sprite;
-      const altitude = 118 + Math.sin(this.frameCount * 0.08) * 10;
+      const dir = dragonActive.fromLeft ? 1 : -1;
+      const altitude = 118 + Math.sin(timeSec * 3.8) * 10;
       const sx = dragonActive.shadow?.x ?? ds.x;
-      const sz = dragonActive.shadow?.y ?? (ds.y + 120);
-      this.placeShadowDisc(sx, sz, 48, 0.34);
-      this.placeBillboard(ds, ds.x, altitude, ds.y, yaw, {
-        scaleMul: 1.15,
-        tiltZ: -(ds.rotation ?? 0),
-        centerOrigin: true
-      });
+      const sz = dragonActive.shadow?.y ?? (ds.y + 135);
+      this.placeShadowDisc(sx, sz, 58, 0.36);
+
+      if (!this.skyDragonRig) {
+        this.skyDragonRig = buildSkyDragon3DRig(THREE, this.actorTex);
+        this.threeScene.add(this.skyDragonRig);
+      }
+      this.skyDragonRig.visible = true;
+      this.skyDragonRig.position.set(ds.x, altitude, ds.y);
+      animateSkyDragon3D(this.skyDragonRig, {
+        time: timeSec,
+        facingX: dir,
+        facingZ: 0,
+        roaring: Boolean(dragonActive.breathing),
+        roarIntensity: dragonActive.breathing ? 1 : 0,
+        bankRoll: ds.rotation ?? 0,
+        altitude
+      }, stepDt);
+      this.skyDragonRig.updateMatrixWorld(true);
+
+      // Posição exata da mandíbula 3D aberta para jorrar o fogo volumétrico!
+      const mouthNode = this.skyDragonRig.userData?.mouthNode;
+      if (mouthNode) {
+        mouthNode.getWorldPosition(this.tmpVec3);
+      } else {
+        this.tmpVec3.set(ds.x + dir * 56, altitude + 4, ds.y);
+      }
+      const mouthX = this.tmpVec3.x;
+      const mouthY = this.tmpVec3.y;
+      const mouthZ = this.tmpVec3.z;
+
       const mf = dragonActive.mouthFlare;
-      if (mf?.active && mf.visible && (mf.type === 'Image' || mf.type === 'Sprite')) {
+      if (mf?.active && mf.visible) {
         dragonVfxHandled.add(mf);
-        this.placeBillboard(mf, mf.x, altitude - 4, mf.y, yaw, {
-          additive: true,
-          centerOrigin: true,
-          depthBias: 3.0
-        });
+        const pulse = 1 + Math.sin(timeSec * 24) * 0.22;
+        this.placeVolumetricOrb(mouthX, mouthY, mouthZ, 10 * pulse, { color: 0xfff3a8, opacity: 0.95, additive: true, spin: timeSec * 5 });
+        this.placeVolumetricOrb(mouthX + dir * 6, mouthY - 2, mouthZ, 16 * pulse, { color: 0xff6e1a, opacity: 0.72, additive: true, textured: true, spin: -timeSec * 4 });
       }
       for (const puff of dragonActive.flames ?? []) {
         const fo = puff?.obj;
         if (!fo?.active || !fo.visible) continue;
-        if (fo.type !== 'Image' && fo.type !== 'Sprite') continue;
         dragonVfxHandled.add(fo);
         const prog = clamp((puff.age ?? 0) / Math.max(1, puff.life ?? 420), 0, 1);
-        const fireY = Math.max(10, altitude - 6 - prog * 58);
-        this.placeBillboard(fo, fo.x, fireY, fo.y, yaw, {
-          additive: fo.blendMode === 1,
-          centerOrigin: true,
-          depthBias: 3.2,
-          tiltZ: -(fo.rotation ?? 0)
-        });
+        const fx = mouthX + (fo.x - (dragonActive.mouthFlare?.x ?? ds.x)) * 1.05;
+        const fz = mouthZ + (fo.y - (dragonActive.mouthFlare?.y ?? ds.y)) * 0.95;
+        const fy = Math.max(8, mouthY - prog * 78 + (puff.kind === 'ember' ? prog * 26 : 0));
+        if (puff.kind === 'ember') {
+          this.placeVolumetricOrb(fx, fy, fz, 3.2 * (1 - prog * 0.5), {
+            color: 0xffeb57,
+            opacity: 1 - prog,
+            additive: true,
+            spin: timeSec * 8 + prog * 6
+          });
+        } else {
+          const rad = (7 + prog * 15) * (puff.kind === 'tongue' ? 0.85 : 1);
+          const isSmoke = prog > 0.72;
+          const color = isSmoke ? 0x3a2b34 : prog > 0.38 ? 0xe04826 : 0xffb833;
+          this.placeVolumetricOrb(fx, fy, fz, rad, {
+            color,
+            opacity: isSmoke ? (1 - prog) / 0.28 * 0.58 : 0.92 - prog * 0.25,
+            additive: !isSmoke,
+            textured: !isSmoke,
+            spin: timeSec * 4 + prog * 5
+          });
+        }
       }
+    } else if (this.skyDragonRig) {
+      this.skyDragonRig.visible = false;
     }
 
-    // 10. VFX ativos de combate (explosões, cortes, impactos) + números de dano flutuantes
+    // 10. VFX ativos de combate (explosões/impactos volumétricos 3D + números de dano nítidos)
     const children = scene.children?.list ?? [];
     for (let i = 0; i < children.length; i += 1) {
       const obj = children[i];
@@ -1151,22 +1751,83 @@ export class World3DRenderer {
       if (obj.depth < OVERLAY_DEPTH + 4050 || obj.depth > OVERLAY_DEPTH + 4400) continue;
       if (Math.hypot(obj.x - px, obj.y - pz) > PROP_CULL_RADIUS) continue;
       if (obj.type === 'Text') {
-        this.placeLabel(obj, obj.x, 42, obj.y, 0.72);
+        this.placeLabel(obj, obj.x, 46, obj.y, 0.72);
       } else if ((obj.type === 'Sprite' || obj.type === 'Image') && obj.texture?.key === 'vfx') {
-        this.placeBillboard(obj, obj.x, 22, obj.y, yaw, {
-          additive: obj.blendMode === 1,
-          centerOrigin: true,
-          depthBias: 2.0
-        });
+        const fname = String(obj.frame?.name ?? '');
+        const tint = (obj.tintTopLeft !== undefined && obj.tintTopLeft !== 0xffffff) ? obj.tintTopLeft : 0xffb84d;
+        if (fname.startsWith('ring')) {
+          this.placeVolumetricRing(obj.x, obj.y, Math.max(12, 24 * Math.abs(obj.scaleX || 1)), {
+            color: tint,
+            opacity: (obj.alpha ?? 0.8) * 0.85,
+            y: 2.2
+          });
+        } else if (fname.startsWith('explosion') || fname.startsWith('ember') || fname.startsWith('spark')) {
+          this.placeVolumetricOrb(obj.x, 22, obj.y, Math.max(5, 14 * Math.abs(obj.scaleX || 1)), {
+            color: tint,
+            opacity: obj.alpha ?? 0.9,
+            additive: obj.blendMode === 1,
+            textured: fname.startsWith('explosion'),
+            spin: timeSec * 6 + i
+          });
+        } else {
+          this.placeBillboard(obj, obj.x, 24, obj.y, yaw, {
+            additive: obj.blendMode === 1,
+            centerOrigin: true,
+            depthBias: 2.0
+          });
+        }
       }
     }
 
-    // Oculta sobras dos pools.
+    // Oculta sobras dos pools e limpa rigs 3D de atores removidos/mortos.
     for (let i = this.billboardUsed; i < this.billboardPool.length; i += 1) {
       this.billboardPool[i].mesh.visible = false;
     }
     for (let i = this.shadowDiscUsed; i < this.shadowDiscPool.length; i += 1) {
       this.shadowDiscPool[i].visible = false;
+    }
+    for (let i = this.vfxOrbUsed; i < this.vfxOrbPool.length; i += 1) {
+      this.vfxOrbPool[i].mesh.visible = false;
+    }
+    for (let i = this.vfxRingUsed; i < this.vfxRingPool.length; i += 1) {
+      this.vfxRingPool[i].mesh.visible = false;
+    }
+
+    for (const [keyObj, rec] of this.npcRigMap) {
+      if (rec.lastFrame !== this.frameCount) {
+        const alive = Boolean(keyObj?.sprite?.active || keyObj?.container?.active);
+        if (!alive) {
+          this.threeScene.remove(rec.rig);
+          if (rec.interactive) {
+            const idx = this.interactiveRoots.indexOf(rec.rig);
+            if (idx >= 0) this.interactiveRoots.splice(idx, 1);
+          }
+          this.npcRigMap.delete(keyObj);
+        } else {
+          rec.rig.visible = false;
+        }
+      }
+    }
+    for (const [animalKey, rec] of this.animalRigMap) {
+      if (rec.lastFrame !== this.frameCount) {
+        const alive = Boolean(animalKey?.sprite?.active || animalKey?.active);
+        if (!alive) {
+          this.threeScene.remove(rec.rig);
+          this.animalRigMap.delete(animalKey);
+        } else {
+          rec.rig.visible = false;
+        }
+      }
+    }
+    for (const [enemy, rec] of this.monsterRigMap) {
+      if (rec.lastFrame !== this.frameCount) {
+        if (!enemy?.active || enemy.dead) {
+          this.threeScene.remove(rec.rig);
+          this.monsterRigMap.delete(enemy);
+        } else {
+          rec.rig.visible = false;
+        }
+      }
     }
     for (const [textObj, rec] of this.labelCache) {
       if (!textObj?.active) {
@@ -1271,6 +1932,12 @@ export class World3DRenderer {
         glow.scale.setScalar(s);
       }
     }
+    for (const entry of this.campMeshes.values()) {
+      const g = entry?.group;
+      if (!g?.visible) continue;
+      if (g.userData?.sawBlade) g.userData.sawBlade.rotation.z = -t * 6.5;
+      if (g.userData?.windmillSails) g.userData.windmillSails.rotation.z = -t * 1.1;
+    }
   }
 
   /** Atualiza e renderiza um quadro 3D completo sincronizado com GameScene e CameraRig. */
@@ -1328,7 +1995,7 @@ export class World3DRenderer {
 
     this.updateLighting(timeMs, px, pz);
     this.animateProps(timeMs);
-    this.syncDynamicEntities(yaw, px, pz);
+    this.syncDynamicEntities(yaw, px, pz, timeMs / 1000, dt);
 
     this.renderer.render(this.threeScene, this.camera);
   }
@@ -1425,6 +2092,16 @@ export class World3DRenderer {
       window.removeEventListener('lendas:render-mode', this.onRenderModeEvent);
     }
     this.biomePropMeshMap.clear();
+    this.npcRigMap.clear();
+    this.animalRigMap.clear();
+    this.monsterRigMap.clear();
+    for (const entry of this.vfxOrbPool) entry.mat.dispose();
+    this.vfxOrbPool.length = 0;
+    for (const entry of this.vfxRingPool) entry.mat.dispose();
+    this.vfxRingPool.length = 0;
+    this.vfxSlashGeom?.dispose();
+    this.vfxSlashMat?.dispose();
+    this.vfxRingGeom?.dispose();
     for (const tex of this.phaserTexCache.values()) tex.dispose();
     this.phaserTexCache.clear();
     for (const rec of this.labelCache.values()) {
@@ -1432,6 +2109,8 @@ export class World3DRenderer {
       rec.mat.dispose();
     }
     this.labelCache.clear();
+    this.textures3d?.dispose?.();
+    this.actorTex?.dispose?.();
     this.groundTex?.dispose();
     this.shadowDiscGeom?.dispose();
     this.shadowDiscMat?.dispose();
