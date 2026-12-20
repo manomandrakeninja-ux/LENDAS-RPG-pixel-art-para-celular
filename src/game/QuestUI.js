@@ -1,3 +1,4 @@
+import { ROUTES } from '../data/valeRoutes.js';
 import { POWERS } from '../data/activeSkills.js';
 import { lifeAction, renderLife } from './ValeLife.js';
 import { frontierAction, frontierPanel } from './Frontier.js';
@@ -77,7 +78,8 @@ export class QuestUI {
       if (event.target.closest('button')) this.closeChapter();
     });
     this.reward.addEventListener('click', (event) => {
-      if (event.target.closest('button')) this.reward.hidden = true;
+      if (!event.target.closest('button')) return;
+      this.closeReward();
     });
     // Impede que toques nos painéis de missão/diálogo atravessem para o canvas do jogo embaixo (iOS/mobile).
     this.stopDown = (event) => event.stopPropagation();
@@ -120,6 +122,9 @@ export class QuestUI {
 
   closeReward() {
     this.reward.hidden = true;
+    const next = this.afterReward;
+    this.afterReward = null;
+    next?.();
   }
 
   /** Tela de abertura do capítulo: ilustração em pixel art, título e a história. */
@@ -219,9 +224,22 @@ export class QuestUI {
     const touch = this.scene.touch?.enabled;
     const interact = touch ? 'Toque em COLETAR' : 'Pressione ' + keyLabel(this.scene.keybinds?.interact ?? 'KeyE');
     const first = tracked?.number === 1;
+    const vale = this.scene.vale;
+    const alt = tracked && vale && ROUTES[tracked.number];
+    const alternate = alt && !vale.flags['classic'+tracked.number] && !state.isComplete(tracked,ctx);
+    if (vale && (alternate || vale.secrets.track())) {
+      const target = this.campaign.trackedTarget();
+      const secret = vale.secrets.track();
+      const action = secret ? secret.name : vale.trials.running ? target?.name || alt.hint : alt.hint;
+      const route = target && target.distance>70 ? target.direction+' • '+target.steps+' passos' : touch ? 'Toque no botão de ação' : interact;
+      this.tracker.innerHTML = '<p class="quest-tracker__kicker">'+(secret?'Mapa da Lua':'Capítulo '+tracked.chapter)+'</p>'+
+        '<h3>'+escapeHtml(secret?'Véu da Lua':alt.title)+'</h3><p class="quest-short">'+escapeHtml(target?.distance>75 ? route+' · '+action : action)+'</p>'+
+        '<p class="quest-tracker__route">'+escapeHtml(action+' · '+route)+'</p>';
+      return;
+    }
     if (!tracked) {
       this.tracker.innerHTML = available
-        ? `<p class="quest-tracker__kicker">Capítulo ${available.chapter} • nova missão</p><h3>${escapeHtml(available.title)}</h3><p class="quest-tracker__hint">${touch ? 'Toque para aceitar' : 'L ou clique para aceitar'}</p>`
+        ? `<p class="quest-tracker__kicker">Capítulo ${available.chapter} • nova missão</p><h3>${escapeHtml(this.scene.vale?.nextTitle(available) ?? available.title)}</h3><p class="quest-tracker__hint">${touch ? 'Toque para aceitar' : 'L ou clique para aceitar'}</p>`
         : `<p class="quest-tracker__kicker">${escapeHtml(CAMPAIGN_TITLE)}</p><h3>Campanha concluída</h3><p class="quest-tracker__hint">Diário e diárias</p>`;
       return;
     }
@@ -283,7 +301,7 @@ export class QuestUI {
       const key = this.scene.touch.enabled ? 'Botão ' + (power.slot+1) : 'Tecla ' + power.key;
       return `<li class="${current?'done':''}"><div><strong>${power.icon} ${power.name}</strong>
         <p>${key} • ${power.stamina} vigor • ${(power.cooldownMs/1000).toLocaleString('pt-BR')} s</p>
-        <p>${power.desc}</p>
+        <p>${power.desc} ${({chain:'Ativa mecanismos e reacende a praça.',nova:'Congela a água e rompe a armadura do Golem.',fireball:'Queima espinhos.',burst:'O vento remove escombros.',heal:'A natureza ergue pontes de raízes.',ward:'A sombra abre passagens pelo véu.'})[power.id] ?? ''}</p>
         <button data-power="${power.id}" ${!ready || current?'disabled':''}>${current?'Equipado':ready?'Equipar':'Nível '+power.unlockLevel}</button></div></li>`;
     }).join('');
     return `<section class="training"><h3>Poderes</h3><p>Equipe um poder por botão. Os poderes do mesmo botão compartilham a recarga.</p><ol>${cards}</ol></section>`;
@@ -296,7 +314,7 @@ export class QuestUI {
     const sideGroups = this.sideQuests.listByStatus(sideCtx);
     const villageBadge = sideGroups.ready.length > 0 ? ' ?' : sideGroups.available.length > 0 ? ' !' : '';
     const tabs = [
-      ['campaign', 'Campanha'],
+      ['campaign', 'Campanha'], ['vale', 'Vale Vivo'],
       ['realm', 'Reino'],
       ['training', this.scene.training?.claimed ? 'Guia' : 'Guia ' + trainingList(this.scene).filter(([done])=>done).length + '/6'],
       ['frontier', 'Fronteira'],
@@ -310,6 +328,7 @@ export class QuestUI {
     let body = '';
     if (this.tab === 'campaign') body = this.renderCampaign(current);
     else if (this.tab === 'life' || this.tab === 'workshop') body = renderLife(this.scene, this.tab === 'workshop');
+    else if (this.tab === 'vale') body = this.scene.vale.panel();
     else if (this.tab === 'powers') body = this.renderPowers();
     else if (this.tab === 'frontier') body = frontierPanel(this.scene);
     else if (this.tab === 'training') body = trainingPanel(this.scene);
@@ -402,7 +421,8 @@ export class QuestUI {
           </div>
         </div>
         <p class="quest-detail__text">${escapeHtml(this.scene.touch?.enabled ? mission.description.replace(/com E\b/g, 'pelo botão de ação') : mission.description)}</p>
-        <h4>Objetivos</h4>
+        ${ROUTES[mission.number] && status==='active' ? '<div class="realm"><section class="realm-paths"><h3>'+escapeHtml(ROUTES[mission.number].title)+'</h3><p>'+escapeHtml(ROUTES[mission.number].hint)+'</p><button data-vale="story">'+(state.flags['classic'+mission.number]?'Seguir aventura':'Seguir pedido original')+'</button></section></div>' : ''}
+        <h4>${ROUTES[mission.number]?'Pedido original':'Objetivos'}</h4>
         <ul class="quest-objectives">${objectives}</ul>
         <h4>Recompensas</h4>
         <div class="quest-rewards">${this.rewardHtml(mission.rewards)}</div>
@@ -559,6 +579,11 @@ export class QuestUI {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
     const data = button.dataset;
+    if (data.vale) {
+      this.scene.vale.command(data.vale);
+      this.renderJournal();
+      return;
+    }
     if (data.training) {
       if (claimTraining(this.scene)) this.scene.audio?.playCollect?.();
       this.renderJournal();

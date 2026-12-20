@@ -133,6 +133,12 @@ export class HuntUI {
     const steps = Math.round(Math.hypot(target.x - scene.player.x, target.y - scene.player.y) / 10);
     this.arrow.hidden = false;
     this.arrow.style.left = `${x}px`;
+    const caption = this.arrow.querySelector('.nav-arrow__label');
+    const halfWidth = Math.min(94, width / 2 - 12);
+    caption.style.maxWidth = `${halfWidth * 2}px`;
+    caption.style.whiteSpace = 'normal';
+    caption.style.overflowWrap = 'anywhere';
+    caption.style.marginLeft = `${Math.max(halfWidth + 8, Math.min(width - halfWidth - 8, x)) - x}px`;
     this.arrow.style.top = `${y}px`;
     this.arrow.querySelector('.nav-arrow__shape').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     this.arrow.querySelector('.nav-arrow__label').textContent = `${target.name} • ${steps}`;

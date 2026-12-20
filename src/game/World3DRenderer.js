@@ -32,7 +32,7 @@ import {
 } from './Monster3DRigs.js';
 import { ATTACK_MS, HURT_MS, TOOL_SWING_MS } from './heroStance.js';
 import { OVERLAY_DEPTH } from './depths.js';
-import { CAMP_POINT, TILE, VILLAGES, WORLD_STRUCTURES } from '../data/worldRegions.js';
+import { CAMP_POINT, TILE, VILLAGES, WORLD_STRUCTURES, T } from '../data/worldRegions.js';
 
 const RENDER_MODE_STORAGE_KEY = 'lendas-render-mode';
 const GFX_QUALITY_STORAGE_KEY = 'lendas-gfx-quality';
@@ -1584,7 +1584,7 @@ export class World3DRenderer {
       const attackTRaw = stance?.attackT;
       const attacking = attackTRaw !== null && attackTRaw !== undefined;
       if (attacking && (this.lastHeroAttackT === null || attackTRaw < this.lastHeroAttackT)) {
-        this.heroComboStep = (this.heroComboStep + 1) % 3;
+        this.heroComboStep = (scene.comboStep || 1)-1;
       }
       this.lastHeroAttackT = attacking ? attackTRaw : null;
       const attackT = attacking ? clamp(attackTRaw / Math.max(1, ATTACK_MS), 0, 1) : 0;
@@ -1592,17 +1592,18 @@ export class World3DRenderer {
       const tool = stance?.tool ?? null;
       const toolT = tool ? clamp((stance?.toolT ?? 0) / Math.max(1, TOOL_SWING_MS), 0, 1) : 0;
       const armed = Boolean(attacking || stance?.mode === 'armed' || stance?.mode === 'drawing');
-      const weaponLook = stance?.handLook ?? anim?.weaponLook ?? null;
+      const relic = scene.vale?.flags.blade;
+      const weaponLook = relic && !tool ? 'sword' : stance?.handLook ?? anim?.weaponLook ?? null;
       const shieldLook = anim?.shieldLook ?? null;
-      const element = anim?.weaponElement ?? null;
+      const element = relic && !tool ? (relic===1?'fire':'frost') : anim?.weaponElement ?? null;
       const inHand = Boolean(weaponLook && armed && !tool);
-      const onBack = Boolean(anim?.weaponLook && !inHand);
+      const onBack = Boolean((anim?.weaponLook || relic) && !inHand);
 
       const equipSig = `${weaponLook ?? ''}|${shieldLook ?? ''}|${element ?? ''}|${inHand ? 1 : 0}|${onBack ? 1 : 0}`;
       if (equipSig !== this.lastEquipSig) {
         this.lastEquipSig = equipSig;
         updateHeroEquipment3D(this.heroRig, {
-          weaponLook: inHand ? weaponLook : anim?.weaponLook ?? weaponLook,
+          weaponLook: inHand || relic ? weaponLook : anim?.weaponLook ?? weaponLook,
           shieldLook,
           element,
           inHand,
@@ -1631,7 +1632,8 @@ export class World3DRenderer {
         attacking,
         attackT,
         attackStyle: stance?.style ?? 'slash',
-        comboStep: this.heroComboStep,
+        comboStep: (scene.comboStep || 1)-1,
+        charged: scene.time.now < scene.chargedUntil,
         armed,
         tool,
         toolT,
@@ -2191,6 +2193,17 @@ export class World3DRenderer {
       this.skyDragonRig.visible = false;
     }
 
+    for (const sprite of scene.vale?.sprites.values() ?? []) {
+      if (!sprite.visible || Math.abs(sprite.x-px)>propCull || Math.abs(sprite.y-pz)>propCull) continue;
+      if (sprite.valeId==='embers' || sprite===scene.vale.sprites.get('legend')) continue;
+      const hover = sprite.valeId==='magpie'?38:sprite.valeId==='blade'?20:0;
+      if (sprite.valeId==='doe' || sprite.valeId==='hare' || sprite.valeId==='wolfpup') this.placeShadowDisc(sprite.x,sprite.y,11);
+      const floor = sprite.valeId==='river' || sprite.valeId==='ice' || sprite.valeId==='plank' ||
+        sprite.valeId==='print' || sprite.valeId==='warning';
+      const plane=this.placeBillboard(sprite,sprite.x,floor?1.2:hover,sprite.y,yaw);
+      if (floor && plane) plane.rotation.set(-Math.PI/2,0,0);
+    }
+
     // 10. VFX ativos de combate (explosões/impactos volumétricos 3D + números de dano nítidos)
     const children = scene.children?.list ?? [];
     for (let i = 0; i < children.length; i += 1) {
@@ -2312,12 +2325,13 @@ export class World3DRenderer {
       this.threeScene.background.setHex(0x0d0b16);
       this.threeScene.fog.color.setHex(0x0d0b16);
       this.threeScene.fog.density = 0.00105;
-      this.hemiLight.color.setHex(0x564e78);
-      this.hemiLight.groundColor.setHex(0x161224);
-      this.hemiLight.intensity = 0.34;
-      this.sunLight.intensity = 0.16;
+      this.hemiLight.color.setHex(0xb0bcee);
+      this.hemiLight.groundColor.setHex(0x655579);
+      this.hemiLight.intensity = 1.05;
+      this.sunLight.color.setHex(0xa4cbff);
+      this.sunLight.intensity = 0.72;
       if (this.rimLight) this.rimLight.intensity = 0;
-      this.renderer.toneMappingExposure = 0.96;
+      this.renderer.toneMappingExposure = 1.18;
       this.billboardLightTint.setHex(0xb8b2cc);
     } else if (level < 0.05) {
       // Dia ensolarado vibrante AAA com neblina atmosférica do bioma!
@@ -2345,7 +2359,9 @@ export class World3DRenderer {
       this.hemiLight.groundColor.setHex(0x3f2d38);
       this.hemiLight.intensity = 0.78 - level * 0.22;
       this.sunLight.color.setHex(isDawn ? 0xffba78 : 0xff8c42);
-      this.sunLight.intensity = 1.32 - level * 0.48;
+      const horizon = Math.sin(level * Math.PI);
+      this.sunLight.intensity = 1.32 - level * 0.48 + horizon*0.12;
+      this.threeScene.fog.color.lerp(this.sunLight.color,0.18*horizon);
       if (this.rimLight) {
         this.rimLight.color.setHex(isDawn ? 0xffd5a8 : 0xc28cff);
         this.rimLight.intensity = isLow ? 0 : 0.28;
@@ -2359,14 +2375,14 @@ export class World3DRenderer {
       this.threeScene.fog.density = 0.00066;
       this.hemiLight.color.setHex(0x6e8ae0);
       this.hemiLight.groundColor.setHex(0x181930);
-      this.hemiLight.intensity = 0.52;
+      this.hemiLight.intensity = 0.78;
       this.sunLight.color.setHex(0x88a8f5);
-      this.sunLight.intensity = 0.52;
+      this.sunLight.intensity = 0.69;
       if (this.rimLight) {
         this.rimLight.color.setHex(0x6ea6ff);
         this.rimLight.intensity = isLow ? 0 : 0.36;
       }
-      this.renderer.toneMappingExposure = 0.98;
+      this.renderer.toneMappingExposure = 1.09;
       this.billboardLightTint.setHex(0xd4dcff);
     }
 
@@ -2384,7 +2400,7 @@ export class World3DRenderer {
     // Tremulação quente de fogueira, lampiões e portal.
     const t = timeMs / 1000;
     for (const p of this.pointLights) {
-      p.light.visible = !underground;
+      p.light.visible = !underground && !this.scene.vale?.dark;
       if (underground) continue;
       const flick = 1 + 0.1 * Math.sin(t * 7.8 + p.seed) + 0.05 * Math.sin(t * 19.3 + p.seed * 2);
       p.light.intensity = (p.baseDay + (p.baseNight - p.baseDay) * level) * flick;
@@ -2393,7 +2409,7 @@ export class World3DRenderer {
     // Tocha / aura do jogador à noite ou em caverna.
     const torchOn = (this.scene.player?.torchTimer ?? 0) > 0;
     this.playerTorchLight.position.set(px, 34, pz);
-    this.playerTorchLight.intensity = underground ? 2.2 : torchOn ? 2.0 : level * 1.05;
+    this.playerTorchLight.intensity = underground ? 365 : torchOn ? 330 : level * 180;
     this.playerTorchLight.distance = torchOn ? 350 : 240;
   }
 
@@ -2445,10 +2461,12 @@ export class World3DRenderer {
       const anim = group.userData?.anim;
       const flames = group.userData?.flameGroup ?? group.userData?.flames;
       if (anim === 'campfire' && flames) {
+        flames.visible = !this.scene.vale?.dark;
+        if (!flames.visible) continue;
         flames.scale.set(1 + Math.sin(t * 11) * 0.07, 1 + Math.sin(t * 15.5) * 0.14, 1 + Math.cos(t * 12) * 0.07);
         flames.rotation.y = t * 1.4;
         this.placeGlowHalo(group.position.x, 22, group.position.z, 54 + Math.sin(t * 9) * 4, 0xff9a3c, haloBoost * 0.82);
-      } else if (anim === 'lantern') {
+      } else if (anim === 'lantern' && !this.scene.vale?.dark) {
         this.placeGlowHalo(group.position.x, 52, group.position.z, 34 + Math.sin(t * 6 + group.position.x) * 3, 0xffcb68, haloBoost * 0.72);
       }
       const core = group.userData?.portalCore;
@@ -2641,6 +2659,32 @@ export class World3DRenderer {
       this.lastSyncX = px;
       this.lastSyncZ = pz;
       this.syncNearbyStaticMeshes(px, pz);
+      this.waterTileCoords.length=0;
+      // Procura só na grade local e reutiliza a geometria dos reflexos.
+      const rw=this.scene.regionWorld;
+      if (rw && !rw.underground) {
+        const ox=Math.floor(px/TILE)*TILE+TILE/2;
+        const oz=Math.floor(pz/TILE)*TILE+TILE/2;
+        for (let j=-6;j<=6;j++) for (let i=-7;i<=7;i++) {
+          const x=ox+i*TILE,z=oz+j*TILE;
+          if (rw.terrainAtPoint(x,z)===T.SEA) this.waterTileCoords.push({x,z});
+        }
+      }
+    }
+    const glints=Math.min(this.waterTileCoords.length, this.isMobile?10:24);
+    for (let i=0;i<Math.max(glints,this.waterShimmerPool.length);i++) {
+      let wave=this.waterShimmerPool[i];
+      if (i>=glints) { wave.visible=false; continue; }
+      if (!wave) {
+        wave=new THREE.Mesh(this.waterShimmerGeom,this.waterShimmerMat);
+        this.threeScene.add(wave);
+        this.waterShimmerPool.push(wave);
+      }
+      const {x,z}=this.waterTileCoords[Math.floor(i*this.waterTileCoords.length/glints)];
+      const phase=timeMs*0.002+x*0.1+z*0.3;
+      wave.visible=true;
+      wave.position.set(x+Math.cos(phase)*8,0.8,z+Math.sin(phase)*10);
+      wave.scale.set(0.34+0.25*Math.sin(phase*1.4),1,0.045);
     }
 
     // Posiciona a câmera 3D orbital respeitando CameraRig.angle + zoom dos Ajustes + punch de combate.

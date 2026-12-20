@@ -927,8 +927,11 @@ export class AudioManager {
   // =========================================================================
 
   /** Golpe de espada no ar (suporta comboStep 0..2 para variação crescente). */
-  playSwing(comboStep = 0) {
-    const pitch = 1 + Math.max(0, Math.min(3, Number(comboStep) || 0)) * 0.06;
+  playSwing(comboStep = 0, weapon = '') {
+    const id = String(weapon).toLowerCase();
+    const base = /axe|machado|hammer|marte|titan/.test(id) ? 0.71
+      : /bow|arco|dagger|adaga/.test(id) ? 1.32 : /sword|espada|blade|sabre/.test(id) ? 1.1 : 1;
+    const pitch = base * (1 + Math.max(0, Math.min(3, Number(comboStep) || 0)) * 0.06);
     this._playSfxBuffer('sfx-swing', {
       gain: 0.48,
       pitch,

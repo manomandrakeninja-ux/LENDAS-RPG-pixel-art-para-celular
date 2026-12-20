@@ -66,6 +66,11 @@ export class ActiveSkillsSystem {
       scene.ui?.showMessage(`${skill.icon} ${skill.name}: ${check.reason}`);
       return false;
     }
+    if (scene.vale?.cast(skill.id)) {
+      this.state.cast(skill.id, now);
+      scene.player.stamina = Math.max(0, stamina - skill.stamina);
+      return true;
+    }
     let targets;
     if (skill.id === 'chain' || skill.id === 'nova') {
       const enemies = [...scene.enemies, scene.boss].filter(e => e?.active && !e.dead && !scene.bossIsProtected(e));

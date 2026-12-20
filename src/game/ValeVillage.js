@@ -1,0 +1,173 @@
+import { CAMP_POINT as C } from '../data/worldRegions.js';
+
+const spot=(dx,dy)=>({x:C.x+dx,y:C.y+dy});
+const meadow=spot(441,276);
+const den=spot(650,505);
+const burrow=spot(-268,402);
+const gate=spot(0,449);
+const guest=spot(-196,82);
+
+export class ValeVillage {
+  constructor(world) {
+    this.v=world;
+    this.doe={...meadow};
+    this.hare={...burrow};
+    this.nextThink=0;
+    this.pack=[];
+  }
+
+  news() {
+    const f=this.v.flags;
+    if (f.ending==='village') return 'Toda noite agora é noite de festa. Há um prato a mais na mesa para você.';
+    if (f.ending==='watch') return 'Na troca da guarda, as crianças já sabem acender a primeira centelha.';
+    if (f.betray==='truth') return 'Lia guarda a carta na enfermaria. Bram deixou a lança no portão.';
+    if (f.betray==='silence') return 'Bram dorme de botas desde que a carta sumiu.';
+    if (f.spared) return 'A alcateia conduziu dois viajantes até o portão. O atalho para o covil está aberto.';
+    if (f.pup==='free') return 'Lia ouviu dois uivos. Um grave, outro bem pequeno. A armadilha tem a marca da guarda.';
+    if (f.pup==='gate') return 'Bram reforçou a muralha. Ainda há pegadas pequenas junto da carroça.';
+    return 'Há uma gralha pousada a leste da vila. Dizem que só desce onde há tesouro.';
+  }
+
+  move(actor,dst,amount) {
+    const n=Math.hypot(dst.x-actor.x,dst.y-actor.y);
+    if (!n) return;
+    const k=Math.min(1,amount/n);
+    const x=actor.x+(dst.x-actor.x)*k, y=actor.y+(dst.y-actor.y)*k;
+    if (this.v.s.regionWorld.walkable(x,y)) {actor.x=x;actor.y=y;}
+  }
+
+  wildlife(dt) {
+    const v=this.v, s=v.s, t=v.t;
+    if (v.dist(meadow)<820) {
+      if (t>this.nextThink) {
+        this.nextThink=t+0.32;
+        this.threat=v.dist(this.doe)<148?s.player:null;
+        for (const e of s.enemies) if (e.kind==='wolf' && e.active && !e.dead && Math.hypot(e.x-this.doe.x,e.y-this.doe.y)<185) {
+          this.threat=e;
+          break;
+        }
+      }
+      let goal=spot(445+Math.sin(t*0.72)*68,276+Math.cos(t*0.4)*56);
+      if (this.threat?.active && !this.threat.dead && Math.hypot(this.doe.x-meadow.x,this.doe.y-meadow.y)<312) {
+        goal={x:2*this.doe.x-this.threat.x,y:2*this.doe.y-this.threat.y};
+      }
+      this.move(this.doe,goal,dt*(this.threat?0.185:0.031));
+      const deer=v.draw('deer','doe',this.doe.x,this.doe.y-Math.abs(Math.sin(t*(this.threat?11:3)))*(this.threat?7:2),47);
+      deer?.setFlipX(goal.x<this.doe.x);
+      const lift=Math.max(0,1-v.dist(meadow)/260);
+      for (let i=0;i<2;i++) v.draw('flock'+i,'magpie',meadow.x+lift*154+i*40,meadow.y-45-lift*95+Math.sin(t*4+i)*9,23);
+    }
+    if (v.flags.valeRoute4 && !v.flags.spared && s.timeState.isNight && v.dist(meadow)<570 &&
+        v.dist(C)>390 && this.packDay!==s.timeState.dayCount) {
+      this.packDay=s.timeState.dayCount;
+      this.pack=[-1,1].map(side=>{
+        const wolf=v.enemy('wolf',meadow.x+240,meadow.y+side*102,2);
+        wolf.prey=this.doe;
+        wolf.flank=side;
+        return wolf;
+      });
+    }
+    if (v.dist(burrow)<800) {
+      const scared=v.dist(this.hare)<145;
+      this.move(this.hare,scared?burrow:spot(-170+Math.sin(t)*22,379+Math.cos(t)*22),dt*(scared?0.20:0.035));
+      v.draw('hole','briar',burrow.x,burrow.y,28);
+      if (Math.hypot(this.hare.x-burrow.x,this.hare.y-burrow.y)>13) {
+        v.draw('hare','hare',this.hare.x,this.hare.y-Math.max(0,Math.sin(t*9))*6,24)?.setFlipX(scared);
+      }
+    }
+    if (s.timeState.isNight && v.flags.chart>=2 && v.dist(den)<500) {
+      v.draw('rare','doe',den.x+60,den.y,53)?.setTint(0xabedff);
+      v.draw('rarehalo','crown',den.x+74,den.y-56,15);
+      v.offer(den,112,'Observar',()=>{
+        if (v.flags.deerDay===s.timeState.dayCount) return s.ui.showMessage('A corça da lua reconheceu você.');
+        v.flags.deerDay=s.timeState.dayCount;
+        s.player.stamina=100;
+        s.economy.addCoins(18);
+        s.ui.showMessage('Corça da lua • vigor cheio e 18 moedas.');
+        s.save();
+      });
+    }
+  }
+
+  tick(dt) {
+    const v=this.v, s=v.s, f=v.flags, t=v.t;
+    if (f.blade) {
+      const p=s.player, look=f.blade===1?'blade':'shard';
+      const blade=v.draw('legend',look,p.x-14,p.y-8+Math.sin(t*4)*2,29);
+      blade?.setDepth(Math.round(p.y)+20);
+    }
+    if (this.pack.length && (!s.timeState.isNight || s.regionWorld.underground || f.spared || v.dist(meadow)>820)) {
+      for (const wolf of this.pack) if (wolf.active && !wolf.dead) s.enemyDirector.remove(wolf);
+      this.pack=[];
+    }
+    if (s.regionWorld.underground || v.dist(C)>1660) return;
+    this.wildlife(dt);
+    const day=s.timeState.dayCount;
+    if (f.spared) {
+      const dest=v.dist(gate)<v.dist(den)?den:gate;
+      const src=dest===den?gate:den;
+      v.draw('shortcut','wolfpup',src.x,src.y,32);
+      v.offer(src,68,'Atalho',()=>{
+        const pos=v.land(dest.x,dest.y+25);
+        s.regionWorld.teleport(pos.x,pos.y);
+      },35);
+    }
+    if (v.dist(C)>950) return;
+    if (f.pup==='gate' || f.betray==='silence' || f.ending==='watch') {
+      v.draw('watcher','capitao',gate.x-37,gate.y,58);
+      v.draw('brace','bars',gate.x-80,gate.y,45);
+      v.draw('brace2','bars',gate.x+80,gate.y,45);
+      v.offer(gate,83,'Vigia',()=>{
+        s.player.stamina=100;
+        s.ui.showMessage('Vigia • vigor restaurado para a patrulha.');
+      });
+    }
+    if (f.betray==='truth') {
+      v.draw('medic','curandeira',C.x+53,C.y+171,56);
+      v.offer(spot(53,171),48,'Curar',()=>{
+        if (f.clinic===day) return s.ui.showMessage('Lia está cuidando de outros feridos.');
+        f.clinic=day;
+        s.player.heal(s.player.maxHealth);
+        s.save();
+      });
+    }
+    const fest=f.ending==='village' || (day%3===0 && s.timeState.isNight);
+    if (fest) {
+      for (let i=0;i<7;i++) {
+        const a=t*0.65+i*2*Math.PI/7;
+        v.draw('dance'+i,['nina','pipo','rosa','tiao','marta','rui','joaquim'][i],C.x+116*Math.cos(a),C.y+74+65*Math.sin(a)+Math.sin(t*8+i)*4,46);
+      }
+      v.offer(spot(0,83),80,'Festa',()=>{
+        if (f.festival===day) return s.ui.showMessage('A música vai durar até o amanhecer.');
+        f.festival=day;
+        s.player.heal(50);
+        s.economy.addCoins(30);
+        s.ui.showMessage('Ceia na praça • +50 PV e 30 moedas.');
+        s.save();
+      });
+    } else if (!s.timeState.isNight) {
+      for (let i=0;i<2;i++) {
+        const home=spot(-158+i*48,-95);
+        const kid=this['kid'+i]??={...home};
+        const dst=s.isRaining?home:spot(-120+74*Math.cos(t*1.2+i*1.7),130+48*Math.sin(t*1.2+i*1.7));
+        this.move(kid,dst,dt*0.1);
+        v.draw('kid'+i,i?'nina':'pipo',kid.x,kid.y-(s.isRaining?0:Math.abs(Math.sin(t*6+i))*3),33)?.setFlipX(dst.x<kid.x);
+      }
+    }
+    if (day%2===1 && !s.timeState.isNight) {
+      v.draw('peddler','contrabandista',guest.x,guest.y,52);
+      v.offer(guest,59,'Negociar',()=>s.campaign.openShop('mercador'));
+    }
+    const rank=this.nextTrophies>t?this.lastRank:s.campaign.state.currentChapter;
+    if (rank>1) {
+      v.draw('builder','construtor',C.x+223,C.y+192+Math.sin(t*5)*2,55);
+      for(let i=0;i<Math.min(4,rank-1);i++) v.draw('work'+i,rank<5?'bars':'pennant',C.x+165+i*32,C.y+160,rank<5?32:50);
+    }
+    if (this.lastRank!==rank || this.nextTrophies==null || this.nextTrophies<t) {
+      this.lastRank=rank;
+      this.nextTrophies=t+1;
+      this.trophies=Object.keys(f).filter(k=>k.startsWith('trophy_') && f[k]).slice(-6);
+    }
+    this.trophies.forEach((key,i)=>v.draw('prize'+i,key==='trophy_loboCinzento'?'wolfpup':key==='trophy_golem'?'sigil':i%2?'crown':'blade',C.x-75+i*30,C.y-78,25));
+  }
+}

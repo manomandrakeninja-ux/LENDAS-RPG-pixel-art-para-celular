@@ -444,6 +444,7 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
   hit(amount, angle = null, assisted = false) {
     if (this.dead || this.locked) return false;
     const before = this.health;
+    if (!assisted && this.brittleUntil > this.scene.time.now) amount = Math.round(amount * 1.55);
     this.health = Math.max(0, this.health - Math.max(0, Number(amount) || 0));
     this.drawCracks();
     if (!assisted && before > this.health) this.scene.lan?.shareGolemHit?.(before - this.health);

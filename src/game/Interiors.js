@@ -17,6 +17,9 @@ const ROOMS = {
     ['village-stall-blue','Ferragens','Comprar 2 ferros por 14 moedas','iron']
   ]}
 };
+const furniture = {
+  house:[[1,0],[3,0],[5,0]], tavern:[[1,2],[3,0],[5,2]], market:[[0,1],[3,1],[6,1]]
+};
 const moves = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
 const aliases = {w:'ArrowUp',a:'ArrowLeft',s:'ArrowDown',d:'ArrowRight'};
 
@@ -32,7 +35,7 @@ export class Interiors {
       if (!button) return;
       if (button.hasAttribute('data-exit')) this.close();
       else if (button.hasAttribute('data-use')) this.use();
-      else if (button.dataset.station) this.walk(+button.dataset.station, 0);
+      else if (button.dataset.station) this.walk(...furniture[this.room][+button.dataset.station-1]);
       else if (button.dataset.tile) this.walk(...button.dataset.tile.split(',').map(Number));
     };
     this.keys = e => {
@@ -71,9 +74,9 @@ export class Interiors {
     const hero = scene.textures.getBase64(scene.player.sprite.texture.key, 1);
     const {title, stations} = ROOMS[key];
     this.panel.innerHTML = `<header><b id="vale-name">${title}</b><small></small><button data-exit>Sair ×</button></header>
-      <div class="vale-walls">${stations.map(([icon,label],i)=>`<button data-station="${1+i*2}"><img alt="" src="${texture(icon)}">${label}</button>`).join('')}</div>
+      <div class="vale-walls">${stations.map(([icon,label],i)=>`<button data-station="${i+1}"><img alt="" src="${texture(icon)}">${label}</button>`).join('')}</div>
       <div class="vale-floor ${key}">
-        ${Array.from({length:35},(_,i)=>`<button tabindex="-1" data-tile="${i%7},${Math.floor(i/7)}" aria-label="Andar">${i===31?'Saída':''}</button>`).join('')}
+        ${Array.from({length:35},(_,i)=>`<button tabindex="-1" data-tile="${i%7},${Math.floor(i/7)}" aria-label="Andar">${i===31?'Saída':furniture[key].map(([x,y],n)=>i===y*7+x?'<img alt="'+stations[n][1]+'" src="'+texture(stations[n][0])+'">':'').join('')}</button>`).join('')}
         <img class="vale-hero" alt="" src="${hero}">
       </div>
       <footer><span role="status"></span><button data-use></button></footer>`;
@@ -88,9 +91,9 @@ export class Interiors {
     const hero=this.panel.querySelector('.vale-hero');
     hero.style.left=(x+0.5)*100/7+'%';
     hero.style.top=(y+0.5)*20+'%';
-    const index = y === 0 ? [1,3,5].indexOf(x) : -1;
+    const index = furniture[this.room].findIndex(([cx,cy])=>x===cx && y===cy);
     this.station = ROOMS[this.room].stations[index];
-    for (const el of this.panel.querySelectorAll('[data-station]')) el.classList.toggle('near',y===0 && +el.dataset.station===x);
+    for (const el of this.panel.querySelectorAll('[data-station]')) el.classList.toggle('near',+el.dataset.station===index+1);
     const use=this.panel.querySelector('[data-use]');
     const exit = x===3 && y===4;
     use.hidden = !exit && !this.station;
@@ -113,7 +116,7 @@ export class Interiors {
     const day=today(s);
     if (action==='journal' || action==='news') {
       this.close();
-      s.campaign.ui.tab=action==='news'?'life':'campaign';
+      s.campaign.ui.tab=action==='news'?'vale':'campaign';
       s.campaign.ui.toggleJournal(true);
       return;
     }

@@ -1,3 +1,4 @@
+import { routeProof } from '../data/valeRoutes.js';
 import { SECRET_ENDING } from '../data/story.js';
 import {
   CAMPAIGN_VERSION,
@@ -178,6 +179,7 @@ export class CampaignState {
   objectiveValue(mission, index, ctx = {}) {
     const objective = mission.objectives[index];
     const count = objective.count ?? 1;
+    if (routeProof(this, mission)) return count;
     const stored = this.missions[mission.id].progress[index] ?? 0;
     if (!STATE_OBJECTIVES.has(objective.type)) return Math.min(count, stored);
     let value = 0;
@@ -203,6 +205,7 @@ export class CampaignState {
 
   /** Itens que a missão consome na entrega. */
   deliveryCost(mission) {
+    if (routeProof(this, mission)) return {};
     const cost = {};
     for (const objective of mission.objectives) {
       if (objective.type === 'deliver') cost[objective.target] = (cost[objective.target] ?? 0) + objective.count;

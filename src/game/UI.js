@@ -84,11 +84,12 @@ export class GameUI {
     this.lastShoutKey = '';
     this.lastCompassKey = '';
     this.rainDirty = false;
-    this.worldAction.title = 'Mantenha pressionado para atacar em sequência';
+    this.worldAction.title = 'Segure para encadear golpes e carregar um ataque por 12 de vigor';
     const worldDown = (event) => {
       if (event.button !== 0 || this.scene.isUiPaused() || this.scene.overlayBlocked()) return;
       event.preventDefault();
       this.scene.attackPointer = event.pointerId;
+      this.scene.heldSince = this.scene.time.now;
       if (event.isTrusted) {
         try { this.worldAction.setPointerCapture?.(event.pointerId); } catch { /* Soltura na janela continua ativa. */ }
       }
@@ -843,7 +844,7 @@ export class GameUI {
     const contextLabel = !free ? '' : this.scene.incidents?.nearby(hero) ? 'Socorrer'
       : this.scene.waylights?.nearestUnlit(hero.x, hero.y) ? 'Acender farol'
       : spot ? (spot.state === 'bite' ? 'Fisgar!' : spot.state === 'waiting' ? 'Aguarde' : 'Pescar') : '';
-    const questTarget = this.scene.campaign?.nearestInteraction() ??
+    const questTarget = this.scene.vale?.action ?? this.scene.campaign?.nearestInteraction() ??
       (hero && this.scene.camp?.nearestPlazaNpc?.(hero.x, hero.y) ? { label: 'Conversar' } : null) ??
       (contextLabel ? {label:contextLabel} : null) ??
       (hero ? this.scene.regionWorld?.nearestFeature(hero.x, hero.y) : null) ?? null;

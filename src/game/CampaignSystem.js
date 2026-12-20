@@ -383,7 +383,7 @@ export class CampaignSystem {
   accept(id) {
     if (!this.state.accept(id)) return false;
     const mission = MISSIONS_BY_ID[id];
-    this.ui.toast(`Missão aceita: ${mission.title}`, 'gold');
+    if (!this.scene.vale?.trials) this.ui.toast(`Missão aceita: ${mission.title}`, 'gold');
     // Objetivos de estado já cumpridos (ex.: já ter a espada) contam na hora.
     this.afterProgress();
     this.scene.save();
@@ -403,12 +403,16 @@ export class CampaignSystem {
     if (hasCost) this.scene.camp.pay(cost);
     this.applyRewards(result.rewards);
     const lore = mission.lore ? LORE[mission.lore] : null;
-    this.ui.showReward(mission, result.rewards, lore);
+    this.ui.showReward(this.scene.vale?.reward(mission) ?? mission, result.rewards, lore);
     const next = this.state.availableMissions()[0];
     // Etapas seguidas de uma mesma luta (fases do Golem) começam na hora.
     if (next?.autoAccept) this.state.accept(next.id);
     else if (next) this.offerMission(next);
-    if (mission.chapter !== next?.chapter && next) this.ui.showChapter(next.chapter);
+    if (mission.chapter !== next?.chapter && next) {
+      const open = () => this.ui.showChapter(next.chapter);
+      if (this.ui.reward?.hidden === false) this.ui.afterReward = open;
+      else open();
+    }
     if (id === MISSIONS[DAILY_UNLOCK_MISSION - 1].id) this.state.refreshDaily(this.scene.timeState.dayCount);
     for (const [npcId, bond] of Object.entries(BONDS)) {
       if (bond.afterMission === id) this.ui.toast(`${NPCS[npcId].name} quer conversar com você.`, 'gold');
@@ -422,8 +426,8 @@ export class CampaignSystem {
 
   /** Oferece a missão recém-liberada na hora, com o morador que a pede. */
   offerMission(mission) {
-    this.ui.toast(`Nova missão: ${mission.title}`, 'gold');
-    this.ui.dialogue(mission.npc, `Nova missão — ${mission.title}: ${mission.description}${mission.intro ? ` ${mission.intro}` : ''}`, [
+    this.ui.toast(this.scene.vale?.nextTitle(mission) ?? mission.title, 'gold');
+    this.ui.dialogue(mission.npc, this.scene.vale?.offerText(mission) ?? mission.description, [
       { label: 'ACEITAR', primary: true, action: () => this.accept(mission.id) },
       { label: this.scene.touch?.enabled ? 'DEPOIS' : 'DEPOIS (L)', action: () => {} }
     ]);
@@ -433,6 +437,8 @@ export class CampaignSystem {
   trackedTarget() {
     const state = this.state;
     const mission = state.tracked ? MISSIONS_BY_ID[state.tracked] : null;
+    const path = this.scene.vale?.target(mission);
+    if (path) return path;
     if (!mission) return null;
     const ctx = this.ctx;
     const player = this.scene.player;
@@ -573,7 +579,7 @@ export class CampaignSystem {
     }
     const offer = MISSIONS.find((mission) => mission.npc === id && this.state.stateOf(mission.id) === 'available');
     if (offer) {
-      this.ui.dialogue(id, `${offer.title}: ${offer.description}${offer.intro ? ` ${offer.intro}` : ''}`, [
+      this.ui.dialogue(id, this.scene.vale?.offerText(offer) ?? offer.description, [
         { label: 'ACEITAR', primary: true, action: () => this.accept(offer.id) },
         { label: 'AGORA NÃO', action: () => {} }
       ]);
@@ -588,7 +594,9 @@ export class CampaignSystem {
       this.openShop(id);
       return;
     }
-    const lines = this.storyLines(id);
+    const memory = this.scene.vale?.flags;
+    const lines = memory && (memory.pup || memory.betray || memory.ending) && ['vigia','curandeira'].includes(id)
+      ? [this.scene.vale.village.news()] : this.storyLines(id);
     const line = lines[(this.state.currentChapter + this.state.residents + (this.talkCount = (this.talkCount ?? 0) + 1)) % lines.length];
     const active = MISSIONS.find((mission) => mission.npc === id && this.state.stateOf(mission.id) === 'active');
     this.ui.dialogue(id, active ? `${line} (Missão: ${active.title})` : line, [{ label: 'ATÉ MAIS', action: () => {} }]);
@@ -1025,7 +1033,7 @@ export class CampaignSystem {
     if (!this.state.introShown && this.scene.player && !window.__lendasSplash?.active) {
       this.state.introShown = true;
       this.ui.showChapter(1, {
-        onClose: () => this.ui.dialogue('vigia', `${LORE.despertar.text} "Ei, viajante! Você está vivo. Me ajude a manter o fogo aceso e eu te conto o que sei."`, [
+        onClose: () => this.ui.dialogue('vigia', '“Essa pedra já foi minha. É uma história longa e a noite está fria. Use o RAIO aqui na praça para reacender a fogueira. Depois vamos descobrir de onde vem esse choro.”', [
           { label: 'ACEITAR A PRIMEIRA MISSÃO', primary: true, action: () => this.accept(MISSIONS[0].id) },
           { label: 'DEPOIS', action: () => {} }
         ], { title: 'As Cinzas do Primeiro Mundo' })

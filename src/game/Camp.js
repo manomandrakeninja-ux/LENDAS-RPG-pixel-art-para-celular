@@ -674,8 +674,8 @@ export class Camp {
         return { object: glow, x: glow.x, y: glow.y, radius: key === 'forge' ? 150 : 120, kind: key === 'forge' ? 'forge' : 'lamp' };
       });
     return [
-      { object: this.fire, x: this.fire.x, y: this.fire.y - 10, radius: 200, kind: 'fire' },
-      ...this.lampVisuals.map((lamp) => ({ object: lamp, x: lamp.lightX ?? lamp.x, y: lamp.lightY ?? lamp.y, radius: 120, kind: 'lamp' })),
+      ...(this.scene.vale?.dark ? [] : [{ object: this.fire, x: this.fire.x, y: this.fire.y - 10, radius: 200, kind: 'fire' },
+      ...this.lampVisuals.map((lamp) => ({ object: lamp, x: lamp.lightX ?? lamp.x, y: lamp.lightY ?? lamp.y, radius: 120, kind: 'lamp' }))]),
       ...buildings,
       ...(this.defense?.lightSources?.() ?? [])
     ];
@@ -683,6 +683,7 @@ export class Camp {
 
   /** Área do acampamento que fica toda iluminada à noite: dentro da muralha, ou o raio de proteção da fogueira. */
   getLightArea() {
+    if (this.scene.vale?.dark) return null;
     const wallUp = this.defense?.wallStanding;
     const radius = wallUp ? this.defense.radius : Math.max(this.protectRadius, 0);
     return radius > 0 ? { x: this.x, y: this.y, radius } : null;

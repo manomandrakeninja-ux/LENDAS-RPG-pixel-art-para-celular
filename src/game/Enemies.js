@@ -431,6 +431,10 @@ export class Enemy extends Phaser.GameObjects.Container {
       this.updateFacingX(delta, Math.cos(angle) * retreatSpeed);
     } else if (this.knockbackTimer > 0) {
       this.body.setVelocity(this.knockbackX, this.knockbackY);
+    } else if (this.prey && distance>128 && !this.windupKind) {
+      const heading=Math.atan2(this.prey.y+this.flank*34-this.y,this.prey.x-this.x);
+      this.steerVelocity(Math.cos(heading)*this.speed,Math.sin(heading)*this.speed,delta,100,80);
+      this.updateFacingX(delta,this.prey.x-this.x,true);
     } else if (playerInSafeZone) {
       if (this.windupKind) this.cancelTelegraph();
       this.leashing = false;

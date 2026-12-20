@@ -579,7 +579,7 @@ export class CampDefense {
   damageWall(amount, source = null) {
     if (!this.wallStanding) return { blocked: false, retaliation: 0 };
     const indestructible = this.wallStat('indestructible') && !source?.isDragon;
-    if (!indestructible) this.wallHp = Math.max(0, this.wallHp - Math.max(0, amount));
+    if (!indestructible) this.wallHp = Math.max(0, this.wallHp - Math.max(0, amount) * (this.scene.vale?.flags.pup === 'gate' ? 0.75 : 1));
     this.refreshWallDamage();
     if (!indestructible) this.camp.bumpVisualVersion?.('wall');
     const retaliation = (this.wallStat('spikeDamage') ?? 0) + (this.wallStat('electricDamage') ?? 0);

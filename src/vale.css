@@ -77,3 +77,28 @@ body.is-touch .backpack-panel :is(.backpack-panel__summary,.backpack-upgrade__de
   body .backpack-panel:not([hidden]) {grid-template-rows:auto minmax(160px,1fr) auto;overflow:auto;gap:6px;padding:10px;touch-action:pan-y}
   .backpack-panel .backpack-panel__footer {max-height:25dvh;overflow:auto;touch-action:pan-y}
 }
+.vale-room [data-tile] img {width:82%;height:82%;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 4px #24111a88)}
+.vale-floor.tavern::before {inset:22% 34%;background:#31705b}
+.vale-floor.market::before {inset:40% 12% 12%;background:#32496e}
+.vale-room .vale-floor button {overflow:hidden}
+.nav-arrow__label {width:max-content;text-align:center;line-height:1.4}
+body.is-touch .quest-tracker:has(.quest-short) > .quest-short {
+  display:-webkit-box;white-space:normal;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  font:700 13px/1.24 system-ui,sans-serif!important;text-overflow:ellipsis;
+}
+body.in-battle .quest-tracker:not(:hover) {opacity:.72}
+body:has(#level-up-panel:not([hidden])) .epic-banner {visibility:hidden}
+body:has(.quest-journal:not([hidden]),#level-up-panel:not([hidden]),.quest-chapter:not([hidden]),.vale-room[open]) .quest-toasts {visibility:hidden}
+body.has-boss-bar #region-boss {display:none!important}
+body.has-boss-bar #boss-bar {max-width:38vw;left:52%;padding:6px 8px}
+body.has-boss-bar #boss-bar .boss-bar__top {flex-wrap:nowrap;margin-bottom:4px;gap:4px}
+body.has-boss-bar #boss-bar .boss-bar__name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 14px/1.3 system-ui,sans-serif}
+body.has-boss-bar #boss-bar .boss-bar__values {white-space:nowrap;font:700 12px/1.3 system-ui,sans-serif}
+body.has-boss-bar #boss-bar .boss-bar__identity, body.has-boss-bar #boss-bar .boss-bar__titles {min-width:0}
+body.is-touch.has-boss-bar #boss-bar .boss-bar__title {display:none}
+body.is-portrait-phone.has-boss-bar #boss-bar {left:50%;max-width:93vw;top:calc(var(--quickbar-bottom,136px) + 1px)}
+body.is-portrait-phone.has-boss-bar .quest-tracker, body.is-portrait-phone.has-boss-bar .hunt-hud {visibility:hidden}
+@media (orientation:landscape) and (max-width:800px) {
+  body.is-touch.has-boss-bar #boss-bar {left:53%;max-width:32vw}
+  body.is-touch.has-boss-bar #boss-bar .boss-bar__emblem {display:none}
+}

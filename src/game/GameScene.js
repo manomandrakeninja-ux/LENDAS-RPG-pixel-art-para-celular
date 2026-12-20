@@ -1,3 +1,4 @@
+import { ValeWorld } from './ValeWorld.js';
 import { lifeState, updateLife, lifeKill, practice, STYLES } from './ValeLife.js';
 import { installWorldFilter } from './viewportFilter.js';
 import { Interiors } from './Interiors.js';
@@ -226,7 +227,7 @@ export class GameScene extends Phaser.Scene {
     this.obstacles.collide(this.player);
     this.regionWorld.collide(this.player);
     this.audio = new AudioManager();
-    this.dayNight = new DayNightCycle(saved?.time);
+    this.dayNight = new DayNightCycle(saved?.time ?? {cycleTime:249,dayCount:1});
     this.timeState = this.dayNight.getState();
     this.farm = new FarmSystem({
       saved: saved?.farm ?? {},
@@ -381,6 +382,8 @@ export class GameScene extends Phaser.Scene {
     this.worldTexts = new WorldTexts(this);
     // Campanha "As Cinzas do Primeiro Mundo": 100 missões, moradores, regiões e diárias.
     this.campaign = new CampaignSystem(this, saved?.campaign);
+    this.vale = new ValeWorld(this);
+    this.campaign.ui.refreshTracker();
     this.campaign.state.refreshDaily(this.timeState.dayCount);
     // Moradores dos prédios (níveis 4 e 8): andam no acampamento, falam e ajudam nas invasões.
     this.villagers = new VillagerManager(this);
@@ -522,6 +525,7 @@ export class GameScene extends Phaser.Scene {
       if (action === 'interact') this.interact();
       else if (action === 'attack' && !event.repeat && !this.isUiPaused() && !this.overlayBlocked()) {
         this.attackKey = event.code;
+        this.heldSince = this.time.now;
         this.attackNearby();
       }
       else if (action === 'special') this.specialAttack();
@@ -1113,6 +1117,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     const paused = this.isUiPaused();
+    if (this.epicBanner) {
+      this.epicBanner.style.visibility = paused ? 'hidden' : '';
+      if (this.epicTimer) this.epicTimer.paused = paused;
+    }
     if (paused || this.overlayBlocked() || this.gameOver || this.photoMode || this.ui.campOpen || document.hidden) {
       this.attackKey = null;
       this.attackPointer = null;
@@ -1203,6 +1211,7 @@ export class GameScene extends Phaser.Scene {
       this.villagers?.update(delta);
       updateFrontier(this, delta);
       updateLife(this, delta);
+      this.vale.tick(delta);
       this.regionWorld.update(delta);
       if (this.realm.step >= 0) progressInvestigation(this);
       this.envDragon?.update(delta);
@@ -1614,7 +1623,10 @@ export class GameScene extends Phaser.Scene {
     }
     this.player.attackCooldown = COMBAT_CONFIG.basicAttackCooldownMs;
     this.training.attack = true;
-    this.audio.playSwing();
+    const held = this.attackKey || this.attackPointer != null;
+    const charge = held && this.time.now - this.heldSince >= 780 && this.player.stamina >= 12;
+    const weapon = this.gear?.weapon;
+    this.audio.playSwing(charge ? 3 : this.comboStep, weapon?.id ?? weapon?.name ?? this.player.animator?.weaponLook);
     if (this.mining) this.cancelMining();
     const thrown = this.gear?.weapon?.thrown ? this.gear.weapon : null;
     // Lock-on (Tab): se houver alvo travado vivo, o ataque corpo a corpo mira nele.
@@ -1648,13 +1660,27 @@ export class GameScene extends Phaser.Scene {
     if (jewelCrit) perkMultiplier *= 2;
     // Skill Lâmina: +2% de dano corpo a corpo por nível treinado.
     perkMultiplier *= this.skills?.bladeDamageMultiplier?.() ?? 1;
-    const attack = Math.round(this.player.attack * multiplier * perkMultiplier) + (this.player.jewelPoison ?? 0);
+    let attack = Math.round(this.player.attack * multiplier * perkMultiplier) + (this.player.jewelPoison ?? 0);
     const angle = swingAngle;
     if (this.bossIsProtected(target)) {
       this.effects.spawnSwingTrail(this.player.x, this.player.y, angle, false, this.player.animator?.weaponLook);
       return;
     }
     const counter = now < this.player.counterUntil;
+    const charged = charge && !thrown;
+    if (charged) {
+      this.heldSince = now;
+      this.chargedUntil = now + 335;
+      this.player.stamina -= 12;
+      this.player.staminaRegenDelayMs = 450;
+      attack = Math.round(attack * 1.38);
+      this.effects.spawnDamage(target.x, target.y - 50, 'CARGA', '#ffcc65');
+      this.effects.spawnSlash(target.x, target.y - 12, -angle + 0.8, 2);
+      this.audio.playTone?.(98, 0.18, 'triangle', 0.08);
+      if (!target.isBoss && !target.isQuestBoss && !target.isRegionBoss) target.stun?.(240);
+      this.hitstop(45);
+    }
+    if (this.vale?.legendHit(target, charged, counter)) attack = Math.round(attack * 1.25);
     const strike = resolveStrike(target, counter && this.life.trophies.east ? Math.round(attack * 1.2) : attack, { counter, finisher, element:this.camp.equipment.activeEnchant });
     if (counter) {
       this.player.counterUntil = -Infinity;
@@ -1668,7 +1694,12 @@ export class GameScene extends Phaser.Scene {
     const damage = Math.min(target.health, hitAmount);
     this.effects.spawnSwingTrail(this.player.x, this.player.y, angle, finisher, this.player.animator?.weaponLook);
     this.effects.spawnSlash(target.x, target.y - 10, angle, finisher || counter ? 2 : 1);
-    if (strike.execute) this.effects.spawnSlash(target.x, target.y - 10, angle + Math.PI / 2, 2);
+    if (strike.execute || (finisher && hitAmount >= target.health)) {
+      const x = target.x, y = target.y;
+      this.effects.spawnSlash(x, y - 10, angle + Math.PI / 2, 2);
+      this.time.delayedCall(85, () => this.effects.spawnElementalBurst(x, y - 12, 'lightning', {strong:true}));
+      this.audio.playTone?.(430, 0.12, 'sine', 0.06);
+    }
     const killed = target.hit(hitAmount, angle);
     if (counter) equipEffect(this,'counter');
     if (finisher) {
@@ -1924,7 +1955,7 @@ export class GameScene extends Phaser.Scene {
   /** Etiqueta "Nome • NvX" sobre cada elite visível (estilo nameplate de RPG). */
   updateEliteLabels() {
     const cam = this.cameras.main;
-    const reach = this.viewReach() + 80;
+    const reach = this.touch?.enabled ? Math.min(190,this.viewReach()) : this.viewReach() + 80;
     const rot = cam.rotation || 0;
     const upX = Math.sin(rot) * 44;
     const upY = -Math.cos(rot) * 44;
@@ -1942,7 +1973,7 @@ export class GameScene extends Phaser.Scene {
         this.hudCamera?.ignore(label);
         this.eliteLabels.set(enemy, label);
       }
-      label.setText(`${enemy.name} • Nv${enemy.level}`);
+      label.setText(this.touch?.enabled && !enemy.isQuestBoss ? `Elite • Nv${enemy.level}` : `${enemy.name} • Nv${enemy.level}`);
       label.setPosition(enemy.x + upX, enemy.y + upY);
       label.setRotation(-rot);
       label.setVisible(true);
@@ -2901,6 +2932,7 @@ export class GameScene extends Phaser.Scene {
     if (!boss || boss.defeated) return;
     boss.dead = true;
     boss.defeated = true;
+    this.vale?.kill(boss);
     this.campaign?.emit({ type: 'boss', target: BOSS_CONFIG.campaignTag });
     this.emitSideQuest({ type: 'kill', kind: boss.kind ?? 'boss', tag: BOSS_CONFIG.campaignTag, elite: true, region: this.regionWorld?.currentRegion?.() ?? 'vale', night: Boolean(this.timeState?.isNight) });
     boss.body?.setVelocity(0, 0);
@@ -2936,6 +2968,7 @@ export class GameScene extends Phaser.Scene {
     // Torres, queimadura e golpe podem acertar o mesmo inimigo no mesmo quadro.
     if (!enemy || enemy.dead) return;
     enemy.dead = true;
+    this.vale?.kill(enemy);
     this.training.hunt = true;
     frontierKill(this, enemy);
     lifeKill(this, enemy);
@@ -3073,7 +3106,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   interact(allowRest = true) {
-    if (this.mining || this.overlayBlocked() || this.campaign?.ui?.isOpen) return;
+    if (this.mining || this.overlayBlocked() || this.campaign?.ui?.isBlocking) return;
+    if (this.vale?.interact()) return;
     const resource = this.world.nearbyResource(this.player.x, this.player.y);
     const structure = this.harvestStructures.nearest(this.player.x, this.player.y);
     const backpack = this.deathBackpacks.nearest(this.player.x, this.player.y);
@@ -3405,6 +3439,10 @@ export class GameScene extends Phaser.Scene {
   updateBuildingLabels() {
     const radius = this.touch?.enabled ? 86 : 120;
     const mode = this.settingsPanel?.labels ?? 'auto';
+    for (const npc of [...this.camp.plazaNpcs, ...this.campaign.npcs.values()]) {
+      const near = mode==='always' || Math.hypot(npc.x-this.player.x,npc.y-this.player.y)<(this.touch.enabled ? 110 : 170);
+      npc.label?.setVisible(near);
+    }
     const labels = [
       ...Object.values(this.camp.buildings).map((building) => building.label),
       ...Object.values(this.camp.auxiliaryBuildings ?? {}).map((building) => building.label),
@@ -3497,6 +3535,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   showEpic(title, text, durationMs = 5000) {
+    this.epicBanner.style.visibility = this.isUiPaused() ? 'hidden' : '';
     this.epicTitle.textContent = title;
     this.epicText.textContent = text;
     this.epicBanner.hidden = false;

@@ -7,7 +7,7 @@
 export const CHAPTER_STORY = Object.freeze({
   1: {
     kicker: 'Mil anos depois da queda de Eldoria',
-    text: 'Você desperta perto de uma fogueira, sem memória, com um fragmento vermelho preso ao pescoço. Bram, o Vigia, mantém o fogo aceso para um punhado de sobreviventes. Ninguém espera que você salve o mundo. Primeiro, é preciso sobreviver à noite.'
+    text: 'O primeiro uivo acorda você. O segundo apaga o fogo da praça. Ninguém se move. Preso ao seu pescoço, um fragmento vermelho pulsa no ritmo de um coração. Bram reconhece a pedra. Antes que ele diga de onde, um terceiro uivo vem de dentro do portão.'
   },
   2: {
     kicker: 'A esperança nasce entre refugiados',

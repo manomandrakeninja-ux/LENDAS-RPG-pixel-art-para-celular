@@ -720,6 +720,7 @@ export class RegionWorld {
       texture.refresh();
     }
     for (const cave of DUNGEONS) {
+      if (cave.secret) continue;
       const { x, y } = cave.entrance;
       const key = this.ensureEntranceTexture(cave);
       const sprite = key
@@ -1385,6 +1386,12 @@ export class RegionWorld {
       // O chefe volta 3 dias depois de derrotado (o baú só abre uma vez).
       if (defeatedDay === undefined || day - defeatedDay >= 3) {
         const boss = this.spawnCaveEnemy(cave.boss, exit.x, exit.y, { boss: true });
+        if (boss && cave.secret) {
+          boss.name = 'Névoa, a guardiã do véu';
+          boss.maxHealth *= 3;
+          boss.health = boss.maxHealth;
+          boss.valeGuardian = true;
+        }
         if (boss) this.startBossFight(boss, cave);
       }
       if (!this.chests.has(cave.id) && defeatedDay !== undefined) this.placeBossChest(cave, room);
@@ -1456,7 +1463,11 @@ export class RegionWorld {
     if (fight.timer <= 0 && distance < 520) {
       const enraged = boss.health < boss.maxHealth * 0.5;
       fight.timer = enraged ? 2600 : 3800;
-      if (boss.titanId === 'north') {
+      if (boss.valeGuardian) {
+        const direction = fight.turn = ((fight.turn ?? 0) + 1) % 2;
+        for (let i=-2;i<=2;i++) this.addTelegraph(player.x+direction*i*96,player.y+(1-direction)*i*96,boss);
+        if (enraged) this.addTelegraph(player.x+100,player.y+100,boss);
+      } else if (boss.titanId === 'north') {
         const width = enraged ? 2 : 1;
         for (let i = -width; i <= width; i++) this.addTelegraph(player.x + 114 * i, player.y, boss);
       } else if (boss.titanId === 'east') {
@@ -1623,6 +1634,8 @@ export class RegionWorld {
         if (nearAvoid(x, y, TILE * 2.4)) continue;
         if (kind === T.CAVE) {
           const room = roomAt(x, y);
+          // Deixe a trilha central livre para cruzar os seis portões pelo direcional.
+          if (room?.cave==='veu-da-lua' && room.floor===0 && Math.abs(row-room.row0-10)<=1) continue;
           const theme = room ? CAVES_BY_ID[room.cave].theme : 'earth';
           let enclosed = true;
           for (let dy = -1; dy <= 1 && enclosed; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (terrain[(row + dy) * cols + col + dx] !== T.CAVE) enclosed = false;

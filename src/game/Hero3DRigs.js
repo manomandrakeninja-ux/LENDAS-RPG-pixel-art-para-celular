@@ -932,6 +932,14 @@ export function buildHero3DRig(THREE, skinId = 'player', tex = null) {
   const key = normalizeSkinKey(skinId);
   const spec = { ...HERO_SKIN_SPECS[key], kind: 'hero', skinId: key };
   const rig = buildArticulatedHumanoid(THREE, spec, tex);
+  // Fivela em losango e filete de contraste na capa do herói.
+  const {torso, capeUpper}=rig.userData;
+  const trim=solidMat(THREE,tex,0xeebd66);
+  const gem=solidMat(THREE,tex,0x60dad2);
+  const geos=getSharedGeos(THREE,tex);
+  torso.add(part(THREE,geos,'box',trim,[3.4,3.4,1.2],[0,11.8,5.1],{rot:[0,0,Math.PI/4]}));
+  torso.add(part(THREE,geos,'box',gem,[1.9,1.9,1.2],[0,11.8,5.5],{rot:[0,0,Math.PI/4]}));
+  if (capeUpper) capeUpper.add(part(THREE,geos,'box',trim,[7,1,1.8],[0,-2,-0.5]));
   // Equip default steel sword on back until updateHeroEquipment3D configures actual gear
   updateHeroEquipment3D(rig, { weaponLook: 'sword', shieldLook: null, element: null, inHand: false, onBack: true }, tex, THREE);
   return rig;
@@ -1330,7 +1338,18 @@ export function animateHero3D(rig, state = {}, dt = 0.016) {
     const step = (state.comboStep ?? 0) % 3;
     const style = state.attackStyle ?? 'slash';
 
-    if (style === 'thrust') {
+    if (state.charged) {
+      const wind = Math.min(1,t/0.32);
+      const strike = 0.5-0.5*Math.cos(Math.PI*clamp((t-0.32)/0.42,0,1));
+      const lift = wind*(1-strike);
+      const recovery = clamp((1-t)*4,0,1);
+      torso.rotation.x += -0.28*lift+0.42*strike*recovery;
+      hips.rotation.y += 0.3*lift-0.18*strike*recovery;
+      armR.shoulder.rotation.set(-2.7*lift-0.36*strike,0.18,-0.24);
+      armR.forearm.rotation.x=-0.46*lift;
+      armL.shoulder.rotation.x=-1.35*lift;
+      legL.shin.rotation.x+=0.36*strike*recovery;
+    } else if (style === 'thrust') {
       // Crisp spear lunge thrust
       const wind = t < 0.25 ? t / 0.25 : 0;
       const stab = t >= 0.25 ? Math.sin(clamp((t - 0.25) / 0.55, 0, 1) * Math.PI) : 0;

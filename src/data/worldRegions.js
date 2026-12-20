@@ -340,7 +340,13 @@ export const TOWERS = Object.freeze(Object.entries(TOWER_SPOTS).map(([key, spot]
 export const TOWERS_BY_REGION = Object.freeze(Object.fromEntries(TOWERS.map((tower) => [tower.region, tower])));
 
 /** Cavernas e torres: tudo que tem entrada no mapa e andares no subterrâneo. */
-export const DUNGEONS = Object.freeze([...CAVES, ...TOWERS]);
+// Ao fim para manter as coordenadas de todos os andares antigos.
+export const SECRET_FALLS = Object.freeze({
+  id:'veu-da-lua', name:'Gruta do Véu da Lua', region:'vale', secret:true,
+  entrance:{x:CAMP_POINT.x-690,y:CAMP_POINT.y+520}, floors:2, theme:'sea',
+  monsters:['bat','wolf'], levelRange:[6,12], boss:'frostWolf'
+});
+export const DUNGEONS = Object.freeze([...CAVES, ...TOWERS, SECRET_FALLS]);
 export const CAVES_BY_ID = Object.freeze(Object.fromEntries(DUNGEONS.map((cave) => [cave.id, cave])));
 
 /** Faixa de níveis de um andar da torre: sobe a cada andar até o teto da região. */
@@ -384,6 +390,14 @@ export function carveRoom(room) {
   const cols = ROOM_COLS;
   const rows = ROOM_ROWS;
   const grid = new Uint8Array(cols * rows);
+  if (room.cave === SECRET_FALLS.id && room.floor===0) {
+    // Seis gargalos de um piso, separados por pequenas salas de descanso.
+    for (let x=1; x<cols-1; x++) {
+      const width = x>=5 && (x-5)%4===0 ? 1 : 3;
+      for (let y=10-width; y<=10+width; y++) grid[y*cols+x]=1;
+    }
+    return {grid,entry:{col:2,row:10},exit:{col:27,row:10},chambers:[]};
+  }
   const seed = 500 + room.index * 17;
   const open = (cx, cy, radius) => {
     for (let y = Math.floor(cy - radius); y <= Math.ceil(cy + radius); y += 1) {
