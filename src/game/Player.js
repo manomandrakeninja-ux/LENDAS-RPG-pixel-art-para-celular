@@ -1,3 +1,4 @@
+import { realmBonuses } from './realm.js';
 import Phaser from 'phaser';
 import { COMBAT_CONFIG } from '../data/combat.js';
 import { SHIELD_BLOCK, ShieldBlocker, blockedDamage } from './ShieldBlock.js';
@@ -91,6 +92,7 @@ export class Player extends Phaser.GameObjects.Container {
     this.dodgeInvulnUntil = -Infinity;
     this.perfectDodgeTriggered = false;
     this.lastPerfectDodgeAt = -Infinity;
+    this.counterUntil = -Infinity;
     this.inputBuffer = new InputBuffer(COMBAT_FEEL_CONFIG.inputBufferMs);
     this.sprite.__fluidManaged = true;
     this.sprite.__recoilScaleX = 1;
@@ -435,6 +437,7 @@ export class Player extends Phaser.GameObjects.Container {
           now - this.lastPerfectDodgeAt >= COMBAT_FEEL_CONFIG.perfectDodge.cooldownMs) {
         this.perfectDodgeTriggered = true;
         this.lastPerfectDodgeAt = now;
+        this.counterUntil = now + 1400;
         this.stamina = Math.min(100, this.stamina + COMBAT_FEEL_CONFIG.perfectDodge.staminaRefund);
         this.addShoutCharge(COMBAT_FEEL_CONFIG.perfectDodge.shoutCharge);
         this.scene.grantSkillXp?.('dodge', 6);
@@ -581,6 +584,8 @@ export class Player extends Phaser.GameObjects.Container {
   recalculateEquipment(equipment) {
     const bonuses = { attack: 0, defense: 0, fireResistance: 0, maxHealth: 0, speedPercent: 0, ...(equipment?.getBonuses?.() ?? {}) };
     for (const [stat, value] of Object.entries(this.scene.gear?.bonuses?.() ?? {})) bonuses[stat] = (bonuses[stat] ?? 0) + value;
+    const path = realmBonuses(this.scene.realm, this.progression?.level);
+    for (const [stat, value] of Object.entries(path)) bonuses[stat] = (bonuses[stat] ?? 0) + value;
     const buffs = this.scene.buffs?.effects ?? {};
     const camp = this.scene.camp;
     const flatAttack = this.baseAttack + (this.progression?.attackBonus ?? 0) + bonuses.attack + (buffs.attack ?? 0);

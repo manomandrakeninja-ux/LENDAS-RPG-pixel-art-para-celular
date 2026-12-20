@@ -36,7 +36,12 @@ const PORTRAITS = {
   house: ['buildings', 'house'],
   market: ['buildings', 'store'],
   wall: ['wall-door'],
-  tower: ['tower-wood']
+  tower: ['tower-wood'],
+  sawmill: ['buildings', 'house'],
+  mine: ['buildings', 'forge'],
+  apothecary: ['buildings', 'house'],
+  merchantStall: ['buildings', 'store'],
+  runeArch: ['buildings', 'campfire-0']
 };
 
 const UPGRADES_TAB = { id: 'upgrades', label: 'Níveis' };
@@ -138,6 +143,8 @@ export class BuildingMenu {
     this.closeButton.addEventListener('click', this.handleClose);
     this.tabs.addEventListener('click', this.handleTabs);
     this.content.addEventListener('click', this.handleContent);
+    this.stopDown = (event) => event.stopPropagation();
+    for (const type of ['pointerdown', 'mousedown', 'touchstart']) this.root.addEventListener(type, this.stopDown);
     // Controle deslizante da venda: atualiza só os números (re-renderizar tiraria o dedo do controle).
     this.handleSlider = (event) => {
       if (!event.target.matches?.('input[data-sell-range]')) return;
@@ -152,6 +159,7 @@ export class BuildingMenu {
       this.tabs.removeEventListener('click', this.handleTabs);
       this.content.removeEventListener('click', this.handleContent);
       this.content.removeEventListener('input', this.handleSlider);
+      for (const type of ['pointerdown', 'mousedown', 'touchstart']) this.root.removeEventListener(type, this.stopDown);
       this.root.hidden = true;
     });
     this.cooldownTimer = window.setInterval(() => {
@@ -1375,8 +1383,16 @@ export class BuildingMenu {
 
   renderWall() {
     const defense = this.camp.defense;
+    const level = this.camp.levels.wall;
     const repairCost = defense.wallRepairCost();
+    const upgradeCost = this.camp.upgradeCostFor('wall');
+    const canUpgrade = upgradeCost && this.camp.canPay(upgradeCost) && !repairCost;
     const stat = (name) => defense.wallStat(name);
+    const tierName = level >= 8
+      ? 'Estágio 3 • Fortaleza Real (Castelo de Pedra, Portão de Ferro e Fosso)'
+      : level >= 4
+        ? 'Estágio 2 • Muralha de Pedra Reforçada (próximo visual no nível 8)'
+        : 'Estágio 1 • Paliçada de Madeira (próximo visual no nível 4)';
     return `
       <div class="building-menu__stats">
         <div class="building-menu__stat">HP: ${Math.ceil(defense.wallHp)}/${defense.wallMaxHp}</div>
@@ -1385,6 +1401,14 @@ export class BuildingMenu {
         <div class="building-menu__stat">Portões automáticos: ${stat('gates') ? 'SIM' : 'NÍVEL 2'}</div>
       </div>
       <div class="building-menu__grid">
+        <article class="building-menu__card">
+          <h2>Visual da Muralha 3D</h2>
+          <p>${escapeHtml(tierName)}</p>
+          <div class="building-menu__stat">${upgradeCost ? `Próximo nível: ${this.costHtml(upgradeCost)}` : 'NÍVEL MÁXIMO'}</div>
+          <div class="building-menu__actions">
+            ${upgradeCost ? `<button type="button" class="button--primary" data-action="upgrade" data-arg="wall" ${disabled(!canUpgrade)}>MELHORAR PARA NÍVEL ${level + 1}</button>` : '<button type="button" disabled>MURALHA NO MÁXIMO</button>'}
+          </div>
+        </article>
         <article class="building-menu__card">
           <h2>Reparar muralha</h2>
           <p>5 madeiras a cada 10% de HP perdido.</p>

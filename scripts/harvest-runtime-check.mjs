@@ -18,6 +18,7 @@ const screenshotPath = path.join(capturesDir, 'harvest-runtime-check.png');
 const galleryPath = path.join(capturesDir, 'harvest-structures-preview.png');
 try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 fs.mkdirSync(userDataDir, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
 fs.mkdirSync(capturesDir, { recursive: true });
 
 const browser = spawn(chrome, [

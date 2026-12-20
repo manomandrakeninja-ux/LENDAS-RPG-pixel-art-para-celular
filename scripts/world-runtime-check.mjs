@@ -22,7 +22,7 @@ await runInChrome({ name: 'world', port: 9391, width: 1280, height: 800 }, async
       height: scene.physics.world.bounds.height,
       expected: OVERWORLD,
       ground: scene.regionWorld.groundLayer.layer.data.length,
-      valleyTile: scene.regionWorld.groundLayer.getTileAt(30, 22)?.index,
+      valleyTile: scene.regionWorld.getTileIndexAt('ground', Math.floor(scene.camp.x/48), Math.floor(scene.camp.y/48)),
       region: scene.regionWorld.currentRegion()
     };
   });

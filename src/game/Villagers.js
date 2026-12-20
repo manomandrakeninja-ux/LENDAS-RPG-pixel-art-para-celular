@@ -1,3 +1,4 @@
+import { BUILDING_DEFS } from '../data/buildings.js';
 import Phaser from 'phaser';
 import { drawVillager } from '../art/person.js';
 import { COMBAT_CONFIG } from '../data/combat.js';
@@ -229,7 +230,11 @@ export class VillagerManager {
         const near = player && Phaser.Math.Distance.Between(player.x, player.y, container.x, container.y) < 300;
         if (villager.talkMs <= 0) {
           villager.talkMs = 12000 + Math.random() * 16000;
-          if (near) this.say(villager, Phaser.Utils.Array.GetRandom(villager.def.lines));
+          if (near) {
+            const news = {home:'Os mercadores do poente voltaram à feira!',watch:'Com os vigias aqui, os muros vão durar mais.',choice:'A família aguarda sua decisão na estrada oeste.'};
+            const line = news[this.scene.frontier?.phase];
+            this.say(villager, line && Math.random()<0.4 ? line : Phaser.Utils.Array.GetRandom(villager.def.lines));
+          }
         }
       }
     }
@@ -243,7 +248,16 @@ export class VillagerManager {
       this.face(villager, 'down', false);
       villager.idleMs -= delta;
       if (villager.idleMs <= 0) {
-        villager.target = this.randomPoint();
+        const { hour, isNight } = this.scene.timeState;
+        const eating = hour === 12 || hour === 18;
+        const post = isNight && !eating && villager.def.building !== 'wall' ? 'house'
+          : eating ? 'campfire' : villager.def.building;
+        const offset = BUILDING_DEFS[post].position;
+        const angle = Math.random() * Math.PI;
+        villager.target = {
+          x: this.center.x + offset.x + Math.cos(angle) * 68,
+          y: this.center.y + Math.min(offset.y + 30 + Math.sin(angle) * 36, this.scene.camp.defense.radius - 30)
+        };
         villager.stuckMs = 0;
       }
       return;

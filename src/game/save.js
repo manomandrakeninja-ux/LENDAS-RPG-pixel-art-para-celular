@@ -4,6 +4,9 @@ import { INVENTORY_CONFIG, INVENTORY_MAX_LEVEL, inventorySlotsForLevel } from '.
 export const SAVE_VERSION = 2;
 export const SAVE_KEY_V1 = 'brumavale-save-v1';
 export const SAVE_KEY_V2 = 'lendas-save-v2';
+export const SYNC_COPY = 'lendas-sync-copy';
+export const SYNC_PREVIOUS = 'lendas-sync-previous';
+export const SAVE_KEY_BEFORE_CENTER = 'lendas-antes-do-vale-central';
 export const SAVE_KEY_CORRUPT = 'lendas-save-v2-corrupt';
 // Cópia do save feita no início de um ataque ao acampamento; usada no "recomeçar" após a derrota.
 export const SAVE_KEY_PRE_RAID = 'lendas-save-v2-pre-raid';
@@ -146,7 +149,7 @@ export function loadSaveDetailed() {
 /** Apaga todos os saves (atual, antigos, cópia antes da invasão e corrompido). As configurações ficam. */
 export function clearAllSaves() {
   if (!storageAvailable()) return false;
-  for (const key of [SAVE_KEY_V2, SAVE_KEY_V1, LEGACY_SAVE_KEY_V2, SAVE_KEY_PRE_RAID, SAVE_KEY_CORRUPT]) {
+  for (const key of [SAVE_KEY_V2, SAVE_KEY_V1, LEGACY_SAVE_KEY_V2, SAVE_KEY_PRE_RAID, SAVE_KEY_CORRUPT, SAVE_KEY_BEFORE_CENTER, SYNC_COPY, SYNC_PREVIOUS]) {
     try {
       localStorage.removeItem(key);
     } catch {
@@ -163,6 +166,17 @@ export function loadSave() {
 export function saveGame(data) {
   if (!storageAvailable()) return false;
   try {
+    if (data.mapRevision) {
+      const original = localStorage.getItem(SAVE_KEY_V2);
+      if (original) {
+        let previous;
+        try { previous = JSON.parse(original); } catch { localStorage.setItem(SAVE_KEY_CORRUPT, original); }
+        if (previous?.version > SAVE_VERSION || previous?.mapRevision > data.mapRevision) return false;
+        if (previous && !previous.mapRevision && !localStorage.getItem(SAVE_KEY_BEFORE_CENTER)) {
+          localStorage.setItem(SAVE_KEY_BEFORE_CENTER, original);
+        }
+      }
+    }
     localStorage.setItem(SAVE_KEY_V2, JSON.stringify(createSaveEnvelope(data)));
     return true;
   } catch (error) {

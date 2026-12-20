@@ -40,7 +40,7 @@ export class ActiveSkillsSystem {
     const width = this.scene.scale.width;
     const mapSize = this.scene.ui?.metrics?.mapSize ?? 120;
     const x = width - SLOT_SIZE - 10;
-    const y0 = 91 + mapSize + 16;
+    const y0 = Math.max(91 + mapSize + 16, Math.min(350, this.scene.scale.height - 272));
     this.container.setPosition(0, 0);
     this.slots.forEach((slot, i) => {
       slot.frame.setPosition(x, y0 + i * (SLOT_SIZE + SLOT_GAP));
@@ -169,6 +169,10 @@ export class ActiveSkillsSystem {
     for (const slot of this.slots) {
       const { skill } = slot;
       const unlocked = this.state.unlocked(skill.id, level);
+      if (slot.shown !== unlocked) {
+        slot.shown = unlocked;
+        for (const item of [slot.frame, slot.icon, slot.key, slot.cd, slot.cdText]) item.setVisible(unlocked);
+      }
       const remaining = this.state.remainingMs(skill.id, now);
       slot.icon.setAlpha(unlocked ? 1 : 0.25);
       slot.frame.setTint(unlocked ? 0xffffff : 0x777777);

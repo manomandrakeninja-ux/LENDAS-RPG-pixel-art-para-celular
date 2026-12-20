@@ -15,7 +15,10 @@ export const TEXTURE_3D_NAMES = Object.freeze([
   'awning-red', 'awning-blue', 'sandstone', 'arcane-crystal',
   'nordic-logs', 'volcanic-lava', 'thatch', 'crates',
   'leaves-oak', 'leaves-pine', 'leaves-autumn', 'leaves-snow',
-  'leaves-fruit', 'leaves-festive', 'bark', 'rock-ore'
+  'leaves-fruit', 'leaves-festive', 'bark', 'rock-ore',
+  // Wave 7 AAA Fortifications, Banners, Water & Runes
+  'wall-palisade', 'wall-rampart', 'wall-castle', 'wall-gate',
+  'banner-royal', 'water-aaa', 'cobble-aaa', 'rune-ember'
 ]);
 
 const FALLBACK_COLORS = {
@@ -42,8 +45,39 @@ const FALLBACK_COLORS = {
   'leaves-fruit': 0x33984b,
   'leaves-festive': 0x1e6f50,
   bark: 0x5d2c28,
-  'rock-ore': 0x657392
+  'rock-ore': 0x657392,
+  'wall-palisade': 0x8a4836,
+  'wall-rampart': 0x775c5b,
+  'wall-castle': 0x92a1b9,
+  'wall-gate': 0x5d2c28,
+  'banner-royal': 0xc42430,
+  'water-aaa': 0x0098dc,
+  'cobble-aaa': 0x858585,
+  'rune-ember': 0xffa214
 };
+
+const WORLD_SURFACE_PBR = {
+  'water-aaa': { metalness: 0.14, roughness: 0.15 },
+  'arcane-crystal': { metalness: 0.22, roughness: 0.16 },
+  'rune-ember': { metalness: 0.2, roughness: 0.42 },
+  'wall-gate': { metalness: 0.45, roughness: 0.46 },
+  'wall-castle': { metalness: 0.08, roughness: 0.78 },
+  'stone-castle': { metalness: 0.08, roughness: 0.8 },
+  'rock-ore': { metalness: 0.28, roughness: 0.58 },
+  'banner-royal': { metalness: 0.12, roughness: 0.74 },
+  'roof-terracotta': { metalness: 0.06, roughness: 0.72 }
+};
+
+function defaultEmissiveFor(name) {
+  if (name === 'timber-window') return [0xffb84d, 0.24];
+  if (name === 'arcane-crystal') return [0x00cdf9, 0.46];
+  if (name === 'volcanic-lava') return [0xe04826, 0.36];
+  if (name === 'rune-stone') return [0xffc825, 0.28];
+  if (name === 'rune-ember') return [0xffa214, 0.62];
+  if (name === 'leaves-festive') return [0xffc825, 0.16];
+  if (name === 'water-aaa') return [0x0098dc, 0.14];
+  return null;
+}
 
 function hasImageData(texture) {
   const img = texture?.image;
@@ -60,113 +94,147 @@ function configurePixelTexture(THREE, texture, repeatX = 1, repeatY = 1) {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatX, repeatY);
   if ('SRGBColorSpace' in THREE) texture.colorSpace = THREE.SRGBColorSpace;
-  // Evita warning WebGL "Texture marked for update but no image data found" antes do PNG terminar de carregar.
   if (hasImageData(texture)) texture.needsUpdate = true;
   return texture;
 }
 
 /**
- * Loads all 24 crisp NearestFilter pixel-art textures from public/assets/textures3d/.
+ * Loads all 32 crisp NearestFilter pixel-art textures from public/assets/textures3d/.
+ * Zero WebGL warnings: textures are ONLY created & bound inside Image.onload after full decode!
  * Returns a shared texture & material bundle with caching helpers to keep mobile draw calls fast.
  */
-export function load3DTextures(THREE, buildTag = '') {
+export function load3DTextures(THREE, buildTag = '', options = {}) {
   const suffix = buildTag ? `?v=${encodeURIComponent(buildTag)}` : '';
-  const hasDomLoader = typeof Image !== 'undefined' && typeof THREE.TextureLoader === 'function';
-  const loader = hasDomLoader ? new THREE.TextureLoader() : null;
+  const hasDomImage = typeof Image !== 'undefined';
+  const useStandard = options.quality !== 'low' && typeof THREE.MeshStandardMaterial === 'function';
 
   const textures = {};
-  const clonesByBase = new Map();
+  const boundEntries = new Map();
+  const clonedTextures = [];
   const materials = {};
   const tiledMaterials = new Map();
   const solidMaterials = new Map();
   const geoCache = new Map();
+  let disposed = false;
+
+  const makeMat = (opts, pbr) => {
+    if (useStandard) {
+      return new THREE.MeshStandardMaterial({
+        ...opts,
+        metalness: pbr?.metalness ?? 0.04,
+        roughness: pbr?.roughness ?? 0.86
+      });
+    }
+    return new THREE.MeshLambertMaterial(opts);
+  };
+
+  const bindTextureWhenReady = (name, material, rx, ry, tint) => {
+    const loaded = textures[name];
+    if (loaded && hasImageData(loaded)) {
+      let mTex = loaded;
+      if (rx !== 1 || ry !== 1) {
+        mTex = configurePixelTexture(THREE, loaded.clone(), rx, ry);
+        mTex.needsUpdate = true;
+        clonedTextures.push(mTex);
+      }
+      material.map = mTex;
+      material.color.setHex(tint);
+      material.needsUpdate = true;
+      return;
+    }
+    let list = boundEntries.get(name);
+    if (!list) {
+      list = [];
+      boundEntries.set(name, list);
+    }
+    list.push({ material, rx, ry, tint });
+  };
 
   for (const name of TEXTURE_3D_NAMES) {
-    let tex = null;
-    if (loader) {
-      clonesByBase.set(name, []);
-      tex = loader.load(`assets/textures3d/${name}.png${suffix}`, (loaded) => {
-        loaded.needsUpdate = true;
-        const clones = clonesByBase.get(name);
-        if (clones) {
-          for (const clone of clones) {
-            clone.image = loaded.image;
-            clone.needsUpdate = true;
-          }
-          clones.length = 0;
-        }
-      });
-      configurePixelTexture(THREE, tex, 1, 1);
-    }
-    textures[name] = tex;
+    textures[name] = null;
+    boundEntries.set(name, []);
     const opts = {
-      color: tex ? 0xffffff : (FALLBACK_COLORS[name] ?? 0xffffff),
-      map: tex
+      color: FALLBACK_COLORS[name] ?? 0xffffff,
+      map: null
     };
-    if (name === 'timber-window') {
-      opts.emissive = new THREE.Color(0xffb84d);
-      opts.emissiveIntensity = 0.22;
-    } else if (name === 'arcane-crystal') {
-      opts.emissive = new THREE.Color(0x00cdf9);
-      opts.emissiveIntensity = 0.42;
-    } else if (name === 'volcanic-lava') {
-      opts.emissive = new THREE.Color(0xe04826);
-      opts.emissiveIntensity = 0.32;
-    } else if (name === 'rune-stone') {
-      opts.emissive = new THREE.Color(0xffc825);
-      opts.emissiveIntensity = 0.24;
-    } else if (name === 'leaves-festive') {
-      opts.emissive = new THREE.Color(0xffc825);
-      opts.emissiveIntensity = 0.14;
+    const em = defaultEmissiveFor(name);
+    if (em) {
+      opts.emissive = new THREE.Color(em[0]);
+      opts.emissiveIntensity = em[1];
     }
-    materials[name] = new THREE.MeshLambertMaterial(opts);
+    const baseMat = makeMat(opts, WORLD_SURFACE_PBR[name]);
+    materials[name] = baseMat;
+    boundEntries.get(name).push({ material: baseMat, rx: 1, ry: 1, tint: 0xffffff });
+
+    if (hasDomImage) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (disposed || !img.complete || (img.naturalWidth || img.width) <= 0) return;
+        const tex = new THREE.Texture(img);
+        configurePixelTexture(THREE, tex, 1, 1);
+        tex.needsUpdate = true;
+        textures[name] = tex;
+        const waiting = boundEntries.get(name);
+        if (waiting) {
+          for (const entry of waiting) {
+            let mTex = tex;
+            if (entry.rx !== 1 || entry.ry !== 1) {
+              mTex = configurePixelTexture(THREE, tex.clone(), entry.rx, entry.ry);
+              mTex.needsUpdate = true;
+              clonedTextures.push(mTex);
+            }
+            entry.material.map = mTex;
+            entry.material.color.setHex(entry.tint);
+            entry.material.needsUpdate = true;
+          }
+          waiting.length = 0;
+        }
+      };
+      img.src = `assets/textures3d/${name}.png${suffix}`;
+    }
   }
 
-  /** Returns a cached material with tiled UV repeat (cloning texture cleanly without reloading). */
+  /** Returns a cached material with tiled UV repeat (bound lazily after decode for 0 WebGL warnings). */
   const mat = (name, rx = 1, ry = 1, tint = 0xffffff, emissiveHex = 0x000000, emissiveIntensity = 0) => {
     if (rx === 1 && ry === 1 && tint === 0xffffff && !emissiveHex && materials[name]) {
       return materials[name];
     }
     const key = `${name}:${rx}:${ry}:${tint}:${emissiveHex}:${emissiveIntensity}`;
     if (tiledMaterials.has(key)) return tiledMaterials.get(key);
-    const baseTex = textures[name];
-    let map = baseTex;
-    if (baseTex && (rx !== 1 || ry !== 1)) {
-      map = baseTex.clone();
-      configurePixelTexture(THREE, map, rx, ry);
-      if (!hasImageData(map)) {
-        const list = clonesByBase.get(name);
-        if (list) list.push(map);
-      }
-    }
+    const fallbackColor = tint !== 0xffffff ? tint : (FALLBACK_COLORS[name] ?? 0xffffff);
     const opts = {
-      color: map ? tint : (tint !== 0xffffff ? tint : (FALLBACK_COLORS[name] ?? 0xffffff)),
-      map
+      color: fallbackColor,
+      map: null
     };
     if (emissiveHex) {
       opts.emissive = new THREE.Color(emissiveHex);
       opts.emissiveIntensity = emissiveIntensity;
-    } else if (name === 'timber-window') {
-      opts.emissive = new THREE.Color(0xffb84d);
-      opts.emissiveIntensity = 0.22;
-    } else if (name === 'arcane-crystal') {
-      opts.emissive = new THREE.Color(0x00cdf9);
-      opts.emissiveIntensity = 0.42;
-    } else if (name === 'volcanic-lava') {
-      opts.emissive = new THREE.Color(0xe04826);
-      opts.emissiveIntensity = 0.32;
-    } else if (name === 'rune-stone') {
-      opts.emissive = new THREE.Color(0xffc825);
-      opts.emissiveIntensity = 0.24;
+    } else {
+      const em = defaultEmissiveFor(name);
+      if (em) {
+        opts.emissive = new THREE.Color(em[0]);
+        opts.emissiveIntensity = em[1];
+      }
     }
-    const material = new THREE.MeshLambertMaterial(opts);
+    const material = makeMat(opts, WORLD_SURFACE_PBR[name]);
+    bindTextureWhenReady(name, material, rx, ry, tint);
     tiledMaterials.set(key, material);
     return material;
   };
 
-  /** Cached flat-color Endesga-64 Lambert or Basic material for iron trim, glowing glass, flames, flags. */
-  const solid = (color, { emissive = 0x000000, emissiveIntensity = 0, basic = false, side = null, transparent = false, opacity = 1 } = {}) => {
-    const key = `${color}:${emissive}:${emissiveIntensity}:${basic}:${side ?? 0}:${transparent}:${opacity}`;
+  /** Cached flat-color Endesga-64 PBR/Lambert/Basic material for iron trim, glowing glass, flames, flags. */
+  const solid = (color, {
+    emissive = 0x000000,
+    emissiveIntensity = 0,
+    basic = false,
+    side = null,
+    transparent = false,
+    opacity = 1,
+    metalness = 0.12,
+    roughness = 0.72
+  } = {}) => {
+    const key = `${color}:${emissive}:${emissiveIntensity}:${basic}:${side ?? 0}:${transparent}:${opacity}:${metalness}:${roughness}`;
     if (solidMaterials.has(key)) return solidMaterials.get(key);
     const opts = { color, transparent, opacity };
     if (side !== null) opts.side = side;
@@ -178,7 +246,7 @@ export function load3DTextures(THREE, buildTag = '') {
         opts.emissive = new THREE.Color(emissive);
         opts.emissiveIntensity = emissiveIntensity;
       }
-      m = new THREE.MeshLambertMaterial(opts);
+      m = makeMat(opts, { metalness, roughness });
     }
     solidMaterials.set(key, m);
     return m;
@@ -191,12 +259,13 @@ export function load3DTextures(THREE, buildTag = '') {
   };
 
   const dispose = () => {
+    disposed = true;
+    boundEntries.clear();
+    for (const t of clonedTextures) t?.dispose?.();
+    clonedTextures.length = 0;
     for (const t of Object.values(textures)) t?.dispose?.();
     for (const m of Object.values(materials)) m?.dispose?.();
-    for (const m of tiledMaterials.values()) {
-      if (m.map && !Object.values(textures).includes(m.map)) m.map.dispose?.();
-      m.dispose?.();
-    }
+    for (const m of tiledMaterials.values()) m?.dispose?.();
     for (const m of solidMaterials.values()) m?.dispose?.();
     for (const g of geoCache.values()) g?.dispose?.();
     tiledMaterials.clear();
@@ -536,20 +605,68 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
   }
 
   if (kind === 'tower') {
-    const h = s === 8 ? 118 : s === 4 ? 96 : 78;
-    const r = s === 8 ? 28 : 24;
-    addCyl(THREE, g, tex, r + 3, r + 5, 10, 10, tex.mat('cobble', 3, 1), 0, 5, 0);
-    addCyl(THREE, g, tex, r, r + 2, h, 10, tex.mat('stone-castle', 3, Math.round(h / 24)), 0, 10 + h / 2, 0);
-    // Battlement parapet ring + crenellations
-    addCyl(THREE, g, tex, r + 4, r + 3, 10, 10, tex.mat('stone-castle', 3, 1), 0, 10 + h + 3, 0);
-    addCrenellations(THREE, g, tex, r + 1.5, 10 + h + 8, 8, tex.mat('stone-castle'), 8, 9, 6);
-    // Arched door at base (+Z) + dark arrow slits
-    addBox(THREE, g, tex, 16, 22, 4, tex.mat('timber-door'), 0, 16, r + 1);
-    for (let i = 0; i < 4; i += 1) {
-      const a = (i * Math.PI) / 2;
-      addBox(THREE, g, tex, 4, 11, 3, tex.solid(0x1a1932), Math.cos(a) * (r + 0.5), 10 + h * 0.68, Math.sin(a) * (r + 0.5), { ry: -a + Math.PI / 2, cast: false });
+    const banners = [];
+    const glowPoints = [];
+    const h = s === 8 ? 116 : s === 4 ? 92 : 68;
+    const r = s === 8 ? 28 : s === 4 ? 24 : 20;
+    if (s === 1) {
+      // Estágio 1–3: Torre de Vigia de Madeira sobre estacas com plataforma, parapeito e escada.
+      addBox(THREE, g, tex, 42, 5, 42, tex.mat('cobble-aaa', 2, 2), 0, 2.5, 0);
+      for (const [px, pz] of [[-15, -15], [15, -15], [-15, 15], [15, 15]]) {
+        addBox(THREE, g, tex, 6, h, 6, tex.mat('bark', 1, 3), px, h / 2, pz);
+      }
+      // Contraventamento em X nas laterais
+      addBox(THREE, g, tex, 3.5, 46, 3.5, tex.mat('wood-planks'), 0, h * 0.42, 15, { rz: 0.62 });
+      addBox(THREE, g, tex, 3.5, 46, 3.5, tex.mat('wood-planks'), 0, h * 0.42, 15, { rz: -0.62 });
+      // Plataforma superior + guarda-corpo
+      addBox(THREE, g, tex, 46, 6, 46, tex.mat('wood-planks', 2, 2), 0, h, 0);
+      for (const side of [-21, 21]) {
+        addBox(THREE, g, tex, 46, 12, 3.5, tex.mat('wall-palisade', 2, 1), 0, h + 9, side);
+        addBox(THREE, g, tex, 3.5, 12, 46, tex.mat('wall-palisade', 2, 1), side, h + 9, 0);
+      }
+      // Tocha no topo
+      addCyl(THREE, g, tex, 1.5, 2, 14, 6, tex.mat('bark'), 16, h + 16, 16);
+      addCone(THREE, g, tex, 4, 9, 5, tex.solid(0xffa214, { emissive: 0xff6a1a, emissiveIntensity: 1, basic: true }), 16, h + 25, 16, { cast: false });
+      glowPoints.push({ x: 16, y: h + 26, z: 16, color: 0xffa214, size: 22 });
+    } else {
+      const wallTex = s === 8 ? 'wall-castle' : 'wall-rampart';
+      addCyl(THREE, g, tex, r + 4, r + 6, 10, 10, tex.mat('cobble-aaa', 3, 1), 0, 5, 0);
+      addCyl(THREE, g, tex, r, r + 2, h, 10, tex.mat(wallTex, 3, Math.round(h / 26)), 0, 10 + h / 2, 0);
+      // Plataforma de ameias + merlões
+      addCyl(THREE, g, tex, r + 5, r + 3.5, 10, 10, tex.mat(wallTex, 3, 1), 0, 10 + h + 3, 0);
+      addCrenellations(THREE, g, tex, r + 2, 10 + h + 8, 8, tex.mat(wallTex), 8, 10, 6);
+      // Porta fortificada na base (+Z) + seteiras iluminadas
+      addBox(THREE, g, tex, 16, 22, 4, tex.mat('wall-gate'), 0, 16, r + 1);
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i * Math.PI) / 2;
+        addBox(THREE, g, tex, 4, 11, 3, tex.solid(0xffc825, { emissive: 0xffa214, emissiveIntensity: 0.85, basic: true }), Math.cos(a) * (r + 0.8), 10 + h * 0.68, Math.sin(a) * (r + 0.8), { ry: -a + Math.PI / 2, cast: false });
+      }
+      if (s === 8) {
+        // Telhado cônico real em terracota + flâmula real + braseiro
+        addCone(THREE, g, tex, r + 6, 38, 10, tex.mat('roof-terracotta', 3, 2), 0, 10 + h + 34, 0);
+        const flag = addBox(THREE, g, tex, 22, 13, 1.5, tex.mat('banner-royal'), 11, 10 + h + 62, 0, { cast: false });
+        addCyl(THREE, g, tex, 1.2, 1.4, 24, 6, tex.solid(0x5d2c28), 0, 10 + h + 58, 0);
+        banners.push(flag);
+        glowPoints.push({ x: 0, y: 10 + h + 14, z: r + 2, color: 0xffc825, size: 28 });
+      } else {
+        const flag = addBox(THREE, g, tex, 18, 11, 1.5, tex.mat('banner-royal'), 9, 10 + h + 28, 0, { cast: false });
+        addCyl(THREE, g, tex, 1.2, 1.4, 24, 6, tex.solid(0x5d2c28), 0, 10 + h + 20, 0);
+        banners.push(flag);
+        glowPoints.push({ x: 0, y: 10 + h + 12, z: r + 2, color: 0xffb84d, size: 24 });
+      }
     }
-    addBannerFlag(THREE, g, tex, 0, 10 + h + 8, 0, 30, 0xc64524);
+    // Canhão 3D de bronze no topo (quando nivel >= cannon.level)
+    const cannonY = s === 1 ? h + 8 : 10 + h + 11;
+    const cannon = new THREE.Group();
+    cannon.name = 'tower-cannon-3d';
+    cannon.position.set(12, cannonY, 12);
+    addBox(THREE, cannon, tex, 10, 5, 12, tex.mat('wood-planks'), 0, 2.5, 0);
+    addCyl(THREE, cannon, tex, 3.2, 4.2, 18, 8, tex.solid(0x424c6e, { metalness: 0.78, roughness: 0.28 }), 0, 7, 5, { rx: Math.PI / 2 - 0.14 });
+    cannon.visible = false;
+    g.add(cannon);
+    g.userData.cannonMesh = cannon;
+    g.userData.banners = banners;
+    g.userData.glowPoints = glowPoints;
     return g;
   }
 
@@ -1051,4 +1168,298 @@ export function buildMonument3D(THREE, spriteKey, tex) {
   }
 
   return buildMonument3D(THREE, 'tavern', tex);
+}
+
+// ===========================================================================
+// 7. BUILD SITE MARKER & FULL OCTAGONAL 3D MURALHA PERIMETER (Lv 1..10)
+// ===========================================================================
+
+/** Placa de obra 3D clicável para Muralha Lv 0 e Torre Lv 0. */
+export function buildBuildSite3D(THREE, tex) {
+  const g = new THREE.Group();
+  g.name = 'build-site-3d';
+  addBox(THREE, g, tex, 28, 3, 22, tex.mat('cobble-aaa'), 0, 1.5, 0, { cast: false });
+  addBox(THREE, g, tex, 4, 28, 4, tex.mat('bark'), -9, 14, 0);
+  addBox(THREE, g, tex, 4, 28, 4, tex.mat('bark'), 9, 14, 0);
+  addBox(THREE, g, tex, 28, 16, 3.5, tex.mat('wood-planks'), 0, 22, 0);
+  // Placa pintada em pergaminho + pilha de tábuas
+  addBox(THREE, g, tex, 22, 11, 0.8, tex.solid(0xf6ca9f), 0, 22, 2.2, { cast: false });
+  addBox(THREE, g, tex, 22, 11, 0.8, tex.solid(0xf6ca9f), 0, 22, -2.2, { cast: false });
+  addBox(THREE, g, tex, 16, 6, 8, tex.mat('crates'), 12, 4.5, 6);
+  return g;
+}
+
+/**
+ * Constrói o perímetro octogonal 3D completo da Muralha (Lv 1–3 paliçada de toras,
+ * Lv 4–7 muralha de pedra e madeira com ameias, Lv 8–10 castelo AAA com bastiões,
+ * bandeiras reais, braseiros, portão com grade, fosso de água 3D e ponte levadiça!).
+ */
+export function buildWallPerimeter3D(THREE, layout = {}, tex) {
+  const g = new THREE.Group();
+  const stage = layout.stage === 8 ? 8 : layout.stage === 4 ? 4 : 1;
+  g.name = `wall-perimeter-s${stage}`;
+
+  const cx = layout.centerX ?? 0;
+  const cz = layout.centerY ?? 0;
+  const apothem = layout.apothem ?? 360;
+  const gateX = layout.gate?.x ?? cx;
+  const gateZ = layout.gate?.y ?? (cz + apothem);
+  const gateHalfW = layout.gate?.halfWidth ?? 88;
+  const vertices = layout.vertices?.length === 8
+    ? layout.vertices
+    : Array.from({ length: 8 }, (_, idx) => {
+        const r = apothem / Math.cos(Math.PI / 8);
+        const a = Math.PI / 8 + idx * (Math.PI / 4);
+        return { x: cx + Math.cos(a) * r, y: cz + Math.sin(a) * r };
+      });
+
+  // Segmentos contínuos (ou gera a partir dos 8 vértices dividindo o lado sul ao redor do portão)
+  let segments = layout.segments;
+  if (!segments?.length) {
+    segments = [];
+    for (let i = 0; i < vertices.length; i += 1) {
+      const a = vertices[i];
+      const b = vertices[(i + 1) % vertices.length];
+      const isSouth = Math.abs(a.y - gateZ) < 6 && Math.abs(b.y - gateZ) < 6;
+      if (isSouth) {
+        const leftX = Math.min(a.x, b.x);
+        const rightX = Math.max(a.x, b.x);
+        const gapL = gateX - gateHalfW;
+        const gapR = gateX + gateHalfW;
+        if (gapL > leftX + 8) {
+          segments.push({ x1: leftX, y1: gateZ, x2: gapL, y2: gateZ, length: gapL - leftX, angle: 0 });
+        }
+        if (rightX > gapR + 8) {
+          segments.push({ x1: gapR, y1: gateZ, x2: rightX, y2: gateZ, length: rightX - gapR, angle: 0 });
+        }
+      } else {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        segments.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, length: Math.hypot(dx, dy), angle: Math.atan2(dy, dx) });
+      }
+    }
+  }
+
+  const banners = [];
+  const flames = [];
+  const glowPoints = [];
+  const moatMats = [];
+
+  const wallH = stage === 8 ? 58 : stage === 4 ? 46 : 36;
+  const wallThick = stage === 8 ? 22 : stage === 4 ? 18 : 13;
+  const wallTexKey = stage === 8 ? 'wall-castle' : stage === 4 ? 'wall-rampart' : 'wall-palisade';
+  const ironMat = tex.solid(0x2a2f4e, { metalness: 0.72, roughness: 0.34 });
+  const goldMat = tex.solid(0xffc825, { metalness: 0.68, roughness: 0.28, emissive: 0xffa214, emissiveIntensity: 0.18 });
+  const flameOuterMat = tex.solid(0xe04826, { emissive: 0xe04826, emissiveIntensity: 0.95, basic: true });
+  const flameCoreMat = tex.solid(0xffeb57, { emissive: 0xffc825, emissiveIntensity: 1.0, basic: true });
+
+  // 1. Cortinas da Muralha ao longo de cada segmento
+  for (const seg of segments) {
+    const len = seg.length ?? Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
+    if (len < 6) continue;
+    const midX = (seg.x1 + seg.x2) * 0.5;
+    const midZ = (seg.y1 + seg.y2) * 0.5;
+    const angle = Number.isFinite(seg.angle) ? seg.angle : Math.atan2(seg.y2 - seg.y1, seg.x2 - seg.x1);
+    const segGroup = new THREE.Group();
+    segGroup.position.set(midX, 0, midZ);
+    segGroup.rotation.y = -angle;
+
+    const repeatX = Math.max(1, Math.round(len / 44));
+    const wallMat = tex.mat(wallTexKey, repeatX, stage === 8 ? 2 : 1);
+
+    // Base de pedra/madeira da cortina
+    addBox(THREE, segGroup, tex, len + 4, 6, wallThick + 4, tex.mat('cobble-aaa', repeatX, 1), 0, 3, 0);
+    addBox(THREE, segGroup, tex, len + 2, wallH, wallThick, wallMat, 0, 6 + wallH * 0.5, 0);
+
+    if (stage === 1) {
+      // Pontas afiadas de estacas ao longo da paliçada + cintas de ferro
+      addBox(THREE, segGroup, tex, len + 2, 3, wallThick + 1.5, ironMat, 0, 16, 0, { cast: false });
+      addBox(THREE, segGroup, tex, len + 2, 3, wallThick + 1.5, ironMat, 0, 31, 0, { cast: false });
+      const stakeStep = 14;
+      const count = Math.max(2, Math.floor(len / stakeStep));
+      for (let k = 0; k < count; k += 1) {
+        const sx = -len * 0.5 + (k + 0.5) * (len / count);
+        addCone(THREE, segGroup, tex, 5.2, 11, 5, tex.mat('bark'), sx, 6 + wallH + 5, 0);
+      }
+    } else {
+      // Passarela de madeira interna + ameias (merlões) ao longo do topo!
+      addBox(THREE, segGroup, tex, len, 4, wallThick + 4, tex.mat('wood-planks', repeatX, 1), 0, 6 + wallH + 2, 0);
+      const merlonStep = 22;
+      const count = Math.max(2, Math.floor(len / merlonStep));
+      const merlonMat = tex.mat(wallTexKey, 1, 1);
+      for (let k = 0; k < count; k += 1) {
+        const mx = -len * 0.5 + (k + 0.5) * (len / count);
+        addBox(THREE, segGroup, tex, 11, stage === 8 ? 11 : 8, 6, merlonMat, mx, 6 + wallH + (stage === 8 ? 8 : 6), wallThick * 0.42);
+        addBox(THREE, segGroup, tex, 11, stage === 8 ? 11 : 8, 6, merlonMat, mx, 6 + wallH + (stage === 8 ? 8 : 6), -wallThick * 0.42);
+      }
+    }
+
+    // Espinhos defensivos externos (Lv 3+)
+    if (layout.hasSpikes) {
+      const spikeCount = Math.max(2, Math.floor(len / 28));
+      for (let k = 0; k < spikeCount; k += 1) {
+        const sx = -len * 0.5 + (k + 0.5) * (len / spikeCount);
+        addCone(THREE, segGroup, tex, 3, 12, 4, ironMat, sx, 12, wallThick * 0.65, { rx: 0.72, cast: false });
+        addCone(THREE, segGroup, tex, 3, 12, 4, ironMat, sx, 12, -wallThick * 0.65, { rx: -0.72, cast: false });
+      }
+    }
+
+    g.add(segGroup);
+  }
+
+  // 2. 8 Bastiões / Torres de Canto nos vértices do octógono
+  const bastionH = stage === 8 ? 82 : stage === 4 ? 64 : 48;
+  const bastionR = stage === 8 ? 22 : stage === 4 ? 19 : 14;
+  for (let i = 0; i < vertices.length; i += 1) {
+    const v = vertices[i];
+    const bg = new THREE.Group();
+    bg.position.set(v.x, 0, v.y);
+
+    if (stage === 1) {
+      addBox(THREE, bg, tex, 24, 6, 24, tex.mat('cobble-aaa'), 0, 3, 0);
+      addBox(THREE, bg, tex, 20, bastionH, 20, tex.mat('wall-palisade', 1, 2), 0, 6 + bastionH * 0.5, 0);
+      addBox(THREE, bg, tex, 26, 5, 26, tex.mat('wood-planks'), 0, 6 + bastionH + 2.5, 0);
+      for (const [cxp, czp] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) {
+        addCone(THREE, bg, tex, 4.5, 10, 5, tex.mat('bark'), cxp, 6 + bastionH + 9, czp);
+      }
+    } else {
+      const bMat = tex.mat(wallTexKey, 2, stage === 8 ? 3 : 2);
+      addCyl(THREE, bg, tex, bastionR + 3, bastionR + 5, 8, 8, tex.mat('cobble-aaa', 2, 1), 0, 4, 0);
+      addCyl(THREE, bg, tex, bastionR, bastionR + 2, bastionH, 8, bMat, 0, 8 + bastionH * 0.5, 0);
+      addCyl(THREE, bg, tex, bastionR + 4, bastionR + 3, 8, 8, bMat, 0, 8 + bastionH + 4, 0);
+      addCrenellations(THREE, bg, tex, bastionR + 1.5, 8 + bastionH + 8, 8, tex.mat(wallTexKey), 7, 9, 5);
+
+      if (stage === 8) {
+        // Bastiões AAA Lv 8–10: telhados reais/flâmulas carmesim-ouro + braseiros acesos!
+        addCyl(THREE, bg, tex, 1.3, 1.5, 32, 6, tex.solid(0x5d2c28), 0, 8 + bastionH + 22, 0);
+        const flag = addBox(THREE, bg, tex, 22, 13, 1.4, tex.mat('banner-royal'), 11, 8 + bastionH + 31, 0, { cast: false });
+        banners.push(flag);
+        // Braseiro aceso no parapeito
+        addCyl(THREE, bg, tex, 6.5, 4.5, 6, 6, tex.mat('rune-ember'), 0, 8 + bastionH + 11, 10);
+        const fGrp = new THREE.Group();
+        fGrp.position.set(0, 8 + bastionH + 14, 10);
+        addCone(THREE, fGrp, tex, 5.5, 12, 5, flameOuterMat, 0, 6, 0, { cast: false, receive: false });
+        addCone(THREE, fGrp, tex, 3.2, 8, 5, flameCoreMat, 0, 5, 0, { cast: false, receive: false });
+        bg.add(fGrp);
+        flames.push(fGrp);
+        glowPoints.push({ x: v.x, y: 8 + bastionH + 20, z: v.y + 10, color: 0xffa214, size: 32 });
+      }
+      // Pilones arcanos elétricos (Lv 10)
+      if (layout.hasElectric) {
+        addCone(THREE, bg, tex, 5, 18, 6, tex.mat('arcane-crystal'), 0, 8 + bastionH + 17, -10, { cast: false });
+        glowPoints.push({ x: v.x, y: 8 + bastionH + 22, z: v.y - 10, color: 0x00cdf9, size: 28 });
+      }
+    }
+    g.add(bg);
+  }
+
+  // 3. Portão Fortificado Sul (Gatehouse Monumental + Portas Animadas + Tochas)
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(gateX, 0, gateZ);
+  const pillarX = gateHalfW - 14;
+  const gateH = stage === 8 ? 90 : stage === 4 ? 72 : 54;
+  const pillarW = stage === 8 ? 34 : stage === 4 ? 28 : 20;
+  const gateMat = tex.mat(wallTexKey, 2, stage === 8 ? 3 : 2);
+
+  for (const side of [-1, 1]) {
+    const px = side * pillarX;
+    addBox(THREE, gateGroup, tex, pillarW + 4, 8, pillarW + 4, tex.mat('cobble-aaa', 2, 1), px, 4, 0);
+    addBox(THREE, gateGroup, tex, pillarW, gateH, pillarW, gateMat, px, 8 + gateH * 0.5, 0);
+    if (stage >= 4) {
+      addBox(THREE, gateGroup, tex, pillarW + 6, 8, pillarW + 6, gateMat, px, 8 + gateH + 4, 0);
+      for (const [mx, mz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        addBox(THREE, gateGroup, tex, 8, 9, 8, tex.mat(wallTexKey), px + mx * (pillarW * 0.42), 8 + gateH + 11, mz * (pillarW * 0.42));
+      }
+      // Flâmula real em cada torre do portão
+      addCyl(THREE, gateGroup, tex, 1.3, 1.5, 28, 6, tex.solid(0x5d2c28), px, 8 + gateH + 22, 0);
+      const flag = addBox(THREE, gateGroup, tex, 22, 13, 1.4, tex.mat('banner-royal'), px + side * 11, 8 + gateH + 30, 0, { cast: false });
+      banners.push(flag);
+    } else {
+      addCone(THREE, gateGroup, tex, 14, 18, 4, tex.mat('bark'), px, 8 + gateH + 9, 0, { ry: Math.PI / 4 });
+    }
+    // Tocha flamejante ao lado do portão
+    const tx = side * (gateHalfW + 6);
+    addCyl(THREE, gateGroup, tex, 2.2, 2.8, 34, 6, tex.mat('bark'), tx, 17, 14);
+    addBox(THREE, gateGroup, tex, 8, 5, 8, ironMat, tx, 35, 14);
+    const tf = new THREE.Group();
+    tf.position.set(tx, 38, 14);
+    addCone(THREE, tf, tex, 5.2, 12, 5, flameOuterMat, 0, 6, 0, { cast: false, receive: false });
+    addCone(THREE, tf, tex, 3.0, 8, 5, flameCoreMat, 0, 5, 0, { cast: false, receive: false });
+    gateGroup.add(tf);
+    flames.push(tf);
+    glowPoints.push({ x: gateX + tx, y: 46, z: gateZ + 14, color: 0xffb84d, size: 36 });
+  }
+
+  // Arco / Ponte superior do portão + Brasão Real + Grade de Ferro (Portcullis)
+  const archSpan = Math.max(40, pillarX * 2 - pillarW + 10);
+  const archH = stage === 8 ? 26 : stage === 4 ? 20 : 14;
+  const archY = gateH - archH * 0.5 + 4;
+  addBox(THREE, gateGroup, tex, archSpan, archH, wallThick + 6, gateMat, 0, archY, 0);
+  if (stage >= 4) {
+    for (let bx = -archSpan * 0.4; bx <= archSpan * 0.4; bx += 18) {
+      addBox(THREE, gateGroup, tex, 9, 9, 6, tex.mat(wallTexKey), bx, archY + archH * 0.5 + 4.5, (wallThick + 6) * 0.42);
+      addBox(THREE, gateGroup, tex, 9, 9, 6, tex.mat(wallTexKey), bx, archY + archH * 0.5 + 4.5, -(wallThick + 6) * 0.42);
+    }
+  }
+  if (stage === 8) {
+    // Brasão azul e dourado + grade de ferro parcial no arco
+    addBox(THREE, gateGroup, tex, 22, 24, 3, tex.mat('banner-royal'), 0, archY - 2, (wallThick + 6) * 0.5 + 1.5);
+    addBox(THREE, gateGroup, tex, 10, 10, 3.5, goldMat, 0, archY - 2, (wallThick + 6) * 0.5 + 2.2);
+    addBox(THREE, gateGroup, tex, archSpan - 8, 16, 4, tex.mat('wall-gate', 2, 1), 0, archY - archH * 0.5 - 6, 0, { cast: false });
+  }
+
+  // Portas de carvalho com ferro que abrem automaticamente quando o herói passa!
+  let doorLeft = null;
+  let doorRight = null;
+  const doorW = Math.max(24, (pillarX - pillarW * 0.5) - 2);
+  const doorH = Math.max(28, archY - archH * 0.5 - 2);
+  const doorBaseX = doorW * 0.5;
+  if (layout.hasDoors || stage >= 4) {
+    const doorMat = tex.mat('wall-gate', 1, 1);
+    doorLeft = addBox(THREE, gateGroup, tex, doorW, doorH, 5, doorMat, -doorBaseX, doorH * 0.5, 0);
+    doorRight = addBox(THREE, gateGroup, tex, doorW, doorH, 5, doorMat, doorBaseX, doorH * 0.5, 0);
+  }
+  g.add(gateGroup);
+
+  // 4. Fosso 3D com água brilhante + ponte levadiça de tábuas (quando moatDamageRatio > 0)
+  if (layout.hasMoat) {
+    const moatApothem = layout.moatApothem ?? (apothem + 62);
+    const moatR = moatApothem / Math.cos(Math.PI / 8);
+    const moatVerts = Array.from({ length: 8 }, (_, idx) => {
+      const a = Math.PI / 8 + idx * (Math.PI / 4);
+      return { x: cx + Math.cos(a) * moatR, y: cz + Math.sin(a) * moatR };
+    });
+    const waterMat = tex.mat('water-aaa', 6, 1);
+    moatMats.push(waterMat);
+    for (let i = 0; i < 8; i += 1) {
+      const a = moatVerts[i];
+      const b = moatVerts[(i + 1) % 8];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) + 18;
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const wg = new THREE.Group();
+      wg.position.set((a.x + b.x) * 0.5, 0, (a.y + b.y) * 0.5);
+      wg.rotation.y = -ang;
+      addBox(THREE, wg, tex, len, 1.4, 28, waterMat, 0, 0.7, 0, { cast: false, receive: true });
+      g.add(wg);
+    }
+    // Ponte de tábuas na frente do portão sul
+    const bridgeZ = cz + moatApothem;
+    addBox(THREE, g, tex, 132, 4, 44, tex.mat('wood-planks', 3, 2), gateX, 2.5, bridgeZ);
+    addBox(THREE, g, tex, 134, 6, 4, tex.mat('bark'), gateX, 5, bridgeZ - 21);
+    addBox(THREE, g, tex, 134, 6, 4, tex.mat('bark'), gateX, 5, bridgeZ + 21);
+  }
+
+  g.userData = {
+    campBuildingKey: 'wall',
+    stage,
+    banners,
+    flames,
+    glowPoints,
+    moatMats,
+    doorLeft,
+    doorRight,
+    doorBaseX,
+    gateHalfWidth: gateHalfW
+  };
+  return g;
 }

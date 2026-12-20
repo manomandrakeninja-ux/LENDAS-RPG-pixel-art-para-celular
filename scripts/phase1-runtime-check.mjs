@@ -17,6 +17,7 @@ const userDataDir = path.join(root, '.tmp', 'phase1-chrome-profile-' + process.p
 const screenshotPath = path.join(capturesDir, 'phase1-runtime-check.png');
 try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 fs.mkdirSync(userDataDir, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
 fs.mkdirSync(capturesDir, { recursive: true });
 
 const browser = spawn(chrome, [
@@ -162,7 +163,7 @@ try {
 
   const minimap = await evaluate(`(async () => {
     const scene = window.__LENDAS__.scene.getScene('GameScene');
-    scene.player.body.reset(600, 400);
+    scene.player.body.reset(scene.camp.x - 840, scene.camp.y - 680);
     await new Promise((resolve) => setTimeout(resolve, 260));
     // Minimapa local: jogador no centro; longe do acampamento aparece a seta para ele.
     scene.ui.renderMinimap();
@@ -183,8 +184,8 @@ try {
         revealPoints: scene.world.revealedPoints.length
       }
     };
-    scene.player.body.reset(1440, 1165);
-    scene.cameras.main.centerOn(1440, 1165);
+    scene.player.body.reset(scene.camp.x, scene.camp.y + 85);
+    scene.cameras.main.centerOn(scene.camp.x, scene.camp.y + 85);
     await new Promise((resolve) => setTimeout(resolve, 80));
     return result;
   })()`);
@@ -372,7 +373,7 @@ try {
       health: scene.player.health,
       x: scene.player.x,
       y: scene.player.y,
-      atCamp: Math.hypot(scene.player.x - 1440, scene.player.y - 1165) < 5
+      atCamp: Math.hypot(scene.player.x - scene.camp.x, scene.player.y - scene.camp.y - 85) < 5
     };
   })()`);
   if (death.backpacks !== 1 || death.wood !== 6 || death.food !== 3) {

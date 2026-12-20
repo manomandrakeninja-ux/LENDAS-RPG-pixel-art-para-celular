@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildTerrainGrid, roadAt, T, TILE, ROADS, regionAt } from '../src/data/worldRegions.js';
+import { buildTerrainGrid, roadAt, T, TILE, WORLD_ROADS, regionAt } from '../src/data/worldRegions.js';
 
 // Referência gerada por scripts/gerar-referencia-estradas.mjs (geometria original das estradas).
 const ref = JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/road-baseline.json'), 'utf8'));
 const grid = buildTerrainGrid();
 
 test('estradas: centros e pontos de cada estrada não mudam', () => {
-  assert.deepEqual(ROADS.map((r) => ({ name: r.name, points: r.points })), ref.roadPoints);
+  assert.deepEqual(WORLD_ROADS.map((r) => ({ name: r.name, points: r.points })), ref.roadPoints);
 });
 
 test('estradas: mesmo número de células de estrada no mundo e no Vale', () => {

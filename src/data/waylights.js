@@ -20,7 +20,7 @@ function buildWaylights() {
   const regions = ['vale', ...Object.keys(REGION_CENTERS)];
   return Object.freeze(regions.map((region) => {
     const center = region === 'vale'
-      ? { x: OVERWORLD.width * 0.13, y: OVERWORLD.height * 0.16 }
+      ? { x: OVERWORLD.width * 0.463, y: OVERWORLD.height * 0.469 }
       : REGION_CENTERS[region];
     const minLevel = REGION_INFO[region]?.levelRange?.[0] ?? 1;
     const spot = landSpot(center.x + TILE * 2, center.y + TILE);

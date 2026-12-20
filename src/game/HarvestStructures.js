@@ -192,8 +192,9 @@ export class HarvestStructures {
     this.state = new HarvestStructureState({
       saved,
       dayCount: this.dayCount,
+      occupied: [...scene.world.trees, ...scene.world.resources, ...scene.world.nightResources],
       // Estruturas de coleta continuam só no Vale.
-      world: { ...WORLD, width: WORLD.valley.width, height: WORLD.valley.height }
+      world: WORLD
     });
     this.ensureTextures();
     for (const structure of this.state.structures) {

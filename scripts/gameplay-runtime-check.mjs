@@ -19,6 +19,7 @@ const userDataDir = path.join(root, '.tmp', 'gameplay-chrome-profile-' + process
 const screenshotPath = path.join(capturesDir, 'gameplay-runtime-check.png');
 try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 fs.mkdirSync(userDataDir, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
 fs.mkdirSync(capturesDir, { recursive: true });
 
 const browser = spawn(chrome, [
@@ -133,11 +134,11 @@ try {
   // 1. Esquiva: deve deslocar bem mais que um único frame (~7px antes da correção).
   // Parado, o personagem mira na direção do ponteiro; por isso medimos a distância, não o sentido.
   await evaluate(`(() => { const s = ${scene};
-    s.player.body.reset(1440, 1240); s.player.stamina = 100; s.player.dodgeCooldown = 0; })()`);
+    s.player.body.reset(s.camp.x, s.camp.y + 160); s.player.stamina = 100; s.player.dodgeCooldown = 0; })()`);
   await pressKey(' ', 'Space', 32);
   await delay(350);
   const dodge = await evaluate(`(() => { const s = ${scene};
-    return { moved: Math.round(Math.hypot(s.player.x - 1440, s.player.y - 1240)), stamina: Math.round(s.player.stamina) }; })()`);
+    return { moved: Math.round(Math.hypot(s.player.x - s.camp.x, s.player.y - s.camp.y - 160)), stamina: Math.round(s.player.stamina) }; })()`);
   if (dodge.moved < 40) throw new Error(`Esquiva curta demais: ${JSON.stringify(dodge)}`);
 
   // 2. Poção pela tecla 1 e comida pela tecla 2.
@@ -194,7 +195,7 @@ try {
   }
 
   // 5. Talento no nível 5: atributo primeiro, depois três opções de talento.
-  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(1440, 1165); s.collectExperience(100 + 200 + 300 + 400); })()`);
+  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(s.camp.x, s.camp.y + 85); s.collectExperience(100 + 200 + 300 + 400); })()`);
   await delay(150);
   for (let i = 0; i < 4; i += 1) {
     await evaluate(`document.getElementById('level-up-attack').click()`);

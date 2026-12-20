@@ -2,8 +2,7 @@ import { hash } from '../art/pixel.js';
 
 // Mundo expandido de Eldoria (560x420 ladrilhos = 26.880 x 20.160 px, 11 biomas jogáveis,
 // 12 vilas organizadas, 16 estruturas monumentais, 17 cavernas e 13 torres).
-// O Vale original (0..2880 x 0..2160) e o Acampamento (1440, 1080) continuam intactos no canto
-// noroeste para preservar 100% de compatibilidade com saves e missões da campanha.
+// A praça da vila marca o centro do continente jogável. O subterrâneo não entra no cálculo.
 // Tudo aqui é determinístico (mesmo mapa em toda partida) e roda no Node (testes).
 
 export const TILE = 48;
@@ -13,8 +12,9 @@ export const OVERWORLD = Object.freeze({ width: WORLD_COLS * TILE, height: OVERW
 // Helpers para posicionar POIs em frações do mundo: W(0.5) = meio da largura.
 const W = (f) => Math.round(OVERWORLD.width * f);
 const H = (f) => Math.round(OVERWORLD.height * f);
-export const VALLEY = Object.freeze({ x: 0, y: 0, width: 2880, height: 2160 });
-export const CAMP_POINT = Object.freeze({ x: 1440, y: 1080 });
+export const CAMP_POINT = Object.freeze({ x: W(0.5), y: H(0.5) });
+export const VALLEY = Object.freeze({ x: CAMP_POINT.x - 1440, y: CAMP_POINT.y - 1080, width: 2880, height: 2160 });
+export const inValley = (x, y) => ({ x: VALLEY.x + x, y: VALLEY.y + y });
 
 // Subterrâneo: salas das cavernas e torres numa faixa abaixo do mar (fora do mapa visível).
 export const ROOM_COLS = 30;
@@ -98,14 +98,9 @@ export function fractal(x, y, seed = 0, octaves = 3) {
 }
 
 // Fronteiras irregulares entre as 8 regiões continentais e o mar ao sul (com 3 ilhas).
-const eastOfValley = (y) => VALLEY.width + 60 + fractal(y / 240, 3.7, 11, 4) * 380;
-const southOfValley = (x) => VALLEY.height + 60 + fractal(x / 240, 8.1, 12, 4) * 380;
-const midLat = (x) => H(0.29) + (fractal(x / 320, 4.4, 15, 4) - 0.5) * H(0.048);
-const outonoEast = (y) => W(0.365) + (fractal(y / 280, 2.1, 16, 4) - 0.5) * W(0.045);
-const geloEast = (y) => W(0.685) + (fractal(y / 280, 6.3, 17, 4) - 0.5) * W(0.045);
-const antigaEast = (y) => W(0.42) + (fractal(y / 280, 7.5, 18, 4) - 0.5) * W(0.045);
-const desertWest = (y) => W(0.695) + (fractal(y / 280, 1.3, 13, 4) - 0.5) * W(0.05);
-const coastY = (x) => H(0.652) + (fractal(x / 280, 5.2, 14, 4) - 0.5) * H(0.056);
+// Serra ao norte, várzea a oeste, corredor florestal em volta do Vale e litoral recortado.
+const coastY = (x) => H(0.681 + 0.025 * Math.cos(x / 1600) + 0.015 * Math.sin(x / 680)
+  + (fractal(x / 370, 5.2, 14, 4) - 0.5) * 0.046);
 
 export const ISLANDS = Object.freeze({
   esmeralda: { cx: W(0.18), cy: H(0.848), rx: W(0.135), ry: H(0.108), seed: 21 },
@@ -123,8 +118,20 @@ export const OASES = Object.freeze([
 function islandValue(island, x, y) {
   const dx = (x - island.cx) / island.rx;
   const dy = (y - island.cy) / island.ry;
-  const wobble = (fractal(x / 280, y / 280, island.seed) - 0.5) * 0.45;
-  return dx * dx + dy * dy + wobble;
+  if (Math.abs(dx) > 1.2 || Math.abs(dy) > 1.2) return 2;
+  const lobe = (cx, cy, rx, ry) => ((dx - cx) / rx) ** 2 + ((dy - cy) / ry) ** 2;
+  // Enseada voltada ao sul, penínsulas das Brumas e encostas angulosas da caldeira.
+  let shape;
+  if (island === ISLANDS.esmeralda) {
+    shape = Math.min(lobe(-.28, .05, .74, .92), lobe(.27, -.3, .82, .56), lobe(.66, .06, .31, .58));
+  } else if (island === ISLANDS.brumas) {
+    shape = Math.min(lobe(0, -.06, .71, .84), lobe(-.61, .33, .48, .51),
+      lobe(.61, -.28, .45, .47), lobe(.49, .57, .39, .39), lobe(-.68,-.52,.23,.22));
+  } else {
+    shape = Math.abs(dx * .91 + dy * .39) ** 1.35 + Math.abs(dy * .96 - dx * .25) ** 1.35;
+    shape = Math.min(shape, lobe(-.48, -.3, .44, .52), lobe(.5, .38, .43, .45));
+  }
+  return shape + (fractal(x / 350, y / 350, island.seed) - 0.5) * .4;
 }
 
 /** Região do ponto (x, y) em pixels do mundo. */
@@ -134,18 +141,20 @@ export function regionAt(x, y) {
     if (islandValue(island, x, y) < 1) return key;
   }
   if (y > coastY(x)) return 'mar';
-  const east = eastOfValley(y);
-  const south = southOfValley(x);
-  if (x < east && y < south) return 'vale';
-  if (x < east) return 'brejo';
-  if (y < midLat(x)) {
-    if (x < outonoEast(y)) return 'outono';
-    if (x < geloEast(y)) return 'gelo';
-    return 'cristal';
+  const u = x / OVERWORLD.width;
+  const v = y / OVERWORLD.height;
+  const warp = fractal(x / 580, y / 580, 18, 3) - 0.5;
+  const rim = Math.hypot((u - 0.5) / 0.095, (v - 0.5) / 0.112);
+  if (rim < 1 + 0.19 * warp + 0.052 * Math.sin(x / 390 + y / 510)) return 'vale';
+  const north = v < 0.27 + 0.038 * Math.cos(u * 11) + 0.055 * warp;
+  if (north) {
+    if (u < 0.34 + 0.047 * Math.sin(v * 15) + 0.04 * warp) return 'outono';
+    return u < 0.69 - 0.046 * Math.cos(v * 19) + 0.055 * warp ? 'gelo' : 'cristal';
   }
-  if (x < antigaEast(y)) return 'antiga';
-  if (x < desertWest(y)) return 'canion';
-  return 'areia';
+  if (u < 0.126 + 0.025 * Math.sin(14 * v) + 0.037 * warp) return 'brejo';
+  if (u > 0.724 + 0.027 * Math.sin(12 * v) + 0.04 * warp) return 'areia';
+  if (u > 0.568 + 0.043 * Math.cos(14 * v) + 0.055 * warp) return 'canion';
+  return 'antiga';
 }
 
 /** Terreno base do ponto (sem bordas). */
@@ -274,7 +283,7 @@ export const CAVES = Object.freeze([
     monsters: ['bandit', 'bear', 'goblin', 'knight'], boss: 'orcChief'
   },
   {
-    id: 'abismo-carmesim', name: 'Fenda Carmesim', region: 'canion', entrance: { x: W(0.57), y: H(0.43) }, floors: 3, theme: 'tomb',
+    id: 'abismo-carmesim', name: 'Fenda Carmesim', region: 'canion', entrance: { x: W(0.665), y: H(0.405) }, floors: 3, theme: 'tomb',
     levelRange: [60, 82],
     monsters: ['golem', 'scorpion', 'sandGolem', 'knight'], boss: 'banditBoss'
   },
@@ -309,7 +318,7 @@ const TOWER_SPOTS = {
   antigaSul: { name: 'Torre das Sombras', region: 'antiga', x: W(0.37), y: H(0.48), floors: 4, theme: 'earth' },
   // 4 Torres dos novos biomas
   outono: { name: 'Torre do Carvalho Dourado', region: 'outono', x: W(0.24), y: H(0.21), floors: 3, theme: 'earth' },
-  canion: { name: 'Torre do Desfiladeiro', region: 'canion', x: W(0.52), y: H(0.56), floors: 4, theme: 'tomb' },
+  canion: { name: 'Torre do Desfiladeiro', region: 'canion', x: W(0.655), y: H(0.58), floors: 4, theme: 'tomb' },
   cristal: { name: 'Torre da Espiral Arcana', region: 'cristal', x: W(0.91), y: H(0.19), floors: 4, theme: 'ice' },
   brumas: { name: 'Torre da Neblina Eterna', region: 'brumas', x: W(0.44), y: H(0.87), floors: 4, theme: 'swamp' }
 };
@@ -430,7 +439,7 @@ export const DOCKS = Object.freeze([
   { id: 'porto-brejo', name: 'Porto do Brejo', region: 'brejo', x: W(0.08), price: 0 },
   { id: 'porto-austral', name: 'Porto Austral', region: 'brejo', x: W(0.045), price: 0 },
   { id: 'porto-leste', name: 'Porto do Leste', region: 'antiga', x: W(0.32), price: 0 },
-  { id: 'porto-canion', name: 'Porto Carmesim', region: 'canion', x: W(0.55), price: 0 },
+  { id: 'porto-canion', name: 'Porto Carmesim', region: 'canion', x: W(0.655), price: 0 },
   { id: 'porto-areia', name: 'Porto das Dunas', region: 'areia', x: W(0.86), price: 0 },
   { id: 'porto-esmeralda', name: 'Porto Esmeralda', region: 'esmeralda', x: W(0.20), island: 'esmeralda', price: 0 },
   { id: 'ancoradouro-piratas', name: 'Ancoradouro dos Piratas', region: 'esmeralda', x: W(0.145), island: 'esmeralda', price: 0 },
@@ -441,19 +450,50 @@ export const DOCKS = Object.freeze([
 export const BOAT_FARE = 15;
 
 // ---------- Estradas continentais (terra batida: +30% de velocidade) ----------
-const CAMP_PT = [CAMP_POINT.x, CAMP_POINT.y];
+// Os quatro caminhos partem das avenidas da praça. Ramais usam os mesmos
+// entroncamentos para navegação, placas, encontros e mapa de pergaminho.
+const pt = (x, y) => [W(x), H(y)];
+const capital = pt(.50,.50);
+const bosque = pt(.347,.317);
+const passos = pt(.50,.294);
+const ponte = pt(.323,.456);
+const feira = pt(.668,.478);
+const cais = (id) => {
+  const dock = dockPosition(DOCKS.find(d => d.id === id));
+  return [dock.x, dock.y - TILE];
+};
 export const ROADS = Object.freeze([
-  { name: 'Estrada do Brejo', points: [CAMP_PT, [W(0.05), H(0.24)], [W(0.065), H(0.40)], [W(0.08), H(0.55)]] },
-  { name: 'Estrada do Outono', points: [CAMP_PT, [W(0.19), H(0.14)], [W(0.30), H(0.19)], [W(0.46), H(0.12)], [W(0.56), H(0.14)]] },
-  { name: 'Estrada da Floresta', points: [CAMP_PT, [W(0.18), H(0.33)], [W(0.26), H(0.42)], [W(0.32), H(0.54)]] },
-  { name: 'Estrada do Cânion', points: [[W(0.26), H(0.42)], [W(0.46), H(0.41)], [W(0.55), H(0.49)], [W(0.55), H(0.58)]] },
-  { name: 'Estrada do Deserto', points: [[W(0.55), H(0.49)], [W(0.74), H(0.45)], [W(0.81), H(0.47)], [W(0.88), H(0.42)], [W(0.93), H(0.55)]] },
-  { name: 'Estrada de Cristal', points: [[W(0.56), H(0.14)], [W(0.75), H(0.16)], [W(0.84), H(0.12)], [W(0.89), H(0.18)]] },
-  { name: 'Estrada do Penhasco', points: [[W(0.26), H(0.42)], [W(0.28), H(0.45)], [W(0.35), H(0.58)], [W(0.32), H(0.60)]] },
-  { name: 'Estrada do Abismo', points: [[W(0.065), H(0.40)], [W(0.055), H(0.47)], [W(0.08), H(0.55)]] }
+  { name: 'Estrada da Floresta', points: [capital, pt(.465,.50),pt(.414,.483),pt(.374,.489),ponte,pt(.25,.416),pt(.196,.445),pt(.125,.416),pt(.065,.397)] },
+  { name: 'Caminho dos Reis', points: [capital,pt(.50,.46),pt(.479,.403),pt(.487,.351),passos,pt(.465,.227),pt(.441,.129),pt(.50,.146),pt(.56,.14)] },
+  { name: 'Estrada do Cânion', points: [capital,pt(.542,.50),pt(.582,.475),pt(.628,.47),feira,pt(.72,.443),pt(.754,.457),pt(.81,.47),pt(.88,.42)] },
+  { name: 'Estrada do Porto', points: [capital,pt(.50,.54),pt(.467,.578),pt(.405,.607),pt(.35,.58),cais('porto-leste')] },
+  { name: 'Estrada do Outono', points: [passos,pt(.417,.311),bosque,pt(.285,.24),pt(.28,.19),pt(.20,.167),pt(.162,.117)] },
+  { name: 'Trilha do Âmbar', points: [ponte,pt(.306,.402),bosque] },
+  { name: 'Estrada do Brejo', points: [pt(.065,.397),pt(.055,.47),pt(.08,.55),cais('porto-brejo')] },
+  { name: 'Estrada do Penhasco', points: [ponte,pt(.32,.54),pt(.35,.58)] },
+  { name: 'Rota das Dunas', points: [pt(.88,.42),pt(.90,.497),pt(.93,.55),pt(.86,.59),cais('porto-areia')] },
+  { name: 'Estrada de Cristal', points: [pt(.56,.14),pt(.628,.178),pt(.756,.158),pt(.84,.12),pt(.91,.19)] },
+  { name: 'Passagem do Bastião', points: [feira,pt(.665,.405),pt(.613,.335),pt(.628,.178)] },
+  { name: 'Estrada Carmesim', points: [feira,pt(.669,.522),pt(.655,.58),cais('porto-canion')] },
+  { name: 'Trilha dos Lenheiros', points: [pt(.25,.416),pt(.188,.516),pt(.23,.568),pt(.32,.54)] },
+  { name: 'Caminho Austral', points: [pt(.055,.47),pt(.045,.56),cais('porto-austral')] },
+  { name: 'Caminho da Colina Verde', points: [pt(.542,.50),pt(.542,.52), pt(.534,.528),pt(.525,.538),pt(.50,.54)] }
 ]);
 const ROAD_HALF_WIDTH = TILE * 0.8;
-const ROAD_SEGMENTS = ROADS.flatMap((road) => {
+// Os barcos ligam a malha continental às trilhas locais de cada ilha.
+const landing = id => {
+  const dock = dockPosition(DOCKS.find(d => d.id === id));
+  return [dock.x, dock.y + TILE];
+};
+export const ISLAND_TRAILS = Object.freeze([
+  { name: 'Trilha do Farol', points: [landing('porto-esmeralda'), pt(.20,.81), pt(.19,.84), pt(.225,.845), pt(.248,.815)] },
+  { name: 'Caminho da Enseada', points: [landing('ancoradouro-piratas'), pt(.155,.829), pt(.19,.84), pt(.18,.882)] },
+  { name: 'Trilha da Neblina', points: [landing('porto-brumas'), pt(.505,.807),pt(.49,.84), pt(.458,.848), pt(.445,.865)] },
+  { name: 'Passo do Observatório', points: [pt(.49,.84), pt(.518,.852),pt(.552,.82)] },
+  { name: 'Trilha das Cinzas', points: [landing('porto-brasa'), pt(.785,.805), pt(.78,.85), pt(.795,.856), pt(.81,.875), pt(.845,.895),pt(.87,.885)] }
+]);
+export const WORLD_ROADS = Object.freeze([...ROADS, ...ISLAND_TRAILS]);
+const ROAD_SEGMENTS = WORLD_ROADS.flatMap((road) => {
   const segments = [];
   for (let i = 0; i < road.points.length - 1; i += 1) {
     const [ax, ay] = road.points[i];
@@ -475,6 +515,8 @@ function segmentDistance(px, py, seg) {
 /** O ponto (x, y) do mundo está em cima de uma estrada? */
 export function roadAt(x, y) {
   for (const seg of ROAD_SEGMENTS) {
+    if (x < Math.min(seg.ax, seg.bx) - ROAD_HALF_WIDTH || x > Math.max(seg.ax, seg.bx) + ROAD_HALF_WIDTH ||
+        y < Math.min(seg.ay, seg.by) - ROAD_HALF_WIDTH || y > Math.max(seg.ay, seg.by) + ROAD_HALF_WIDTH) continue;
     if (segmentDistance(x, y, seg) < ROAD_HALF_WIDTH) return true;
   }
   return false;
@@ -508,7 +550,7 @@ export function dockPosition(dock) {
 export const WORLD_STRUCTURES = Object.freeze([
   Object.freeze({
     id: 'botica-fronteira', kind: 'bazaar', name: 'Botica da Fronteira', region: 'vale',
-    x: 680, y: 1720, spriteKey: 'bakery-herbalist', radius: 74, solid: true,
+    ...inValley(680, 1720), spriteKey: 'bakery-herbalist', radius: 74, solid: true,
     banner: 'Bancada de ervas frescas onde Boticária Lívia seca tônicos do Vale.'
   }),
   Object.freeze({
@@ -543,12 +585,12 @@ export const WORLD_STRUCTURES = Object.freeze([
   }),
   Object.freeze({
     id: 'fortaleza-carmesim', kind: 'castle', name: 'Cidadela do Cânion Carmesim', region: 'canion',
-    x: W(0.54), y: H(0.36), spriteKey: 'castle-keep', radius: 112, solid: true,
+    x: W(0.62), y: H(0.335), spriteKey: 'castle-keep', radius: 112, solid: true,
     banner: 'Bastião de pedra talhada vigiando as gargantas vermelhas do Cânion Carmesim.'
   }),
   Object.freeze({
     id: 'arco-carmesim', kind: 'ruin', name: 'Ponte de Pedra do Cânion', region: 'canion',
-    x: W(0.62), y: H(0.51), spriteKey: 'ruin-arch', radius: 86, solid: false,
+    x: W(0.66), y: H(0.505), spriteKey: 'ruin-arch', radius: 86, solid: false,
     banner: 'Antigo arco de pedra que ligava as caravanas do cânion ao Grande Deserto.'
   }),
   Object.freeze({
@@ -597,7 +639,7 @@ export const WORLD_STRUCTURES_BY_ID = Object.freeze(
 // cama e Pedra Rúnica.
 export const VILLAGES = Object.freeze([
   {
-    id: 'vila-vale', name: 'Aldeia da Colina Verde', region: 'vale', theme: 'vale', x: 2340, y: 1740,
+    id: 'vila-vale', name: 'Aldeia da Colina Verde', region: 'vale', theme: 'vale', ...inValley(2340, 1740),
     houses: [[-105, -25], [0, -78], [105, -20]],
     lines: [
       'A Aldeia da Colina Verde vive sob a proteção do acampamento principal!',
@@ -635,7 +677,7 @@ export const VILLAGES = Object.freeze([
     lines: ['Frio de rachar aqui em cima... A Caverna de Cristal guarda o gigante de gelo.', 'O Salão dos Caçadores do Norte fica ao sul daqui, sempre com fogo aceso.', 'Compre peles antes de seguir para o Bosque Cristalino!']
   },
   {
-    id: 'vila-canion', name: 'Vila do Desfiladeiro', region: 'canion', theme: 'canion', x: W(0.48), y: H(0.44),
+    id: 'vila-canion', name: 'Vila do Desfiladeiro', region: 'canion', theme: 'canion', x: W(0.628), y: H(0.462),
     houses: [[-105, -20], [0, -75], [105, -15]],
     lines: ['Bem-vindo ao Cânion Carmesim! A Cidadela vigia as rotas do norte.', 'Golens rúnicos despertam entre as rochas vermelhas ao meio-dia.', 'O Porto Carmesim ao sul liga o cânion às ilhas do mar!']
   },
@@ -716,6 +758,8 @@ function roadSigns() {
         }
         if (!placed) continue;
         const { x, y } = placed;
+        if (Math.hypot(x - CAMP_POINT.x, y - CAMP_POINT.y) < 540 ||
+            signs.some(sign => Math.hypot(x - sign.x, y - sign.y) < 240)) continue;
         let near = null;
         let nearBest = Infinity;
         for (const candidate of pois) {
@@ -912,9 +956,9 @@ export const NODE_REGROW_DAYS = 2;
 export const REGION_CENTERS = Object.freeze({
   antiga: { x: W(0.28), y: H(0.46) },
   outono: { x: W(0.24), y: H(0.15) },
-  brejo: { x: W(0.065), y: H(0.44) },
+  brejo: { x: W(0.071), y: H(0.44) },
   gelo: { x: W(0.52), y: H(0.14) },
-  canion: { x: W(0.55), y: H(0.46) },
+  canion: { x: W(0.648), y: H(0.466) },
   areia: { x: W(0.84), y: H(0.47) },
   cristal: { x: W(0.82), y: H(0.15) },
   esmeralda: { x: W(0.18), y: H(0.845) },

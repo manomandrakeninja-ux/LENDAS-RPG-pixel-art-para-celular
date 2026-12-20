@@ -1,3 +1,4 @@
+import { inValley } from './worldRegions.js';
 // Regras de produção dos prédios. Custos e efeitos por nível ficam em buildings.json;
 // preços do mercado ficam em economy.json.
 
@@ -174,8 +175,7 @@ export function upgradeCostFor(nextUpgrade) {
 }
 
 export const MINE_CONFIG = {
-  x: 2380,
-  y: 760,
+  ...inValley(2380, 760),
   radius: 130,
   ironVeins: [6, 10],
   coalVeins: [2, 3],

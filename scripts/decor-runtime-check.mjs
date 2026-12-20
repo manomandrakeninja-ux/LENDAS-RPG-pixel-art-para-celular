@@ -18,7 +18,7 @@ await runInChrome({ name: 'decor', port: 9389, width: 1280, height: 720 }, async
       const g = rw.layout.ground[row * cols + col];
       return typeof g === 'number' && g >= 48 && g < 60;
     }).length;
-    const nearCamp = decor.filter((d) => Math.hypot(d.x - 1440, d.y - 1080) < 300).length;
+    const nearCamp = decor.filter((d) => Math.hypot(d.x - scene.camp.x, d.y - scene.camp.y) < 300).length;
     const structures = scene.harvestStructures?.state?.structures ?? [];
     const nearStructure = decor.filter((d) => structures.some((s) => Math.hypot(s.x - d.x, s.y - d.y) < 36)).length;
     const frames = new Set(decor.map((d) => d.frame));

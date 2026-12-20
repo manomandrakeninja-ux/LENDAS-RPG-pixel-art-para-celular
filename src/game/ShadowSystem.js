@@ -1,3 +1,4 @@
+import { CAMP_POINT } from '../data/worldRegions.js';
 import { sunShadow } from '../data/sunlight.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { fitScreenRect } from './cameraZoom.js';
@@ -231,8 +232,8 @@ export class ShadowSystem {
       const now = this.scene.time?.now ?? 0;
       this.villageAtmosphere?.update?.(now, timeState);
       const showClouds = !this.simple && !this.scene.regionWorld?.underground && (timeState?.lightLevel ?? 0) < 0.45;
-      const px = this.scene.player?.x ?? 1440;
-      const py = this.scene.player?.y ?? 1080;
+      const px = this.scene.player?.x ?? CAMP_POINT.x;
+      const py = this.scene.player?.y ?? CAMP_POINT.y;
       const t = now / 1000;
       for (const c of this.cloudShadows ?? []) {
         if (!c.img.active) continue;

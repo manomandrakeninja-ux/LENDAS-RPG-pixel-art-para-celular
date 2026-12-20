@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import '@fontsource/press-start-2p/400.css';
 import { GameScene } from './game/GameScene.js';
 import { setupSplash } from './game/Splash.js';
+import { detectMobileDevice, resolveInitialRenderMode, loadThree } from './game/World3DRenderer.js';
 import './style.css';
 import './visual.css';
 import './quest.css';
@@ -12,6 +13,9 @@ import './equipment.css';
 import './comfort.css';
 import './ui-skin.css';
 import './lan.css';
+import './play.css';
+import './atlas.css';
+import './expansion.css';
 
 // A fonte Press Start 2P só fica nítida em múltiplos de 8 px e sem suavização.
 // Os textos do mundo são ampliados 2x pela câmera: renderizá-los em resolução 2
@@ -28,9 +32,14 @@ Phaser.GameObjects.GameObjectFactory.prototype.text = function text(x, y, conten
 
 setupSplash();
 
-document.fonts.load('10px "Press Start 2P"').then(() => {
+const mobile = detectMobileDevice();
+const initialMode = resolveInitialRenderMode();
+const font = document.fonts?.load('10px "Press Start 2P"').catch(() => {});
+// Falhas da fonte ou do módulo 3D não podem travar a tela inicial.
+Promise.allSettled([font, initialMode === '3d' ? loadThree() : null]).then(() => {
+  const rendererType = mobile ? Phaser.CANVAS : Phaser.AUTO;
   const game = new Phaser.Game({
-    type: Phaser.AUTO,
+    type: rendererType,
     parent: 'game',
     transparent: true,
     pixelArt: true,
@@ -53,6 +62,19 @@ document.fonts.load('10px "Press Start 2P"').then(() => {
     scene: [GameScene]
   });
   window.__LENDAS__ = game;
+
+  // A rotação e o modo tela cheia podem terminar depois do evento resize.
+  // Mede o contêiner real, inclusive quando a barra do navegador muda de altura.
+  const host = document.getElementById('game');
+  if (window.ResizeObserver && host) {
+    const observer = new ResizeObserver(() => {
+      if (!game.isBooted || !host.clientWidth || !host.clientHeight) return;
+      game.scale.getParentBounds();
+      game.scale.refresh();
+    });
+    observer.observe(host);
+    game.events.once('destroy', () => observer.disconnect());
+  }
 });
 
 // Instalável e offline: o service worker só entra no build de produção (no dev do Vite atrapalharia).

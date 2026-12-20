@@ -289,8 +289,8 @@ function ensurePlazaTexture(scene) {
   // 5. Canteiro circular de pedra sob o Velho Abeto (Leste) — ecoando a referência!
   drawCircularStonePlaza(c, 284, 74, 40, 22, 431, { squashY: 0.82, fillCenter: DIRT[1], rings: 2 });
 
-  // 6. Pequena base de pedra sob o Poço dos Desejos (+116, -118).
-  drawCircularStonePlaza(c, 116, -118, 28, 10, 441, { squashY: 0.82, rings: 2 });
+  // 6. Pequena base de pedra sob o Poço dos Desejos (+124, -148 — alinhado com o poço 3D e livre de Lívia).
+  drawCircularStonePlaza(c, 124, -148, 28, 10, 441, { squashY: 0.82, rings: 2 });
 
   // 7. Canteiros floridos simétricos com borda de madeira emoldurando a praça norte e sul.
   drawFlowerbed(c, -58, -94, 28, 12, 501);
@@ -379,7 +379,7 @@ export class VillageAtmosphere {
     placeProp('village-board', -112, 116, { scale: 0.94, depthOffset: 8 });
 
     // --- Ala do Mercado (Leste): Poço no recanto nordeste, Barraca Azul alinhada, Barris junto à barraca, Velho Abeto no canteiro ---
-    placeProp('village-well', 116, -118, { scale: 0.98, depthOffset: 8 });
+    placeProp('village-well', 124, -148, { scale: 0.98, depthOffset: 8 });
     placeProp('village-stall-blue', 148, 56, { scale: 0.96, depthOffset: 10 });
     placeProp('village-barrels', 214, 52, { scale: 0.9, depthOffset: 6 });
     placeProp('village-pine-festive', 284, 74, { scale: 1.12, depthOffset: 12 });

@@ -1,16 +1,25 @@
 import Phaser from 'phaser';
+import { MINE_CONFIG } from '../data/buildingSystems.js';
+import { hash } from '../art/pixel.js';
 import { RESOURCE_TYPES, WORLD } from './config.js';
-import { FULL_WORLD, VALLEY } from '../data/worldRegions.js';
+import { FULL_WORLD, VALLEY, TILE, roadAt } from '../data/worldRegions.js';
 import { NIGHT_RESOURCES } from '../data/nightResources.js';
 import { RESOURCE_NODES } from '../data/resources.js';
 
-const rand = (min, max) => Math.random() * (max - min) + min;
+// A mesma mata e os mesmos pontos de coleta em todas as partidas e clientes LAN.
+function valleySpot(index, seed, padding) {
+  return {
+    x: VALLEY.x + padding + hash(index, 0, seed) * (VALLEY.width - padding * 2),
+    y: VALLEY.y + padding + hash(index, 1, seed) * (VALLEY.height - padding * 2)
+  };
+}
 
 /** Mantém livres os 4 corredores cardinais de entrada da vila (N/S/L/O). */
 function inVillageAvenue(x, y, camp) {
   const dx = Math.abs(x - camp.x);
   const dy = Math.abs(y - camp.y);
-  return (dx < 110 && dy < 680) || (dy < 98 && dx < 680);
+  if (Math.hypot(x - MINE_CONFIG.x, y - MINE_CONFIG.y) < 160) return true;
+  return roadAt(x, y) || roadAt((Math.floor(x/TILE)+.5)*TILE, (Math.floor(y/TILE)+.5)*TILE) || (dx < 110 && dy < 680) || (dy < 98 && dx < 680);
 }
 
 // Moldura simétrica de árvores e arbustos em volta da vila (fora dos 4 portões/avenidas).
@@ -106,13 +115,12 @@ export class World {
   }
 
   drawForest() {
-    const { width, height } = VALLEY;
     const { camp } = WORLD;
-    this.drawVillageBorder(camp, width, height);
+    this.drawVillageBorder(camp, WORLD.width, WORLD.height);
     for (let i = 0; i < 155; i += 1) {
-      const x = rand(40, width - 40);
-      const y = rand(40, height - 40);
+      const { x, y } = valleySpot(i, 431, 40);
       if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 515 || inVillageAvenue(x, y, camp)) continue;
+      if (this.trees.some(p => Math.hypot(p.x - x, p.y - y) < 64)) continue;
       // Duas variantes de pinheiro (assimetrias diferentes), alternadas.
       const variantB = i % 2 === 1;
       const tree = this.scene.add.sprite(x, y, 'nature', variantB ? 'pine-b-0' : 'pine-0')
@@ -134,8 +142,7 @@ export class World {
       this.treeSprites.push(tree);
     }
     for (let i = 0; i < 48; i += 1) {
-      const x = rand(32, width - 32);
-      const y = rand(32, height - 32);
+      const { x, y } = valleySpot(i, 432, 32);
       if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 490 || inVillageAvenue(x, y, camp)) continue;
       this.bushes.push({ x, y });
       const bush = this.scene.add.image(x, y, 'nature', 'bush')
@@ -146,33 +153,34 @@ export class World {
   }
 
   createResources(camp) {
-    for (const [type, definition] of Object.entries(RESOURCE_NODES)) {
-      const { count } = definition;
-      for (let i = 0; i < count; i += 1) {
-        let x;
-        let y;
-        do {
-          x = rand(90, VALLEY.width - 90);
-          y = rand(90, VALLEY.height - 90);
-        } while (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 485 || inVillageAvenue(x, y, camp));
-        this.resources.push(this.makeResource(type, x, y));
-      }
-    }
+    this.seedResources(camp, RESOURCE_NODES, false);
   }
 
   createNightResources(camp) {
-    for (const [type, definition] of Object.entries(NIGHT_RESOURCES)) {
-      for (let index = 0; index < definition.count; index += 1) {
-        let x = 0;
-        let y = 0;
-        let valid = false;
-        for (let attempt = 0; attempt < 40 && !valid; attempt += 1) {
-          x = rand(90, VALLEY.width - 90);
-          y = rand(90, VALLEY.height - 90);
-          valid = Phaser.Math.Distance.Between(x, y, camp.x, camp.y) > 495 && !inVillageAvenue(x, y, camp);
+    this.seedResources(camp, NIGHT_RESOURCES, true);
+  }
+
+  seedResources(camp, definitions, night) {
+    const list = night ? this.nightResources : this.resources;
+    let seed = night ? 720 : 610;
+    for (const [type, definition] of Object.entries(definitions)) {
+      seed++;
+      for (let i = 0; i < definition.count; i++) {
+        // Dois tocos juntos à saída sudeste. Dão a madeira da primeira missão.
+        if (!night && type === 'wood' && i < 2) {
+          const stump = this.makeResource(type, camp.x + 184 + i * 80, camp.y + 462);
+          stump.amount = 3;
+          list.push(stump);
+          continue;
         }
-        if (!valid) continue;
-        this.nightResources.push(this.makeResource(type, x, y, true));
+        for (let j = 0; j < 60; j++) {
+          const { x, y } = valleySpot(i * 60 + j, seed, 90);
+          if (Math.hypot(x - camp.x, y - camp.y) < 550 || inVillageAvenue(x, y, camp)) continue;
+          const close = p => Math.hypot(x - p.x, y - p.y) < 55;
+          if (this.trees.some(close) || this.resources.some(close) || this.nightResources.some(close)) continue;
+          list.push(this.makeResource(type, x, y, night));
+          break;
+        }
       }
     }
   }

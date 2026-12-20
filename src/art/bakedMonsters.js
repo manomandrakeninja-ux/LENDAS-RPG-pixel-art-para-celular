@@ -4,7 +4,13 @@
 import { PixelCanvas } from './pixel.js';
 import { BAKED_MONSTERS } from './monsterSprites.js';
 
+const MAX_DECODED_CACHE = 8;
 const decoded = new Map();
+
+/** Libera buffers RGBA decodificados do heap JS (evita acúmulo de RAM no iOS/mobile). */
+export function clearBakedMonsterCache() {
+  decoded.clear();
+}
 
 function base64Bytes(text) {
   const binary = atob(text);
@@ -16,7 +22,13 @@ function base64Bytes(text) {
 /** Todos os quadros de um tamanho, como um único buffer RGBA (quadros um após o outro). */
 function decodeSheet(kind, size) {
   const key = `${kind}:${size}`;
-  if (decoded.has(key)) return decoded.get(key);
+  if (decoded.has(key)) {
+    const hit = decoded.get(key);
+    // LRU: move para o fim para manter os monstros recentes aquecidos.
+    decoded.delete(key);
+    decoded.set(key, hit);
+    return hit;
+  }
   const sheet = BAKED_MONSTERS[kind].sheets[size];
   const colors = sheet.colors.split(',').map((hex) => {
     const value = Number.parseInt(hex, 16);
@@ -31,6 +43,11 @@ function decodeSheet(kind, size) {
       out.set(color, at);
       at += 4;
     }
+  }
+  while (decoded.size >= MAX_DECODED_CACHE) {
+    const oldest = decoded.keys().next().value;
+    if (oldest === undefined) break;
+    decoded.delete(oldest);
   }
   decoded.set(key, out);
   return out;

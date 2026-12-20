@@ -5,11 +5,17 @@ import { buildingVisual } from '../data/buildingVisuals.js';
 import { quantizePixels } from '../art/palette.js';
 import { bakedBuilding } from '../art/bakedBuildings.js';
 import { OVERLAY_DEPTH } from './depths.js';
+import {
+  DEFENSE_VISUAL_SCALE as K,
+  computeOctagonVertices,
+  computeTowerLayout,
+  computeWallLayout
+} from './CampLayout.js';
+
+export { computeOctagonVertices, computeTowerLayout, computeWallLayout };
 
 const WALL = BUILDING_DEFS.wall;
 const TOWER = BUILDING_DEFS.tower;
-// Item 19: muralha, portão, porta, tocha e obra pintados 2,6x maiores (escala do herói); torres 3x.
-const K = 2.6;
 
 const MATERIAL_COLORS = {
   wood: { body: '#8a5a32', light: '#b98352', dark: '#4e321d' },
@@ -18,6 +24,19 @@ const MATERIAL_COLORS = {
   steel: { body: '#9aa8b4', light: '#e3ecf2', dark: '#55626c' },
   mythic: { body: '#7d58c9', light: '#d9c4ff', dark: '#3f2a6e' }
 };
+
+const STONE_WALL = ['#3a3d42', '#55595f', '#6f747a', '#8d9298', '#b4b8bb'];
+
+function stoneFace(canvas, x, y, width, height, colors = STONE_WALL) {
+  for (let py = y; py < y + height; py += 1) {
+    const row = Math.floor((py - y) / 4);
+    for (let px = x; px < x + width; px += 1) {
+      const seam = (py - y) % 4 === 3 || (px - x + (row % 2) * 4) % 8 === 7;
+      const tone = ((px * 7 + row * 13) % 11) > 7 ? 3 : 2;
+      canvas.pixel(px, py, seam ? colors[1] : colors[tone]);
+    }
+  }
+}
 
 function drawTexture(scene, key, width, height, draw) {
   if (scene.textures.exists(key)) return;
@@ -43,43 +62,8 @@ function block(canvas, x, y, width, height, colors) {
   canvas.rect(x, y + height - 1, width, 1, colors.dark);
 }
 
-function ensureTextures(scene) {
-  for (const [material, colors] of Object.entries(MATERIAL_COLORS)) {
-    drawTexture(scene, `wall-post-${material}`, 10, 22, (canvas) => {
-      canvas.shadow(5, 21, 4, 1.2, 100);
-      if (material === 'wood') {
-        // Estaca de tronco com ponta afiada e amarração.
-        block(canvas, 2, 4, 6, 17, colors);
-        canvas.polygon([[2, 4], [5, 0], [8, 4]], colors.light);
-        canvas.pixel(5, 0, colors.dark);
-        for (const y of [8, 14]) canvas.rect(2, y, 6, 1, colors.dark);
-        canvas.rect(2, 11, 6, 1, '#c9b27a');
-      } else {
-        // Pilar de blocos com ameia.
-        block(canvas, 2, 3, 6, 18, colors);
-        for (const y of [7, 12, 17]) canvas.rect(2, y, 6, 1, colors.dark);
-        canvas.pixel(4, 9, colors.light);
-        canvas.rect(1, 1, 8, 3, colors.light);
-        canvas.rect(1, 3, 8, 1, colors.dark);
-        if (material === 'mythic') canvas.pixel(5, 13, '#fff1ff');
-      }
-    });
-  }
-  drawTexture(scene, 'wall-door', 18, 24, (canvas) => {
-    canvas.rect(0, 0, 18, 24, '#3b2615');
-    const wood = ['#5f3b1f', '#8f5d31', '#b47a44'];
-    for (let x = 1; x < 17; x += 1) {
-      const seam = (x - 1) % 4 === 3;
-      canvas.rect(x, 1, 1, 22, seam ? wood[0] : (x - 1) % 4 === 0 ? wood[2] : wood[1]);
-    }
-    for (const y of [5, 16]) {
-      canvas.rect(1, y, 16, 2, '#7d858c');
-      canvas.rect(1, y, 16, 1, '#b8c0c4');
-      canvas.pixel(3, y + 1, '#3c3f45');
-      canvas.pixel(14, y + 1, '#3c3f45');
-    }
-    canvas.rect(12, 11, 2, 2, '#e8c15a');
-  });
+/** Só cria a placa de obra no boot; muralha e torres são criadas sob demanda quando construídas (economiza RAM/VRAM no iOS). */
+function ensureBuildSiteTexture(scene) {
   drawTexture(scene, 'build-site', 22, 26, (canvas) => {
     canvas.shadow(11, 25, 6, 1.4, 100);
     // Placa de obra com estaca, tábuas e martelo desenhado.
@@ -95,10 +79,202 @@ function ensureTextures(scene) {
     canvas.pixel(11, 3, '#9aa3ab');
     for (const x of [3, 18]) canvas.pixel(x, 4, '#4a3017');
   });
-  for (const [key, colors] of [['tower-wood', MATERIAL_COLORS.wood], ['tower-stone', MATERIAL_COLORS.stone]]) {
+}
+
+function ensureWallStageTextures(scene, stage, hasGates = false) {
+  drawTexture(scene, 'gate-torch', 10, 24, (canvas) => {
+    canvas.shadow(5, 23, 3, 1, 90);
+    canvas.rect(4, 9, 2, 14, '#6e4628');
+    canvas.rect(4, 9, 1, 14, '#94633a');
+    canvas.rect(2, 7, 6, 3, '#3c3f45');
+    canvas.polygon([[5, 0], [2, 6], [5, 8], [8, 6]], '#e0602a');
+    canvas.polygon([[5, 2], [4, 6], [6, 6]], '#ffd76b');
+  });
+  if (hasGates) {
+    drawTexture(scene, 'wall-door', 18, 24, (canvas) => {
+      canvas.rect(0, 0, 18, 24, '#3b2615');
+      const wood = ['#5f3b1f', '#8f5d31', '#b47a44'];
+      for (let x = 1; x < 17; x += 1) {
+        const seam = (x - 1) % 4 === 3;
+        canvas.rect(x, 1, 1, 22, seam ? wood[0] : (x - 1) % 4 === 0 ? wood[2] : wood[1]);
+      }
+      for (const y of [5, 16]) {
+        canvas.rect(1, y, 16, 2, '#7d858c');
+        canvas.rect(1, y, 16, 1, '#b8c0c4');
+        canvas.pixel(3, y + 1, '#3c3f45');
+        canvas.pixel(14, y + 1, '#3c3f45');
+      }
+      canvas.rect(12, 11, 2, 2, '#e8c15a');
+    });
+  }
+  if (stage === 1) {
+    drawTexture(scene, 'gate-1', 56, 30, (canvas) => {
+      canvas.shadow(28, 29, 24, 1.6, 90);
+      for (const x of [4, 48]) {
+        canvas.rect(x, 4, 5, 25, '#6e4628');
+        canvas.rect(x, 4, 2, 25, '#94633a');
+        canvas.polygon([[x, 4], [x + 2, 0], [x + 5, 4]], '#94633a');
+      }
+      canvas.rect(4, 6, 49, 3, '#7a5236');
+      canvas.rect(4, 6, 49, 1, '#b98450');
+    });
+    // Estágio 1: paliçada de toras pontiagudas (3 toras por bloco).
+    drawTexture(scene, 'wallseg-1', 16, 30, (canvas) => {
+      for (const x of [0, 5, 10]) {
+        canvas.rect(x, 6, 6, 24, '#7a4d2a');
+        canvas.rect(x, 6, 2, 24, '#a0703f');
+        canvas.rect(x + 5, 6, 1, 24, '#4a2f1e');
+        canvas.polygon([[x, 6], [x + 3, 0], [x + 6, 6]], '#a0703f');
+      }
+      canvas.rect(0, 13, 16, 2, '#c9b27a');
+      canvas.rect(0, 22, 16, 2, '#c9b27a');
+    });
+    drawTexture(scene, 'wallcorner-1', 22, 40, (canvas) => {
+      canvas.shadow(11, 39, 9, 1.6, 100);
+      canvas.rect(4, 8, 14, 32, '#6e4628');
+      canvas.rect(4, 8, 4, 32, '#94633a');
+      canvas.rect(16, 8, 2, 32, '#4a2f1e');
+      canvas.polygon([[4, 8], [11, 0], [18, 8]], '#94633a');
+      for (const y of [14, 24, 32]) canvas.rect(4, y, 14, 2, '#c9b27a');
+    });
+  } else if (stage === 4) {
+    drawTexture(scene, 'gate-4', 64, 46, (canvas) => {
+      canvas.shadow(32, 45, 28, 2, 100);
+      for (const x of [2, 48]) {
+        for (const px of [x, x + 11]) canvas.rect(px, 18, 3, 27, '#6e4628');
+        canvas.rect(x, 12, 14, 7, '#94633a');
+        canvas.rect(x, 12, 14, 1, '#b98450');
+        for (let px = x; px < x + 14; px += 4) canvas.rect(px, 6, 2, 6, '#6e4628');
+        canvas.line(x + 1, 22, x + 12, 40, '#4a2f1e');
+      }
+      canvas.rect(16, 18, 32, 4, '#7a5236');
+      canvas.rect(16, 18, 32, 1, '#b98450');
+    });
+    // Estágio 4: muro de pedra com ameias.
+    drawTexture(scene, 'wallseg-4', 16, 30, (canvas) => {
+      stoneFace(canvas, 0, 6, 16, 24);
+      canvas.rect(0, 2, 8, 5, STONE_WALL[3]);
+      canvas.rect(0, 2, 8, 1, STONE_WALL[4]);
+      canvas.rect(0, 6, 16, 1, STONE_WALL[4]);
+      canvas.rect(0, 29, 16, 1, STONE_WALL[0]);
+    });
+    drawTexture(scene, 'wallcorner-4', 30, 54, (canvas) => {
+      canvas.shadow(15, 53, 13, 2, 110);
+      stoneFace(canvas, 3, 10, 24, 44);
+      canvas.rect(3, 10, 4, 44, STONE_WALL[3]);
+      canvas.rect(23, 10, 4, 44, STONE_WALL[1]);
+      canvas.rect(1, 8, 28, 4, STONE_WALL[3]);
+      for (let x = 1; x < 29; x += 7) canvas.rect(x, 2, 4, 6, STONE_WALL[3]);
+      canvas.rect(13, 24, 4, 8, '#1a1416');
+      canvas.rect(13, 38, 4, 6, '#1a1416');
+    });
+  } else {
+    drawTexture(scene, 'gate-8', 72, 56, (canvas) => {
+      const stone = ['#3f454a', '#5d6569', '#7f878a', '#a7aeab', '#cfd0c4'];
+      canvas.shadow(36, 55, 32, 2.2, 110);
+      for (const x of [2, 54]) {
+        for (let y = 14; y < 55; y += 1) {
+          for (let px = x; px < x + 16; px += 1) {
+            const seam = (y - 14) % 5 === 4 || (px - x + (Math.floor((y - 14) / 5) % 2) * 4) % 8 === 7;
+            canvas.pixel(px, y, seam ? stone[1] : px < x + 4 ? stone[3] : stone[2]);
+          }
+        }
+        for (let px = x; px < x + 16; px += 5) canvas.rect(px, 9, 3, 5, stone[3]);
+        canvas.rect(x + 6, 24, 4, 7, '#2a1c12');
+        canvas.rect(x + 7, 25, 2, 5, '#f2c45c');
+        canvas.rect(x + 7, 0, 1, 10, '#5a3b26');
+        canvas.polygon([[x + 8, 0], [x + 15, 2], [x + 8, 5]], '#c0483b');
+      }
+      for (let px = 18; px < 54; px += 1) {
+        for (let y = 14; y < 22; y += 1) canvas.pixel(px, y, (px + y) % 7 === 0 ? stone[1] : stone[2]);
+      }
+      canvas.rect(18, 14, 36, 1, stone[4]);
+      canvas.polygon([[30, 22], [42, 22], [41, 34], [36, 37], [31, 34]], '#2f6ea8');
+      canvas.shadedEllipse(36, 28, 3, 3, ramp('#e8c13a'));
+    });
+    // Estágio 8: paredão alto com pilastras e ameias (referência do castelo).
+    drawTexture(scene, 'wallseg-8', 16, 36, (canvas) => {
+      stoneFace(canvas, 0, 8, 16, 28);
+      canvas.rect(0, 2, 8, 7, STONE_WALL[3]);
+      canvas.rect(0, 2, 8, 1, STONE_WALL[4]);
+      canvas.rect(0, 8, 16, 2, STONE_WALL[4]);
+      canvas.rect(5, 12, 6, 22, STONE_WALL[2]);
+      canvas.rect(5, 12, 1, 22, STONE_WALL[4]);
+      canvas.rect(10, 12, 1, 22, STONE_WALL[1]);
+      canvas.rect(0, 34, 16, 2, STONE_WALL[0]);
+    });
+    drawTexture(scene, 'wallcorner-8', 36, 76, (canvas) => {
+      canvas.shadow(18, 75, 16, 2.4, 120);
+      stoneFace(canvas, 4, 30, 28, 46);
+      canvas.rect(4, 30, 5, 46, STONE_WALL[3]);
+      canvas.rect(27, 30, 5, 46, STONE_WALL[1]);
+      canvas.rect(2, 26, 32, 5, STONE_WALL[3]);
+      for (let x = 2; x < 34; x += 7) canvas.rect(x, 21, 4, 5, STONE_WALL[3]);
+      // Telhado cônico azul e bandeira.
+      canvas.polygon([[3, 24], [18, 3], [33, 24]], '#2f4f8a');
+      canvas.polygon([[18, 3], [33, 24], [22, 24]], '#233c6a');
+      for (let y = 8; y < 24; y += 3) canvas.line(18 - (y - 3) * 0.7, y, 18 + (y - 3) * 0.7, y, '#3f66a8');
+      canvas.rect(17, 0, 1, 5, '#5a3b26');
+      canvas.polygon([[18, 0], [26, 2], [18, 4]], '#2f6ea8');
+      // Estandarte azul com emblema dourado e seteira.
+      canvas.rect(13, 36, 10, 20, '#2f4f8a');
+      canvas.polygon([[13, 56], [18, 61], [23, 56]], '#2f4f8a');
+      canvas.rect(13, 36, 10, 1, '#e8c13a');
+      canvas.rect(17, 42, 2, 8, '#e8c13a');
+      canvas.rect(15, 44, 6, 2, '#e8c13a');
+      canvas.rect(16, 64, 4, 7, '#1a1416');
+    });
+  }
+}
+
+function ensureTowerStageTextures(scene, textureKey, hasCannon = false) {
+  if (textureKey === 'tower-1') {
+    // Torre estágio 1: plataforma de madeira sobre estacas.
+    drawTexture(scene, 'tower-1', 30, 50, (canvas) => {
+      canvas.shadow(15, 48, 11, 2, 110);
+      for (const x of [6, 22]) {
+        canvas.rect(x, 18, 3, 30, '#6e4628');
+        canvas.rect(x, 18, 1, 30, '#94633a');
+      }
+      canvas.line(8, 22, 23, 44, '#4a2f1e');
+      canvas.line(23, 22, 8, 44, '#4a2f1e');
+      canvas.rect(2, 14, 26, 4, '#94633a');
+      canvas.rect(2, 14, 26, 1, '#b98450');
+      for (let x = 3; x < 28; x += 4) canvas.rect(x, 8, 2, 6, '#6e4628');
+      canvas.rect(2, 8, 26, 1, '#94633a');
+      for (let y = 20; y < 46; y += 4) canvas.rect(13, y, 5, 1, '#94633a');
+    });
+  } else if (textureKey === 'tower-8') {
+    // Torre estágio 8: pedra com telhado cônico, janelas com luz e bandeira.
+    drawTexture(scene, 'tower-8', 36, 70, (canvas) => {
+      const stone = ['#3f454a', '#5d6569', '#7f878a', '#a7aeab', '#cfd0c4'];
+      canvas.shadow(18, 68, 14, 2.4, 120);
+      for (let y = 26; y < 68; y += 1) {
+        for (let x = 7; x < 29; x += 1) {
+          const seam = (y - 26) % 5 === 4 || (x - 7 + (Math.floor((y - 26) / 5) % 2) * 4) % 8 === 7;
+          canvas.pixel(x, y, seam ? stone[1] : x < 12 ? stone[3] : x > 24 ? stone[1] : stone[2]);
+        }
+      }
+      canvas.rect(4, 22, 28, 5, stone[3]);
+      canvas.rect(4, 26, 28, 1, stone[1]);
+      canvas.polygon([[3, 23], [18, 2], [33, 23]], '#8e2f2c');
+      canvas.polygon([[18, 2], [33, 23], [22, 23]], '#6a2422');
+      canvas.line(3, 23, 18, 2, '#c0483b');
+      canvas.rect(17, 0, 1, 4, '#5a3b26');
+      canvas.polygon([[18, 0], [25, 2], [18, 4]], '#e8c13a');
+      for (const y of [34, 48]) {
+        canvas.rect(16, y, 4, 6, '#2a1c12');
+        canvas.rect(17, y + 1, 2, 4, '#f2c45c');
+      }
+      canvas.rect(14, 58, 8, 10, '#3b2615');
+      canvas.rect(15, 59, 6, 9, '#7a4d2a');
+      canvas.rect(7, 30, 22, 1, '#8e2f2c');
+    });
+  } else {
+    const key = textureKey === 'tower-wood' ? 'tower-wood' : 'tower-stone';
+    const colors = key === 'tower-wood' ? MATERIAL_COLORS.wood : MATERIAL_COLORS.stone;
     drawTexture(scene, key, 30, 58, (canvas) => {
       canvas.shadow(15, 56, 12, 2, 110);
-      // Corpo da torre.
       block(canvas, 7, 17, 16, 39, colors);
       if (key === 'tower-wood') {
         for (let x = 7; x < 23; x += 4) canvas.rect(x, 17, 1, 39, colors.dark);
@@ -111,217 +287,17 @@ function ensureTextures(scene) {
           canvas.rect(15 + ((y / 4) % 2 ? 4 : 0), y - 3, 1, 3, colors.dark);
         }
       }
-      // Janela de seteira e porta.
       canvas.rect(13, 28, 4, 7, '#20150c');
       canvas.rect(14, 29, 2, 5, '#3a2a1a');
       canvas.rect(12, 47, 6, 9, '#3b2615');
       canvas.rect(13, 48, 4, 8, '#7a4d2a');
-      // Plataforma e ameias.
       block(canvas, 1, 9, 28, 8, colors);
       canvas.rect(1, 16, 28, 1, colors.dark);
       for (let x = 1; x < 29; x += 6) block(canvas, x, 3, 4, 6, colors);
-      // Bandeira.
       canvas.rect(26, 0, 1, 9, '#5a3b26');
       canvas.polygon([[27, 0], [30, 2], [27, 4]], '#d8463b');
     });
   }
-  drawTexture(scene, 'gate-torch', 10, 24, (canvas) => {
-    canvas.shadow(5, 23, 3, 1, 90);
-    canvas.rect(4, 9, 2, 14, '#6e4628');
-    canvas.rect(4, 9, 1, 14, '#94633a');
-    canvas.rect(2, 7, 6, 3, '#3c3f45');
-    canvas.polygon([[5, 0], [2, 6], [5, 8], [8, 6]], '#e0602a');
-    canvas.polygon([[5, 2], [4, 6], [6, 6]], '#ffd76b');
-  });
-  // Torre estágio 1: plataforma de madeira sobre estacas.
-  drawTexture(scene, 'tower-1', 30, 50, (canvas) => {
-    canvas.shadow(15, 48, 11, 2, 110);
-    for (const x of [6, 22]) {
-      canvas.rect(x, 18, 3, 30, '#6e4628');
-      canvas.rect(x, 18, 1, 30, '#94633a');
-    }
-    canvas.line(8, 22, 23, 44, '#4a2f1e');
-    canvas.line(23, 22, 8, 44, '#4a2f1e');
-    canvas.rect(2, 14, 26, 4, '#94633a');
-    canvas.rect(2, 14, 26, 1, '#b98450');
-    for (let x = 3; x < 28; x += 4) canvas.rect(x, 8, 2, 6, '#6e4628');
-    canvas.rect(2, 8, 26, 1, '#94633a');
-    for (let y = 20; y < 46; y += 4) canvas.rect(13, y, 5, 1, '#94633a');
-  });
-  // Torre estágio 8: pedra com telhado cônico, janelas com luz e bandeira.
-  drawTexture(scene, 'tower-8', 36, 70, (canvas) => {
-    const stone = ['#3f454a', '#5d6569', '#7f878a', '#a7aeab', '#cfd0c4'];
-    canvas.shadow(18, 68, 14, 2.4, 120);
-    for (let y = 26; y < 68; y += 1) {
-      for (let x = 7; x < 29; x += 1) {
-        const seam = (y - 26) % 5 === 4 || (x - 7 + (Math.floor((y - 26) / 5) % 2) * 4) % 8 === 7;
-        canvas.pixel(x, y, seam ? stone[1] : x < 12 ? stone[3] : x > 24 ? stone[1] : stone[2]);
-      }
-    }
-    canvas.rect(4, 22, 28, 5, stone[3]);
-    canvas.rect(4, 26, 28, 1, stone[1]);
-    canvas.polygon([[3, 23], [18, 2], [33, 23]], '#8e2f2c');
-    canvas.polygon([[18, 2], [33, 23], [22, 23]], '#6a2422');
-    canvas.line(3, 23, 18, 2, '#c0483b');
-    canvas.rect(17, 0, 1, 4, '#5a3b26');
-    canvas.polygon([[18, 0], [25, 2], [18, 4]], '#e8c13a');
-    for (const y of [34, 48]) {
-      canvas.rect(16, y, 4, 6, '#2a1c12');
-      canvas.rect(17, y + 1, 2, 4, '#f2c45c');
-    }
-    canvas.rect(14, 58, 8, 10, '#3b2615');
-    canvas.rect(15, 59, 6, 9, '#7a4d2a');
-    canvas.rect(7, 30, 22, 1, '#8e2f2c');
-  });
-  // Portão da muralha por estágio.
-  drawTexture(scene, 'gate-1', 56, 30, (canvas) => {
-    canvas.shadow(28, 29, 24, 1.6, 90);
-    for (const x of [4, 48]) {
-      canvas.rect(x, 4, 5, 25, '#6e4628');
-      canvas.rect(x, 4, 2, 25, '#94633a');
-      canvas.polygon([[x, 4], [x + 2, 0], [x + 5, 4]], '#94633a');
-    }
-    canvas.rect(4, 6, 49, 3, '#7a5236');
-    canvas.rect(4, 6, 49, 1, '#b98450');
-  });
-  drawTexture(scene, 'gate-4', 64, 46, (canvas) => {
-    canvas.shadow(32, 45, 28, 2, 100);
-    for (const x of [2, 48]) {
-      for (const px of [x, x + 11]) canvas.rect(px, 18, 3, 27, '#6e4628');
-      canvas.rect(x, 12, 14, 7, '#94633a');
-      canvas.rect(x, 12, 14, 1, '#b98450');
-      for (let px = x; px < x + 14; px += 4) canvas.rect(px, 6, 2, 6, '#6e4628');
-      canvas.line(x + 1, 22, x + 12, 40, '#4a2f1e');
-    }
-    canvas.rect(16, 18, 32, 4, '#7a5236');
-    canvas.rect(16, 18, 32, 1, '#b98450');
-  });
-  drawTexture(scene, 'gate-8', 72, 56, (canvas) => {
-    const stone = ['#3f454a', '#5d6569', '#7f878a', '#a7aeab', '#cfd0c4'];
-    canvas.shadow(36, 55, 32, 2.2, 110);
-    for (const x of [2, 54]) {
-      for (let y = 14; y < 55; y += 1) {
-        for (let px = x; px < x + 16; px += 1) {
-          const seam = (y - 14) % 5 === 4 || (px - x + (Math.floor((y - 14) / 5) % 2) * 4) % 8 === 7;
-          canvas.pixel(px, y, seam ? stone[1] : px < x + 4 ? stone[3] : stone[2]);
-        }
-      }
-      for (let px = x; px < x + 16; px += 5) canvas.rect(px, 9, 3, 5, stone[3]);
-      canvas.rect(x + 6, 24, 4, 7, '#2a1c12');
-      canvas.rect(x + 7, 25, 2, 5, '#f2c45c');
-      canvas.rect(x + 7, 0, 1, 10, '#5a3b26');
-      canvas.polygon([[x + 8, 0], [x + 15, 2], [x + 8, 5]], '#c0483b');
-    }
-    for (let px = 18; px < 54; px += 1) {
-      for (let y = 14; y < 22; y += 1) canvas.pixel(px, y, (px + y) % 7 === 0 ? stone[1] : stone[2]);
-    }
-    canvas.rect(18, 14, 36, 1, stone[4]);
-    canvas.polygon([[30, 22], [42, 22], [41, 34], [36, 37], [31, 34]], '#2f6ea8');
-    canvas.shadedEllipse(36, 28, 3, 3, ramp('#e8c13a'));
-  });
-  drawTexture(scene, 'bastion-4', 26, 40, (canvas) => {
-    canvas.shadow(13, 39, 11, 1.6, 100);
-    for (const x of [4, 19]) canvas.rect(x, 14, 3, 25, '#6e4628');
-    canvas.line(5, 18, 20, 36, '#4a2f1e');
-    canvas.rect(1, 9, 24, 6, '#94633a');
-    canvas.rect(1, 9, 24, 1, '#b98450');
-    for (let x = 1; x < 25; x += 4) canvas.rect(x, 4, 2, 5, '#6e4628');
-  });
-  drawTexture(scene, 'bastion-8', 30, 50, (canvas) => {
-    const stone = ['#3f454a', '#5d6569', '#7f878a', '#a7aeab', '#cfd0c4'];
-    canvas.shadow(15, 49, 12, 2, 110);
-    for (let y = 16; y < 49; y += 1) {
-      for (let x = 4; x < 26; x += 1) {
-        const seam = (y - 16) % 5 === 4 || (x - 4 + (Math.floor((y - 16) / 5) % 2) * 4) % 8 === 7;
-        canvas.pixel(x, y, seam ? stone[1] : x < 8 ? stone[3] : x > 22 ? stone[1] : stone[2]);
-      }
-    }
-    for (let x = 3; x < 27; x += 6) canvas.rect(x, 11, 4, 5, stone[3]);
-    canvas.rect(14, 0, 1, 12, '#5a3b26');
-    canvas.polygon([[15, 0], [22, 2], [15, 5]], '#c0483b');
-    canvas.rect(13, 26, 4, 6, '#2a1c12');
-  });
-  // ----- Muralha octogonal: blocos que se encaixam sem vãos e torres de canto -----
-  const STONE_WALL = ['#3a3d42', '#55595f', '#6f747a', '#8d9298', '#b4b8bb'];
-  const stoneFace = (canvas, x, y, width, height, colors = STONE_WALL) => {
-    for (let py = y; py < y + height; py += 1) {
-      const row = Math.floor((py - y) / 4);
-      for (let px = x; px < x + width; px += 1) {
-        const seam = (py - y) % 4 === 3 || (px - x + (row % 2) * 4) % 8 === 7;
-        const tone = ((px * 7 + row * 13) % 11) > 7 ? 3 : 2;
-        canvas.pixel(px, py, seam ? colors[1] : colors[tone]);
-      }
-    }
-  };
-  // Estágio 1: paliçada de toras pontiagudas (3 toras por bloco).
-  drawTexture(scene, 'wallseg-1', 16, 30, (canvas) => {
-    for (const x of [0, 5, 10]) {
-      canvas.rect(x, 6, 6, 24, '#7a4d2a');
-      canvas.rect(x, 6, 2, 24, '#a0703f');
-      canvas.rect(x + 5, 6, 1, 24, '#4a2f1e');
-      canvas.polygon([[x, 6], [x + 3, 0], [x + 6, 6]], '#a0703f');
-    }
-    canvas.rect(0, 13, 16, 2, '#c9b27a');
-    canvas.rect(0, 22, 16, 2, '#c9b27a');
-  });
-  drawTexture(scene, 'wallcorner-1', 22, 40, (canvas) => {
-    canvas.shadow(11, 39, 9, 1.6, 100);
-    canvas.rect(4, 8, 14, 32, '#6e4628');
-    canvas.rect(4, 8, 4, 32, '#94633a');
-    canvas.rect(16, 8, 2, 32, '#4a2f1e');
-    canvas.polygon([[4, 8], [11, 0], [18, 8]], '#94633a');
-    for (const y of [14, 24, 32]) canvas.rect(4, y, 14, 2, '#c9b27a');
-  });
-  // Estágio 4: muro de pedra com ameias.
-  drawTexture(scene, 'wallseg-4', 16, 30, (canvas) => {
-    stoneFace(canvas, 0, 6, 16, 24);
-    canvas.rect(0, 2, 8, 5, STONE_WALL[3]);
-    canvas.rect(0, 2, 8, 1, STONE_WALL[4]);
-    canvas.rect(0, 6, 16, 1, STONE_WALL[4]);
-    canvas.rect(0, 29, 16, 1, STONE_WALL[0]);
-  });
-  drawTexture(scene, 'wallcorner-4', 30, 54, (canvas) => {
-    canvas.shadow(15, 53, 13, 2, 110);
-    stoneFace(canvas, 3, 10, 24, 44);
-    canvas.rect(3, 10, 4, 44, STONE_WALL[3]);
-    canvas.rect(23, 10, 4, 44, STONE_WALL[1]);
-    canvas.rect(1, 8, 28, 4, STONE_WALL[3]);
-    for (let x = 1; x < 29; x += 7) canvas.rect(x, 2, 4, 6, STONE_WALL[3]);
-    canvas.rect(13, 24, 4, 8, '#1a1416');
-    canvas.rect(13, 38, 4, 6, '#1a1416');
-  });
-  // Estágio 8: paredão alto com pilastras e ameias (referência do castelo).
-  drawTexture(scene, 'wallseg-8', 16, 36, (canvas) => {
-    stoneFace(canvas, 0, 8, 16, 28);
-    canvas.rect(0, 2, 8, 7, STONE_WALL[3]);
-    canvas.rect(0, 2, 8, 1, STONE_WALL[4]);
-    canvas.rect(0, 8, 16, 2, STONE_WALL[4]);
-    canvas.rect(5, 12, 6, 22, STONE_WALL[2]);
-    canvas.rect(5, 12, 1, 22, STONE_WALL[4]);
-    canvas.rect(10, 12, 1, 22, STONE_WALL[1]);
-    canvas.rect(0, 34, 16, 2, STONE_WALL[0]);
-  });
-  drawTexture(scene, 'wallcorner-8', 36, 76, (canvas) => {
-    canvas.shadow(18, 75, 16, 2.4, 120);
-    stoneFace(canvas, 4, 30, 28, 46);
-    canvas.rect(4, 30, 5, 46, STONE_WALL[3]);
-    canvas.rect(27, 30, 5, 46, STONE_WALL[1]);
-    canvas.rect(2, 26, 32, 5, STONE_WALL[3]);
-    for (let x = 2; x < 34; x += 7) canvas.rect(x, 21, 4, 5, STONE_WALL[3]);
-    // Telhado cônico azul e bandeira.
-    canvas.polygon([[3, 24], [18, 3], [33, 24]], '#2f4f8a');
-    canvas.polygon([[18, 3], [33, 24], [22, 24]], '#233c6a');
-    for (let y = 8; y < 24; y += 3) canvas.line(18 - (y - 3) * 0.7, y, 18 + (y - 3) * 0.7, y, '#3f66a8');
-    canvas.rect(17, 0, 1, 5, '#5a3b26');
-    canvas.polygon([[18, 0], [26, 2], [18, 4]], '#2f6ea8');
-    // Estandarte azul com emblema dourado e seteira.
-    canvas.rect(13, 36, 10, 20, '#2f4f8a');
-    canvas.polygon([[13, 56], [18, 61], [23, 56]], '#2f4f8a');
-    canvas.rect(13, 36, 10, 1, '#e8c13a');
-    canvas.rect(17, 42, 2, 8, '#e8c13a');
-    canvas.rect(15, 44, 6, 2, '#e8c13a');
-    canvas.rect(16, 64, 4, 7, '#1a1416');
-  });
   drawTexture(scene, 'tower-archer', 6, 8, (canvas) => {
     canvas.rect(1, 3, 4, 5, '#2f5f38');
     canvas.rect(1, 3, 1, 5, '#4a8a52');
@@ -329,13 +305,15 @@ function ensureTextures(scene) {
     canvas.rect(1, 0, 4, 1, '#5c3624');
     canvas.rect(5, 0, 1, 7, '#94633a');
   });
-  drawTexture(scene, 'tower-cannon', 14, 8, (canvas) => {
-    canvas.rect(0, 2, 12, 5, '#26282b');
-    canvas.rect(1, 3, 10, 2, '#5a5e63');
-    canvas.rect(1, 3, 10, 1, '#8a9099');
-    canvas.rect(11, 1, 3, 7, '#c9a646');
-    canvas.rect(11, 1, 1, 7, '#f0d070');
-  });
+  if (hasCannon) {
+    drawTexture(scene, 'tower-cannon', 14, 8, (canvas) => {
+      canvas.rect(0, 2, 12, 5, '#26282b');
+      canvas.rect(1, 3, 10, 2, '#5a5e63');
+      canvas.rect(1, 3, 10, 1, '#8a9099');
+      canvas.rect(11, 1, 3, 7, '#c9a646');
+      canvas.rect(11, 1, 1, 7, '#f0d070');
+    });
+  }
 }
 
 const ARROW_COLORS = {
@@ -351,12 +329,13 @@ export class CampDefense {
     this.scene = scene;
     this.camp = camp;
     this.radius = WALL.radius;
-    ensureTextures(scene);
+    ensureBuildSiteTexture(scene);
     this.wallObjects = [];
     this.towerObjects = [];
     this.towers = [];
     this.arrowQueue = [];
     this.wallHp = Number.isFinite(wallHp) ? Math.max(0, Math.min(this.wallMaxHp, wallHp)) : this.wallMaxHp;
+    this.gateOpenRatio = 0;
     this.raidActive = false;
     this.wallBuilding = { sprite: null, label: null, sprites: [] };
     this.towerBuilding = { sprite: null, label: null, sprites: [] };
@@ -386,6 +365,37 @@ export class CampDefense {
 
   get wallStanding() {
     return this.wallLevel >= 1 && this.wallHp > 0;
+  }
+
+  getWallLayout() {
+    return computeWallLayout({
+      centerX: this.camp.x,
+      centerY: this.camp.y,
+      level: this.wallLevel,
+      hp: this.wallHp,
+      apothem: this.radius,
+      doorOpenRatio: this.gateOpenRatio
+    });
+  }
+
+  getTowerLayout() {
+    return computeTowerLayout({
+      centerX: this.camp.x,
+      centerY: this.camp.y,
+      level: this.towerLevel
+    });
+  }
+
+  ensureActive2DTextures() {
+    ensureBuildSiteTexture(this.scene);
+    if (this.wallLevel >= 1) {
+      const visual = buildingVisual('wall', this.wallLevel);
+      ensureWallStageTextures(this.scene, visual.stage, Boolean(this.wallStat('gates')));
+    }
+    if (this.towerLevel >= 1) {
+      const visual = buildingVisual('tower', this.towerLevel);
+      ensureTowerStageTextures(this.scene, visual.texture, this.towerLevel >= TOWER.cannon.level);
+    }
   }
 
   track(object, list) {
@@ -435,6 +445,7 @@ export class CampDefense {
     const label = this.track(this.camp.makeLabel('wall', gateX, gateY - 120), this.wallObjects);
     this.posts = [];
     this.doors = [];
+    this.gateLights = [];
     if (this.wallLevel === 0) {
       this.wallBuilding.sprite = sign;
       this.wallBuilding.sprites = [sign];
@@ -445,6 +456,7 @@ export class CampDefense {
 
     // Aparência pelo estágio: paliçada (1–3), pedra com ameias (4–7), castelo com torres azuis (8+).
     const visual = buildingVisual('wall', this.wallLevel);
+    ensureWallStageTextures(this.scene, visual.stage, Boolean(this.wallStat('gates')));
     const celebrate = this.wallStage !== undefined && this.wallStage !== visual.stage;
     this.wallStage = visual.stage;
     this.wallVisuals = [];
@@ -528,11 +540,8 @@ export class CampDefense {
 
   /** Vértices do octógono com lados retos ao norte/sul/leste/oeste; "apothem" = distância do centro aos lados. */
   octagonVertices(apothem) {
-    const radius = apothem / Math.cos(Math.PI / 8);
-    return Array.from({ length: 8 }, (_, index) => {
-      const angle = Math.PI / 8 + index * (Math.PI / 4);
-      return new Phaser.Math.Vector2(this.camp.x + Math.cos(angle) * radius, this.camp.y + Math.sin(angle) * radius);
-    });
+    return computeOctagonVertices(this.camp.x, this.camp.y, apothem)
+      .map((pt) => new Phaser.Math.Vector2(pt.x, pt.y));
   }
 
   addWallPiece(x, y, texture, bodyWidth, bodyHeight, depthOffset = 2) {
@@ -572,6 +581,7 @@ export class CampDefense {
     const indestructible = this.wallStat('indestructible') && !source?.isDragon;
     if (!indestructible) this.wallHp = Math.max(0, this.wallHp - Math.max(0, amount));
     this.refreshWallDamage();
+    if (!indestructible) this.camp.bumpVisualVersion?.('wall');
     const retaliation = (this.wallStat('spikeDamage') ?? 0) + (this.wallStat('electricDamage') ?? 0);
     if (this.electric && this.posts.length > 0) this.flashElectric(source);
     return { blocked: true, broken: this.wallHp <= 0, retaliation };
@@ -594,6 +604,7 @@ export class CampDefense {
     if (!this.camp.pay(cost)) return { ok: false, message: `Reparo da muralha custa ${cost.wood} madeiras.` };
     this.wallHp = this.wallMaxHp;
     this.refreshWallDamage();
+    this.camp.bumpVisualVersion?.('wall');
     return { ok: true, message: 'Muralha reparada.' };
   }
 
@@ -669,6 +680,7 @@ export class CampDefense {
     }
     const count = this.towerStat('towers');
     const visual = buildingVisual('tower', this.towerLevel);
+    ensureTowerStageTextures(this.scene, visual.texture, this.towerLevel >= TOWER.cannon.level);
     const texture = visual.texture;
     const top = visual.top;
     const celebrate = this.towerStage !== undefined && this.towerStage !== visual.stage;
@@ -738,7 +750,10 @@ export class CampDefense {
       if (repair > 0 && this.wallHp < this.wallMaxHp) {
         const wasBroken = this.wallHp <= 0;
         this.wallHp = Math.min(this.wallMaxHp, this.wallHp + (repair * delta) / 1000);
-        if (wasBroken !== (this.wallHp <= 0)) this.refreshWallDamage();
+        if (wasBroken !== (this.wallHp <= 0)) {
+          this.refreshWallDamage();
+          this.camp.bumpVisualVersion?.('wall');
+        }
       }
     }
     const efficiency = this.camp.efficiency('tower');
@@ -770,11 +785,17 @@ export class CampDefense {
   }
 
   updateGates() {
-    if (this.doors.length === 0) return;
+    if (this.doors.length === 0) {
+      this.gateOpenRatio = 0;
+      return;
+    }
     const player = this.scene.player;
     if (!player) return;
     const gateY = this.camp.y + this.radius;
     const near = Phaser.Math.Distance.Between(player.x, player.y, this.camp.x, gateY) < 130;
+    const targetRatio = near ? 1 : 0;
+    this.gateOpenRatio = (this.gateOpenRatio ?? 0) + (targetRatio - (this.gateOpenRatio ?? 0)) * 0.2;
+    if (Math.abs(this.gateOpenRatio - targetRatio) < 0.005) this.gateOpenRatio = targetRatio;
     for (const door of this.doors) {
       const target = door.closedX + (near ? door.side * 16 * K : 0);
       door.x += (target - door.x) * 0.2;

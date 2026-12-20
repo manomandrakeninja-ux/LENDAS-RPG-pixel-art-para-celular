@@ -1,3 +1,4 @@
+import { inValley } from './worldRegions.js';
 import BUILDING_DATA from './buildings.json' with { type: 'json' };
 
 // Acesso tipado aos dados de src/data/buildings.json (custos, efeitos e textos por nível).
@@ -8,7 +9,7 @@ export const BUILDING_DEFS = BUILDING_DATA.buildings;
 export const BUILDING_REPAIR_COST = Object.freeze({ ...BUILDING_DATA.repairCost });
 export const BUILDING_HIT_DURABILITY_LOSS = BUILDING_DATA.hitDurabilityLoss;
 export const CAMP_COMPLETION_MESSAGE = BUILDING_DATA.completionMessage;
-export const DUNGEON_CONFIG = Object.freeze({ ...BUILDING_DATA.dungeon });
+export const DUNGEON_CONFIG = Object.freeze({ ...BUILDING_DATA.dungeon, ...inValley(BUILDING_DATA.dungeon.x, BUILDING_DATA.dungeon.y) });
 export const MAX_DURABILITY = 100;
 
 export function clampLevel(key, level) {

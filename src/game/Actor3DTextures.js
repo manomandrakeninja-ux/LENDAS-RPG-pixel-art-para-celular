@@ -46,12 +46,28 @@ const FALLBACK_COLORS = {
 };
 
 const DEFAULT_EMISSIVE = {
-  'magma-rock': [0xe04826, 0.36],
-  'ice-crystal': [0x00cdf9, 0.32],
-  'abyss-runes': [0xa040ff, 0.42],
-  'flame-blade': [0xff6a1a, 0.55],
-  'fireball-ember': [0xffa214, 0.85],
-  'slime-green': [0x33984b, 0.14]
+  'magma-rock': [0xe04826, 0.42],
+  'ice-crystal': [0x00cdf9, 0.36],
+  'abyss-runes': [0xa040ff, 0.48],
+  'flame-blade': [0xff6a1a, 0.65],
+  'fireball-ember': [0xffa214, 0.92],
+  'slime-green': [0x33984b, 0.16]
+};
+
+/** Contraste PBR estilizado AAA (metalness/roughness) por superfície, mantendo pixel art NearestFilter. */
+const SURFACE_PBR = {
+  'knight-plate': { metalness: 0.62, roughness: 0.32 },
+  'dark-armor': { metalness: 0.58, roughness: 0.36 },
+  'guard-mail': { metalness: 0.52, roughness: 0.42 },
+  'steel-blade': { metalness: 0.78, roughness: 0.22 },
+  'flame-blade': { metalness: 0.7, roughness: 0.24 },
+  'royal-shield': { metalness: 0.55, roughness: 0.34 },
+  'gold-feathers': { metalness: 0.45, roughness: 0.38 },
+  'slime-green': { metalness: 0.05, roughness: 0.16 },
+  'ice-crystal': { metalness: 0.18, roughness: 0.14 },
+  'abyss-runes': { metalness: 0.45, roughness: 0.34 },
+  'dragon-scales': { metalness: 0.24, roughness: 0.44 },
+  'magma-rock': { metalness: 0.12, roughness: 0.68 }
 };
 
 function hasImageData(texture) {
@@ -75,52 +91,103 @@ function configurePixelTexture(THREE, texture, repeatX = 1, repeatY = 1) {
 
 /**
  * Loads all 24 crisp Nano Banana 3D actor textures and returns a cached material & unit-geometry bundle.
- * Safe in headless Node tests (gracefully falls back to Lambert palette colors without DOM Image).
+ * Zero WebGL warnings: textures are ONLY created & bound inside Image.onload after full pixel decode!
+ * Safe in headless Node tests (gracefully falls back to palette colors without DOM Image).
  */
-export function loadActor3DTextures(THREE, buildTag = '') {
+export function loadActor3DTextures(THREE, buildTag = '', options = {}) {
   const suffix = buildTag ? `?v=${encodeURIComponent(buildTag)}` : '';
-  const hasDomLoader = typeof Image !== 'undefined' && typeof THREE.TextureLoader === 'function';
-  const loader = hasDomLoader ? new THREE.TextureLoader() : null;
+  const hasDomImage = typeof Image !== 'undefined';
+  const useStandard = options.quality !== 'low' && typeof THREE.MeshStandardMaterial === 'function';
 
   const textures = {};
-  const clonesByBase = new Map();
+  const boundEntries = new Map(); // name -> [{ material, rx, ry, tint }]
+  const clonedTextures = [];
   const materials = {};
   const matCache = new Map();
   const solidCache = new Map();
   const geoCache = new Map();
+  let disposed = false;
+
+  const makeMat = (opts, pbr) => {
+    if (useStandard) {
+      return new THREE.MeshStandardMaterial({
+        ...opts,
+        metalness: pbr?.metalness ?? 0.06,
+        roughness: pbr?.roughness ?? 0.82
+      });
+    }
+    return new THREE.MeshLambertMaterial(opts);
+  };
+
+  const bindTextureWhenReady = (name, material, rx, ry, tint) => {
+    const loaded = textures[name];
+    if (loaded && hasImageData(loaded)) {
+      let mTex = loaded;
+      if (rx !== 1 || ry !== 1) {
+        mTex = configurePixelTexture(THREE, loaded.clone(), rx, ry);
+        mTex.needsUpdate = true;
+        clonedTextures.push(mTex);
+      }
+      material.map = mTex;
+      material.color.setHex(tint);
+      material.needsUpdate = true;
+      return;
+    }
+    let list = boundEntries.get(name);
+    if (!list) {
+      list = [];
+      boundEntries.set(name, list);
+    }
+    list.push({ material, rx, ry, tint });
+  };
 
   for (const name of ACTOR_3D_TEXTURE_NAMES) {
-    let tex = null;
-    if (loader) {
-      clonesByBase.set(name, []);
-      tex = loader.load(`assets/textures3d/actors/${name}.png${suffix}`, (loaded) => {
-        loaded.needsUpdate = true;
-        const clones = clonesByBase.get(name);
-        if (clones) {
-          for (const clone of clones) {
-            clone.image = loaded.image;
-            clone.needsUpdate = true;
-          }
-          clones.length = 0;
-        }
-      });
-      configurePixelTexture(THREE, tex, 1, 1);
-    }
-    textures[name] = tex;
+    textures[name] = null;
+    boundEntries.set(name, []);
     const em = DEFAULT_EMISSIVE[name];
     const opts = {
-      color: tex ? 0xffffff : (FALLBACK_COLORS[name] ?? 0xffffff),
-      map: tex
+      color: FALLBACK_COLORS[name] ?? 0xffffff,
+      map: null
     };
     if (em) {
       opts.emissive = new THREE.Color(em[0]);
       opts.emissiveIntensity = em[1];
     }
-    materials[name] = new THREE.MeshLambertMaterial(opts);
+    const baseMat = makeMat(opts, SURFACE_PBR[name]);
+    materials[name] = baseMat;
+    boundEntries.get(name).push({ material: baseMat, rx: 1, ry: 1, tint: 0xffffff });
+
+    if (hasDomImage) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (disposed || !img.complete || (img.naturalWidth || img.width) <= 0) return;
+        const tex = new THREE.Texture(img);
+        configurePixelTexture(THREE, tex, 1, 1);
+        tex.needsUpdate = true;
+        textures[name] = tex;
+        const waiting = boundEntries.get(name);
+        if (waiting) {
+          for (const entry of waiting) {
+            let mTex = tex;
+            if (entry.rx !== 1 || entry.ry !== 1) {
+              mTex = configurePixelTexture(THREE, tex.clone(), entry.rx, entry.ry);
+              mTex.needsUpdate = true;
+              clonedTextures.push(mTex);
+            }
+            entry.material.map = mTex;
+            entry.material.color.setHex(entry.tint);
+            entry.material.needsUpdate = true;
+          }
+          waiting.length = 0;
+        }
+      };
+      img.src = `assets/textures3d/actors/${name}.png${suffix}`;
+    }
   }
 
   /**
-   * Returns a cached MeshLambertMaterial for a 3D actor texture key with optional tint, UV tiling, emissive, or opacity.
+   * Returns a cached 3D actor material with optional tint, UV tiling, emissive, or opacity.
    * Accepts either `mat(name, { rx, ry, tint, emissive, emissiveIntensity, doubleSide, transparent, opacity })`
    * or shorthand `mat(name, tintHex)`.
    */
@@ -145,19 +212,10 @@ export function loadActor3DTextures(THREE, buildTag = '') {
     const key = `${name}|${rx}|${ry}|${tint}|${emissive}|${emissiveIntensity}|${doubleSide ? 1 : 0}|${transparent ? 1 : 0}|${opacity}`;
     if (matCache.has(key)) return matCache.get(key);
 
-    const baseTex = textures[name] ?? null;
-    let map = baseTex;
-    if (baseTex && (rx !== 1 || ry !== 1)) {
-      map = baseTex.clone();
-      configurePixelTexture(THREE, map, rx, ry);
-      if (!hasImageData(map)) {
-        const list = clonesByBase.get(name);
-        if (list) list.push(map);
-      }
-    }
+    const fallbackColor = tint !== 0xffffff ? tint : (FALLBACK_COLORS[name] ?? 0xffffff);
     const opts = {
-      color: map ? tint : (tint !== 0xffffff ? tint : (FALLBACK_COLORS[name] ?? 0xffffff)),
-      map,
+      color: fallbackColor,
+      map: null,
       transparent,
       opacity
     };
@@ -169,7 +227,8 @@ export function loadActor3DTextures(THREE, buildTag = '') {
       opts.emissive = new THREE.Color(DEFAULT_EMISSIVE[name][0]);
       opts.emissiveIntensity = DEFAULT_EMISSIVE[name][1];
     }
-    const m = new THREE.MeshLambertMaterial(opts);
+    const m = makeMat(opts, SURFACE_PBR[name]);
+    bindTextureWhenReady(name, m, rx, ry, tint);
     matCache.set(key, m);
     return m;
   };
@@ -181,9 +240,11 @@ export function loadActor3DTextures(THREE, buildTag = '') {
     basic = false,
     doubleSide = false,
     transparent = false,
-    opacity = 1
+    opacity = 1,
+    metalness = 0.08,
+    roughness = 0.78
   } = {}) => {
-    const key = `${color}|${emissive}|${emissiveIntensity}|${basic ? 1 : 0}|${doubleSide ? 1 : 0}|${transparent ? 1 : 0}|${opacity}`;
+    const key = `${color}|${emissive}|${emissiveIntensity}|${basic ? 1 : 0}|${doubleSide ? 1 : 0}|${transparent ? 1 : 0}|${opacity}|${metalness}|${roughness}`;
     if (solidCache.has(key)) return solidCache.get(key);
     const opts = { color, transparent, opacity };
     if (doubleSide) opts.side = THREE.DoubleSide;
@@ -195,7 +256,7 @@ export function loadActor3DTextures(THREE, buildTag = '') {
         opts.emissive = new THREE.Color(emissive);
         opts.emissiveIntensity = emissiveIntensity || 0.5;
       }
-      m = new THREE.MeshLambertMaterial(opts);
+      m = makeMat(opts, { metalness, roughness });
     }
     solidCache.set(key, m);
     return m;
@@ -218,12 +279,13 @@ export function loadActor3DTextures(THREE, buildTag = '') {
   };
 
   const dispose = () => {
+    disposed = true;
+    boundEntries.clear();
+    for (const t of clonedTextures) t?.dispose?.();
+    clonedTextures.length = 0;
     for (const t of Object.values(textures)) t?.dispose?.();
     for (const m of Object.values(materials)) m?.dispose?.();
-    for (const m of matCache.values()) {
-      if (m.map && !Object.values(textures).includes(m.map)) m.map.dispose?.();
-      m.dispose?.();
-    }
+    for (const m of matCache.values()) m?.dispose?.();
     for (const m of solidCache.values()) m?.dispose?.();
     for (const g of geoCache.values()) g?.dispose?.();
     matCache.clear();

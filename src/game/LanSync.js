@@ -1,6 +1,7 @@
 // Multijogador LAN: conecta no servidor local (server/lan-server.mjs, `npm run lan`) e
 // mostra os outros jogadores da mesma rede no mundo, cada um com o nome embaixo do avatar.
 // Desligado por padrão; liga pelo painel 🌐 ou pelos parâmetros ?lan=ws://...&lanName=...
+import { SaveLink } from './SaveLink.js';
 import { PixelCanvas } from '../art/pixel.js';
 import { OVERLAY_DEPTH } from './depths.js';
 
@@ -184,7 +185,10 @@ export class LanSync {
               <button type="button" data-lan="connect">CONECTAR</button>
               <button type="button" data-lan="disconnect" disabled>DESCONECTAR</button>
             </div>
+            <button type="button" data-lan="mark" hidden>COMPARTILHAR DESTINO</button>
+            <p class="lan-panel__hint">Compartilhe o destino marcado ou sua posição. Perto do Golem de Fogo, os golpes dos aliados ajudam na luta se todos já liberaram o chefe. O Grito de Fúria restaura até 12 de vida dos aliados próximos a cada 20 segundos.</p>
             <p class="lan-panel__status" data-lan="status">offline</p>
+            <details class="save-link"></details>
             <ul class="lan-panel__list" data-lan="list"></ul>
           </div>
           <footer class="item-info__footer"><button type="button" data-lan="close">VOLTAR AO JOGO</button></footer>
@@ -198,8 +202,11 @@ export class LanSync {
         if (action === 'close') this.closePanel();
         else if (action === 'connect') this.connectFromPanel();
         else if (action === 'disconnect') this.disconnect();
+        else if (action === 'mark') { this.sendMapPing(); this.closePanel(); }
       });
     }
+    this.link = new SaveLink(this,this.root.querySelector('.save-link'));
+    this.root.addEventListener('keydown',event=>{ if (event.target.tagName==='INPUT') event.stopPropagation(); });
     host.append(this.button, this.root);
     this.scene.events.once('shutdown', () => {
       this.disconnect();
@@ -234,6 +241,7 @@ export class LanSync {
   }
 
   refreshPanel() {
+    this.link?.render();
     if (!this.root) return;
     const nameInput = this.root.querySelector('[data-lan="name"]');
     const addressInput = this.root.querySelector('[data-lan="address"]');
@@ -248,6 +256,7 @@ export class LanSync {
         ? '<li>Nenhum outro jogador conectado.</li>'
         : names.map((name) => `<li>${name.replace(/[<>&]/g, '')}</li>`).join('');
     }
+    this.root.querySelector('[data-lan="mark"]').hidden = !this.connected;
     const connectBtn = this.root.querySelector('[data-lan="connect"]');
     const disconnectBtn = this.root.querySelector('[data-lan="disconnect"]');
     if (connectBtn) connectBtn.disabled = this.connected;
@@ -310,11 +319,13 @@ export class LanSync {
       } catch {
         return;
       }
-      this.onMessage(msg);
+      if (typeof msg?.t==='string' && msg.t.startsWith('sync')) this.link?.message(msg);
+      else this.onMessage(msg);
     });
     ws.addEventListener('close', () => {
       clearTimeout(this.connectTimer);
       if (this.ws !== ws) return; // conexão antiga: não tocar no estado atual
+      this.link?.reset();
       const wasConnected = this.connected;
       this.connected = false;
       this.ws = null;
@@ -332,6 +343,7 @@ export class LanSync {
   }
 
   disconnect() {
+    this.link?.reset();
     clearTimeout(this.connectTimer);
     if (this.ws) {
       try { this.ws.close(); } catch { /* */ }
@@ -339,6 +351,7 @@ export class LanSync {
     this.ws = null;
     this.connected = false;
     this.id = null;
+    this.lastPing = null;
     this.clearRemotes();
     this.status = 'offline';
     this.refreshPanel();
@@ -352,6 +365,7 @@ export class LanSync {
       case 'welcome':
         this.id = msg.id;
         this.connected = true;
+        this.link?.reset('Escolha qual aparelho vai receber a partida.');
         this.status = `conectado como ${this.name} (id ${msg.id})`;
         this.lastError = '';
         this.clearRemotes();
@@ -366,6 +380,12 @@ export class LanSync {
         break;
       case 'leave':
         this.removeRemote(msg.id);
+        break;
+      case 'rally':
+        this.receiveRally(msg.id);
+        break;
+      case 'golemHit':
+        this.receiveGolemHit(msg);
         break;
       case 'mapPing':
         this.showRemotePing(msg);
@@ -513,14 +533,53 @@ export class LanSync {
     }));
   }
 
+  rally() {
+    if (!this.connected || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.sendState();
+    this.ws.send(JSON.stringify({t:'rally'}));
+  }
+
+  receiveRally(id) {
+    const other = this.remotes.get(id);
+    const { player } = this.scene;
+    const now = Date.now();
+    if (!other || !player || this.scene.gameOver || this.scene.isUiPaused() || player.health <= 0 ||
+        other.hp <= 0 || now-other.lastSeen > 2000 || now-(other.lastRally ?? 0) < 20000 ||
+        Math.hypot(player.x-other.tx,player.y-other.ty)>240) return;
+    other.lastRally = now;
+    const amount = Math.min(12, player.maxHealth-player.health);
+    if (amount <= 0) return;
+    player.heal(amount);
+    this.scene.ui.showMessage(other.name+' • Grito de Fúria +'+Math.ceil(amount)+' de vida');
+  }
+
+  shareGolemHit(damage) {
+    if (!this.connected || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ t:'golemHit', amount:Math.round(damage) }));
+  }
+
+  receiveGolemHit({ id, amount }) {
+    const other = this.remotes.get(id);
+    const { player, boss } = this.scene;
+    if (!other || !boss?.active || boss.locked || boss.dead || this.scene.gameOver || this.scene.isUiPaused() ||
+        !Number.isInteger(amount) || amount < 1 || amount > 500 || other.hp <= 0 ||
+        Math.hypot(player.x - boss.x, player.y - boss.y) > 720 ||
+        Math.hypot(other.tx - boss.x, other.ty - boss.y) > 720 ||
+        Date.now() - (other.lastGolemHit ?? 0) < 90) return;
+    other.lastGolemHit = Date.now();
+    const defeated = boss.hit(amount, null, true);
+    this.scene.effects.spawnDamage(boss.x, boss.y - 45, amount, '#9addff');
+    if (defeated) this.scene.defeatBoss(boss);
+  }
+
   /** Envia uma marcação no mapa para os outros jogadores (tecla U no modo LAN). */
   sendMapPing() {
     const player = this.scene.player;
     if (!player || !this.connected || this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({
       t: 'mapPing',
-      x: Math.round(player.x),
-      y: Math.round(player.y),
+      x: Math.round(this.scene.waypoint?.x ?? player.x),
+      y: Math.round(this.scene.waypoint?.y ?? player.y),
       label: '📍'
     }));
     this.scene.ui?.showMessage('📍 Marcação enviada para os outros jogadores!');
@@ -531,6 +590,7 @@ export class LanSync {
     const x = Number(msg.x) || 0;
     const y = Number(msg.y) || 0;
     const label = String(msg.label ?? '📍').slice(0, 4);
+    this.lastPing = { x, y, until: Date.now() + 15000 };
     const text = this.scene.add.text(x, y - 30, label, {
       fontFamily: '"Press Start 2P"',
       fontSize: '16px'

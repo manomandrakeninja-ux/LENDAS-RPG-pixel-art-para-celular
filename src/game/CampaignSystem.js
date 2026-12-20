@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BUILDING_ORDER } from '../data/buildings.js';
 import {
+  CHAPTERS,
   DAILY_UNLOCK_MISSION,
   LORE,
   MISSIONS,
@@ -188,6 +189,7 @@ export class CampaignSystem {
         return entries.filter(([, site]) => site.kind === 'choice').map(([id]) => id);
       case 'gather':
       case 'deliver': {
+        if (mission.number === 1 && target === 'wood') return [];
         const givers = entries.filter(([, site]) => site.gives?.[target]);
         const near = givers.filter(([, site]) => [mission.region, 'acampamento'].includes(this.siteRegion(site)));
         return (near.length > 0 ? near : givers).map(([id]) => id);
@@ -423,7 +425,7 @@ export class CampaignSystem {
     this.ui.toast(`Nova missão: ${mission.title}`, 'gold');
     this.ui.dialogue(mission.npc, `Nova missão — ${mission.title}: ${mission.description}${mission.intro ? ` ${mission.intro}` : ''}`, [
       { label: 'ACEITAR', primary: true, action: () => this.accept(mission.id) },
-      { label: 'DEPOIS (L)', action: () => {} }
+      { label: this.scene.touch?.enabled ? 'DEPOIS' : 'DEPOIS (L)', action: () => {} }
     ]);
   }
 
@@ -435,6 +437,13 @@ export class CampaignSystem {
     const ctx = this.ctx;
     const player = this.scene.player;
     const candidates = [];
+    if (mission.number === 1 && !state.isComplete(mission, ctx) && !this.scene.regionWorld?.underground) {
+      for (const node of this.scene.world.resources) {
+        if (node.type === 'wood' && node.node?.active && !node.nightOnly) {
+          candidates.push({ name: 'Madeira', x: node.x, y: node.y });
+        }
+      }
+    }
     mission.objectives.forEach((objective, index) => {
       if (state.objectiveValue(mission, index, ctx) >= (objective.count ?? 1)) return;
       for (const id of this.sitesForObjective(mission, objective)) {
@@ -464,9 +473,7 @@ export class CampaignSystem {
   }
 
   chapterTitle(number) {
-    return ['O Viajante sem Memória', 'A Vila Começa a Viver', 'Ferro, Comércio e Muralhas', 'Os Mistérios da Floresta',
-      'O Reino Perdido', 'A Terra Congelada', 'O Deserto dos Ossos', 'A Guerra das Cinzas', 'A Montanha das Cinzas',
-      'O Destino de Eldoria'][number - 1] ?? '';
+    return CHAPTERS[number - 1]?.title ?? '';
   }
 
   applyRewards(rewards = {}) {
@@ -975,7 +982,7 @@ export class CampaignSystem {
 
   /** Virada do dia: diárias novas e um evento aleatório (tempestade, refugiado ou mercador). */
   onDayAdvance(day) {
-    if (this.state.refreshDaily(day)) this.ui.toast('Novas missões diárias no Diário (L).', 'gold');
+    if (this.state.refreshDaily(day)) this.ui.toast('Novas missões diárias no Diário.', 'gold');
     for (const id of Object.keys(this.eventSites)) delete this.eventSites[id];
     if (!this.state.dailiesUnlocked) {
       this.syncWorld();
@@ -1036,9 +1043,12 @@ export class CampaignSystem {
   mapPoints() {
     const tracked = this.state.tracked ? MISSIONS_BY_ID[this.state.tracked] : null;
     const trackedIds = new Set(tracked ? tracked.objectives.flatMap((objective) => this.sitesForObjective(tracked, objective)) : []);
-    return [...this.sites.values()]
+    const target = tracked?.number === 1 ? this.trackedTarget() : null;
+    const points = [...this.sites.values()]
       .filter((site) => site.def.kind !== 'assault')
       .map((site) => ({ x: site.def.x, y: site.def.y, name: site.def.name, tracked: trackedIds.has(site.id) }));
+    if (target) points.push({ ...target, tracked: true });
+    return points;
   }
 
   /** Chefe de missão mais próximo (para a barra de vida de chefe). */

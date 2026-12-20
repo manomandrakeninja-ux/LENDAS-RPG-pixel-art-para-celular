@@ -42,8 +42,13 @@ export class BackpackPanel {
     this.icon.src = textureUrl(scene, 'hud-backpack');
 
     this.filter = 'all';
-    // Itens fixados (★) ficam sempre no topo da lista — persistem neste aparelho.
-    this.pinned = new Set(JSON.parse(localStorage.getItem('lendas-pinned') ?? '[]'));
+    // Itens fixados (★) ficam sempre no topo da lista — persistem neste aparelho (seguro no modo privado iOS).
+    let initialPinned = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem('lendas-pinned') ?? '[]');
+      if (Array.isArray(parsed)) initialPinned = parsed;
+    } catch { /* modo privado / JSON inválido */ }
+    this.pinned = new Set(initialPinned);
     this.handleClick = (event) => {
       const pinButton = event.target.closest('button[data-bag="pin"]');
       if (pinButton) {
@@ -51,7 +56,7 @@ export class BackpackPanel {
         const type = pinButton.dataset.type;
         if (this.pinned.has(type)) this.pinned.delete(type);
         else this.pinned.add(type);
-        localStorage.setItem('lendas-pinned', JSON.stringify([...this.pinned]));
+        try { localStorage.setItem('lendas-pinned', JSON.stringify([...this.pinned])); } catch { /* ignora */ }
         this.lastKey = '';
         this.refresh();
         return;

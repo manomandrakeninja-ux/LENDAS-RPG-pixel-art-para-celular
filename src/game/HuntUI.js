@@ -105,6 +105,7 @@ export class HuntUI {
     }
     const target = this.navTarget();
     this.currentTarget = target;
+    this.arrow.classList.toggle('is-hunt', target?.kind === 'hunt');
     if (!target) {
       this.arrow.hidden = true;
       return;

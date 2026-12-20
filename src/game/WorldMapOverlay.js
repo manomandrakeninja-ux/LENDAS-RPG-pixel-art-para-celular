@@ -1,6 +1,6 @@
 import { WORLD } from './config.js';
 import { MAP_SCALE } from './MapRenderer.js';
-import { FAST_TRAVEL_COST, REGION_INFO, TREASURE_SPOTS, VILLAGES, WORLD_STRUCTURES } from '../data/worldRegions.js';
+import { FAST_TRAVEL_COST, REGION_CENTERS, REGION_INFO, regionAt, TREASURE_SPOTS, VILLAGES, WORLD_STRUCTURES } from '../data/worldRegions.js';
 import { WEATHER_ICONS, weatherAt } from '../data/weather.js';
 import { DUNGEON_CONFIG } from '../data/buildings.js';
 import { regionCardAt } from './RegionCard.js';
@@ -207,7 +207,9 @@ function drawMarker(context, marker, toX, toY, icons = {}) {
   context.restore();
 }
 
-const ZOOM_LEVELS = [1, 1.5, 2.2, 3.2];
+const ZOOM_LEVELS = [1, 1.5, 2.2, 3.2, 5, 8, 12];
+const ATLAS = { vale: WORLD.camp, ...REGION_CENTERS };
+const SHORT_NAMES = { vale:'Vila central', antiga:'Floresta', outono:'Bosque', brejo:'Brejo', gelo:'Picos', canion:'Cânion', areia:'Deserto', cristal:'Cristal', esmeralda:'Esmeralda', brumas:'Brumas', brasa:'Brasa' };
 
 export class WorldMapOverlay {
   constructor(scene) {
@@ -217,15 +219,27 @@ export class WorldMapOverlay {
     this.closeButton = document.getElementById('world-map-close');
     this.filtersBar = document.getElementById('world-map-filters');
     this.context = this.canvas.getContext('2d');
-    this.icons = loadMapIcons();
-    // Recarrega o mapa quando os ícones pintados chegarem (só na primeira abertura).
-    for (const image of Object.values(this.icons)) image.addEventListener?.('load', () => this.render(), { once: true });
+    // Ícones carregados sob demanda na primeira abertura do mapa (economia de RAM no boot iOS/mobile).
+    this.icons = null;
     this.isOpen = false;
     this.filters = { villages: true, structures: true, dungeons: true, quests: true };
     // Zoom e centro do mapa ficam salvos entre aberturas (localStorage).
     const savedView = this.loadView();
-    const isPortrait = typeof window !== 'undefined' && window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-    this.zoomIndex = savedView?.zoom ?? (isPortrait ? 1 : 0);
+    this.zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, Math.trunc(savedView?.zoom ?? 0)));
+    this.index = this.root.querySelector('.atlas-index');
+    this.index.innerHTML = Object.keys(ATLAS)
+      .sort((a,b) => REGION_INFO[a].levelRange[0] - REGION_INFO[b].levelRange[0])
+      .map(id => '<button type="button" data-region="'+id+'" style="--ink:'+REGION_INFO[id].color+'"><i></i><span>'+
+        (id === 'vale' ? 'Vila central' : REGION_INFO[id].name)+'</span><small>Nv. '+REGION_INFO[id].levels+'</small></button>').join('');
+    this.onIndex = event => {
+      const id = event.target.closest('[data-region]')?.dataset.region;
+      if (!id || !ATLAS[id]) return;
+      this.card.hidden = true;
+      this.centerOverride = { ...ATLAS[id] };
+      const index = {vale:5, brejo:4, antiga:2, areia:2, canion:2};
+      this.setZoom(index[id] ?? 3);
+    };
+    this.index.addEventListener('click', this.onIndex);
     this.savedCenter = savedView?.center ?? null;
     this.lastMarkerCounts = { camp: 0, structures: 0, chests: 0, strongEnemies: 0, player: 0 };
 
@@ -237,11 +251,16 @@ export class WorldMapOverlay {
     // Zoom: botões + e − ao lado do FECHAR e roda do mouse no mapa.
     this.zoomBar = document.getElementById('world-map-zoom') ?? this.createZoomBar();
     this.handleZoomClick = (event) => {
+      if (event.target.closest('[data-atlas-all]')) {
+        this.card.hidden = true;
+        this.setZoom(0);
+        return;
+      }
       if (event.target.closest('button[data-map-center]')) {
         this.scene.audio?.playClick?.();
+        this.card.hidden = true;
         this.centerOverride = null;
-        this.saveView();
-        this.render();
+        this.setZoom(Math.max(this.zoomIndex, 4));
         return;
       }
       const button = event.target.closest('button[data-zoom]');
@@ -262,6 +281,7 @@ export class WorldMapOverlay {
     this.handleTouchStart = (event) => {
       if (!this.isOpen || event.touches.length !== 2) return;
       const [a, b] = event.touches;
+      this.dragState = null;
       this.pinchStartDistance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
       this.pinchStartZoom = this.zoomIndex;
       this.pinchMoved = false;
@@ -289,6 +309,8 @@ export class WorldMapOverlay {
     this.handlePointerDown = (event) => {
       if (!this.isOpen || event.button === 2) return;
       if (this.pinchStartDistance > 0) return;
+      this.pinchMoved = false;
+      this.dragMoved = false;
       const view = this.view();
       if (view.width >= WORLD.width - 4 && view.height >= WORLD.height - 4) return;
       this.dragState = {
@@ -306,7 +328,7 @@ export class WorldMapOverlay {
       const dy = event.clientY - this.dragState.startY;
       if (!this.dragMoved && Math.hypot(dx, dy) < 8) return;
       this.dragMoved = true;
-      const rect = this.canvas.getBoundingClientRect();
+      const rect = this.canvasRect();
       if (!rect.width || !rect.height) return;
       const view = this.view();
       const worldDx = (dx / rect.width) * view.width;
@@ -353,7 +375,7 @@ export class WorldMapOverlay {
         this.dragMoved = false;
         return;
       }
-      const rect = this.canvas.getBoundingClientRect();
+      const rect = this.canvasRect();
       if (!rect.width) return;
       const view = this.view();
       const x = view.left + ((event.clientX - rect.left) / rect.width) * view.width;
@@ -383,6 +405,12 @@ export class WorldMapOverlay {
     this.canvas.addEventListener('click', this.handleCanvasClick);
     this.card.addEventListener('click', (event) => {
       if (event.target.closest('[data-card-close]')) this.card.hidden = true;
+      if (event.target.closest('[data-destination]')) {
+        this.scene.setWaypoint(event.target.closest('[data-destination]').dataset.destination === 'set' ? this.cardPoint : null);
+        this.card.hidden = true;
+        this.render();
+        return;
+      }
       const go = event.target.closest('[data-travel-go]');
       if (go && this.travelTarget) {
         const target = this.travelTarget;
@@ -401,13 +429,46 @@ export class WorldMapOverlay {
     this.canvas.addEventListener('touchmove', this.handleTouchMove, { passive: false });
     this.canvas.addEventListener('touchend', this.handleTouchEnd, { passive: false });
     this.canvas.addEventListener('touchcancel', this.handleTouchEnd, { passive: false });
+    scene.events?.once?.('shutdown', () => {
+      this.index.removeEventListener('click', this.onIndex);
+      this.closeButton.removeEventListener('click', this.handleClose);
+      this.zoomBar.removeEventListener('click', this.handleZoomClick);
+      this.filtersBar?.removeEventListener('click', this.handleFilterClick);
+      window.removeEventListener('resize', this.handleResize);
+      this.canvas.removeEventListener('click', this.handleCanvasClick);
+      this.canvas.removeEventListener('wheel', this.handleWheel);
+      this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+      window.removeEventListener('pointermove', this.handlePointerMove);
+      window.removeEventListener('pointerup', this.handlePointerUp);
+      window.removeEventListener('pointercancel', this.handlePointerUp);
+      this.canvas.removeEventListener('touchstart', this.handleTouchStart);
+      this.canvas.removeEventListener('touchmove', this.handleTouchMove);
+      this.canvas.removeEventListener('touchend', this.handleTouchEnd);
+      this.canvas.removeEventListener('touchcancel', this.handleTouchEnd);
+      this.card?.remove();
+      if (this.burnt) {
+        this.burnt.width = 0;
+        this.burnt.height = 0;
+        this.burnt = null;
+      }
+      this.root.hidden = true;
+    });
+  }
+
+  ensureIcons() {
+    if (this.icons) return this.icons;
+    this.icons = loadMapIcons();
+    for (const image of Object.values(this.icons)) {
+      image.addEventListener?.('load', () => { if (this.isOpen) this.render(); }, { once: true });
+    }
+    return this.icons;
   }
 
   createZoomBar() {
     const bar = document.createElement('div');
     bar.id = 'world-map-zoom';
     bar.className = 'world-map__zoom';
-    bar.innerHTML = '<button type="button" data-map-center aria-label="Centralizar no herói" title="Centralizar no herói">⌖</button><button type="button" data-zoom="-1" aria-label="Afastar">−</button><button type="button" data-zoom="1" aria-label="Aproximar">+</button>';
+    bar.innerHTML = '<button type="button" data-atlas-all aria-label="Ver mundo inteiro">MUNDO</button><button type="button" data-map-center aria-label="Centralizar no herói" title="Centralizar no herói">⌖</button><button type="button" data-zoom="-1" aria-label="Afastar">−</button><button type="button" data-zoom="1" aria-label="Aproximar">+</button>';
     this.closeButton.before(bar);
     return bar;
   }
@@ -420,23 +481,24 @@ export class WorldMapOverlay {
     this.render();
   }
 
-  /** Persiste zoom + centro do mapa (localStorage 'lendas-map-view'). */
+  /** Persiste zoom + centro do mapa (localStorage 'lendas-map-view-central'). */
   saveView() {
     try {
       const view = this.view();
-      localStorage.setItem('lendas-map-view', JSON.stringify({
+      this.savedCenter = { x: view.left + view.width / 2, y: view.top + view.height / 2 };
+      localStorage.setItem('lendas-map-view-central', JSON.stringify({
         zoom: this.zoomIndex,
-        center: { x: view.left + view.width / 2, y: view.top + view.height / 2 }
+        center: this.savedCenter
       }));
     } catch { /* modo privado: ignora */ }
   }
 
   loadView() {
     try {
-      const raw = localStorage.getItem('lendas-map-view');
+      const raw = localStorage.getItem('lendas-map-view-central');
       if (!raw) return null;
       const view = JSON.parse(raw);
-      if (!Number.isFinite(view?.zoom) || !view?.center) return null;
+      if (!Number.isFinite(view?.zoom) || !Number.isFinite(view?.center?.x) || !Number.isFinite(view?.center?.y)) return null;
       return view;
     } catch { return null; }
   }
@@ -451,9 +513,10 @@ export class WorldMapOverlay {
     // Raio de tolerance: ~22 px na tela, convertido para coordenadas do mundo.
     const radius = 22 * (view.width / Math.max(1, rect.width));
     const camp = { x: WORLD.camp.x, y: WORLD.camp.y + 85 };
-    if (this.isExplored(camp.x, camp.y) && Math.hypot(x - camp.x, y - camp.y) < Math.max(radius, 240)) {
-      return { type: 'camp', name: 'Acampamento', cost: 0 };
+    if (this.isExplored(camp.x, camp.y) && Math.hypot(x - camp.x, y - camp.y) < Math.max(radius, 90)) {
+      return { type: 'camp', name: 'Vila central', cost: 0 };
     }
+    if (!this.filters.dungeons) return null;
     let best = null;
     let bestDistance = radius;
     for (const feature of this.scene.regionWorld?.features ?? []) {
@@ -473,6 +536,17 @@ export class WorldMapOverlay {
     return best;
   }
 
+  showDestinationActions(point) {
+    this.cardPoint = point;
+    const actions = document.createElement('div');
+    actions.className = 'region-card__actions';
+    actions.innerHTML = '<button type="button" data-destination="set">Marcar destino</button>' +
+      (this.scene.waypoint ? '<button type="button" data-destination="clear">Limpar destino</button>' : '');
+    this.card.append(actions);
+    this.card.hidden = false;
+    this.card.scrollTop = 0;
+  }
+
   /** Card de viagem rápida: mostra o destino e o custo, com botão VIAJAR. */
   showTravelCard(target) {
     this.travelTarget = target;
@@ -488,7 +562,7 @@ export class WorldMapOverlay {
         <button type="button" data-travel-go ${canAfford ? '' : 'disabled'}>VIAJAR</button>
         <button type="button" data-card-close>FICAR</button>
       </div>`;
-    this.card.hidden = false;
+    this.showDestinationActions(target.feature ?? WORLD.camp);
   }
 
   /** Mostra o cartão da região do ponto (x, y) do mundo; sem região (mar), esconde. */
@@ -516,7 +590,7 @@ export class WorldMapOverlay {
       <p><strong>Torre:</strong> ${list(card.towers ?? [])}</p>
       ${card.invasion ? '<p class="region-card__invasion"><strong>INVASÃO!</strong> Invasores de aura laranja nesta região.</p>' : ''}
       <p><strong>Portos:</strong> ${list(card.docks)}</p>`;
-    this.card.hidden = false;
+    this.showDestinationActions({x,y});
     return card;
   }
 
@@ -555,25 +629,20 @@ export class WorldMapOverlay {
       <p><strong>Bioma:</strong> ${region?.name ?? item.region}${region?.levels && region.levels !== '-' ? ` (Nv ${region.levels})` : ''}</p>
       <p>${desc}</p>
       <p><strong>Estado:</strong> ${explored ? 'Explorado' : 'Rumor de cartógrafo — explore para descobrir'}</p>`;
-    this.card.hidden = false;
+    this.showDestinationActions(item);
   }
 
-  /** Sincroniza a resolução do canvas com a proporção real da janela (elimina faixas pretas no celular!). */
-  syncCanvasSize() {
-    if (!this.canvas) return;
+  canvasRect() {
     const rect = this.canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const aspect = rect.width / rect.height;
-    const maxDim = window.innerWidth <= 600 ? 720 : 1040;
-    let w;
-    let h;
-    if (aspect >= 1) {
-      w = Math.round(Math.min(maxDim, Math.max(480, rect.width)));
-      h = Math.max(320, Math.round(w / aspect));
-    } else {
-      h = Math.round(Math.min(maxDim, Math.max(480, rect.height)));
-      w = Math.max(320, Math.round(h * aspect));
-    }
+    return { left: rect.left + this.canvas.clientLeft, top: rect.top + this.canvas.clientTop,
+      width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+  }
+
+  syncCanvasSize() {
+    const {width,height} = this.canvasRect();
+    if (!width || !height) return;
+    const w = Math.min(1440, Math.max(800, Math.round(width / 4) * 4));
+    const h = w * 3 / 4;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -582,11 +651,12 @@ export class WorldMapOverlay {
   }
 
   open() {
+    if (this.scene.training) this.scene.training.map = true;
     this.isOpen = true;
     this.root.hidden = false;
+    this.ensureIcons();
     this.scene.audio?.playMenuOpen?.();
-    const isPortrait = typeof window !== 'undefined' && window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-    if (isPortrait && this.zoomIndex === 0 && !this.savedCenter) this.zoomIndex = 1;
+    this.dragMoved = false;
     this.canvas?.classList.toggle('is-zoomed', this.zoomIndex > 0);
     // Reabre no zoom/centro da última vez (salvo em localStorage); se o jogador andou muito
     // desde então, volta a centrar nele.
@@ -606,6 +676,19 @@ export class WorldMapOverlay {
     this.target = null;
     this.travelTarget = null;
     this.saveView();
+    // No celular/iPhone libera os canvases grandes do mapa ao fechar para manter a RAM sob controle.
+    const isCompactMemory = typeof window !== 'undefined' && (
+      window.innerWidth <= 900 ||
+      (typeof navigator !== 'undefined' && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1))
+    );
+    if (isCompactMemory) {
+      if (this.burnt) {
+        this.burnt.width = 0;
+        this.burnt.height = 0;
+        this.burnt = null;
+      }
+      this.scene.ui?.mapRenderer?.releaseWorldMapCanvases?.();
+    }
   }
 
   /** Abre o mapa inteiro com um alfinete num ponto (fonte de um item, por exemplo). */
@@ -661,25 +744,11 @@ export class WorldMapOverlay {
     return cave ? { x: cave.x, y: cave.y } : player;
   }
 
-  /** Área do mundo visível respeitando a proporção real do canvas (1:1 sem distorção nem faixas pretas). */
+  // A folha usa a mesma proporção 4:3 da superfície, inclusive no celular.
   view() {
     const zoom = ZOOM_LEVELS[this.zoomIndex] ?? 1;
-    const cw = Math.max(1, this.canvas?.width || 960);
-    const ch = Math.max(1, this.canvas?.height || 720);
-    const canvasAspect = cw / ch;
-    const worldAspect = WORLD.width / WORLD.height;
-    let baseW = WORLD.width;
-    let baseH = WORLD.height;
-    if (canvasAspect < worldAspect) {
-      // Tela em pé (celular): enquadra a altura do mundo e recorta a largura sem letterboxing preto.
-      baseH = WORLD.height;
-      baseW = WORLD.height * canvasAspect;
-    } else if (canvasAspect > worldAspect) {
-      baseW = WORLD.width;
-      baseH = WORLD.width / canvasAspect;
-    }
-    const width = Math.min(WORLD.width, baseW / zoom);
-    const height = Math.min(WORLD.height, baseH / zoom);
+    const width = WORLD.width / zoom;
+    const height = WORLD.height / zoom;
     const anchor = this.centerOverride ?? this.surfacePlayer() ?? WORLD.camp;
     const left = Math.max(0, Math.min(WORLD.width - width, anchor.x - width / 2));
     const top = Math.max(0, Math.min(WORLD.height - height, anchor.y - height / 2));
@@ -688,11 +757,20 @@ export class WorldMapOverlay {
 
   render() {
     if (!this.isOpen) return;
+    this.ensureIcons();
     const context = this.context;
     const width = this.canvas.width;
     const height = this.canvas.height;
     const view = this.view();
     const scale = width / view.width;
+    const overview = view.zoom === 1;
+    const local = view.zoom >= 3.2;
+    const center = regionAt(view.left + view.width / 2, view.top + view.height / 2);
+    for (const button of this.index.children) {
+      const selected = !overview && button.dataset.region === center;
+      if (button.classList.contains('selected') !== selected) button.classList.toggle('selected', selected);
+    }
+    this.zoomBar.querySelector('[data-atlas-all]').classList.toggle('selected',overview);
     const toX = (x) => (x - view.left) * scale;
     const toY = (y) => (y - view.top) * scale;
     const renderer = this.scene.ui?.mapRenderer;
@@ -711,8 +789,10 @@ export class WorldMapOverlay {
       );
       crop(renderer.terrain);
       renderer.drawCamp(context, toX, toY, scale);
-      renderer.drawNpcs(context, toX, toY, Math.max(3, 4 * view.zoom));
+      if (local) renderer.drawNpcs(context, toX, toY, 4);
+      context.globalAlpha = overview ? 0.58 : 0.88;
       crop(renderer.fog);
+      context.globalAlpha = 1;
     }
 
     // Locais do mundo grande já explorados: cavernas, torres e portos com ícones pintados.
@@ -732,6 +812,7 @@ export class WorldMapOverlay {
       }
     }
 
+    if (!overview) {
     // Grade com coordenadas (A–T, 1–15) a tinta sépia, para orientar o jogador.
     context.strokeStyle = 'rgba(74, 52, 36, 0.14)';
     context.lineWidth = 1;
@@ -760,6 +841,7 @@ export class WorldMapOverlay {
       if (row < GRID_ROWS) context.fillText(String(row + 1), 16, toY((row + 0.5) * cellY) + 4);
     }
 
+    }
     // Controlador AABB de anti-sobreposição: reserva rosa-dos-ventos e barra de escala primeiro.
     const reserveLabel = createLabelPlacer(width, height);
     const compassMargin = width < 500 ? 48 : 66;
@@ -770,9 +852,39 @@ export class WorldMapOverlay {
     const activeFilterCount = Object.values(this.filters).filter(Boolean).length;
     const focusedFilter = activeFilterCount <= 2;
     const zoomedLabels = view.zoom >= 1.3;
+    const centerX = toX(WORLD.camp.x), centerY = toY(WORLD.camp.y);
+    if (overview) {
+      const mobile = this.canvas.clientWidth < 600;
+      const fontSize = mobile ? 22 : 17;
+      const centers = {
+        outono:[.207,.136], gelo:[.507,.116], cristal:[.815,.162],
+        brejo:[.09,.363], antiga:[.29,.385], vale:[.50,.441],
+        canion:[.65,.405], areia:[.85,.418],
+        esmeralda:[.18,.852], brumas:[.50,.852], brasa:[.825,.852]
+      };
+      context.save();
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.lineJoin = 'round';
+      for (const [key,[u,v]] of Object.entries(centers)) {
+        const title = mobile || key === 'vale' ? SHORT_NAMES[key] : REGION_INFO[key].name;
+        const x = u * width, y = v * height;
+        const max = width * (key === 'canion' || key === 'brejo' ? .15 : .225);
+        context.font = 'bold '+fontSize+'px Georgia, serif';
+        context.strokeStyle = '#f4e4bc';
+        context.lineWidth = 4;
+        context.fillStyle = '#352119';
+        context.strokeText(title.toUpperCase(),x,y,max);
+        context.fillText(title.toUpperCase(),x,y,max);
+        reserveLabel(x,y,Math.min(max,context.measureText(title.toUpperCase()).width),fontSize,4);
+      }
+      context.restore();
+    } else {
+      drawMapPill(context, 'VILA CENTRAL', centerX, centerY - 36, {fontSize:10,reserve:reserveLabel});
+    }
     context.textAlign = 'center';
     const regionList = [...(renderer?.regionLabels() ?? [])].sort((a, b) => (a.sub ? 1 : 0) - (b.sub ? 1 : 0));
-    for (const region of regionList) {
+    for (const region of overview ? [] : regionList) {
       const rx = toX(region.x);
       const ry = toY(region.y);
       if (rx < -120 || rx > width + 120 || ry < -40 || ry > height + 40) continue;
@@ -801,7 +913,7 @@ export class WorldMapOverlay {
       context.restore();
     }
     // Baús de tesouro: só aparecem no mapa depois que a área foi explorada.
-    if (renderer) {
+    if (renderer && !overview) {
       for (const spot of TREASURE_SPOTS) {
         if (!renderer.isExplored(spot.x, spot.y)) continue;
         const bx = toX(spot.x);
@@ -823,7 +935,8 @@ export class WorldMapOverlay {
         const iconKey = STRUCTURE_ICON_KEY[s.kind] ?? 'castle';
         context.save();
         if (!explored) context.globalAlpha = 0.65;
-        const iconPx = view.zoom >= 1.5 ? 28 : 22;
+        const iconPx = overview ? 14 : 26;
+        if (overview && !reserveLabel(sx, sy - 4, iconPx, iconPx, 1)) { context.restore(); continue; }
         if (!drawIcon(context, this.icons[iconKey], sx, sy - 4, 1, iconPx)) {
           context.fillStyle = '#c9a76b';
           context.fillRect(sx - 5, sy - 5, 10, 10);
@@ -849,12 +962,13 @@ export class WorldMapOverlay {
         const explored = !renderer || renderer.isExplored(village.x, village.y);
         context.save();
         if (!explored) context.globalAlpha = 0.68;
-        const iconPx = view.zoom >= 1.5 ? 26 : 20;
+        const iconPx = overview ? 15 : 24;
+        if (overview && !reserveLabel(vx, vy - 3, iconPx, iconPx, 1)) { context.restore(); continue; }
         if (!drawIcon(context, this.icons.village, vx, vy - 3, 1, iconPx)) {
           context.fillStyle = '#8a5a2a';
           context.fillRect(vx - 4, vy - 4, 8, 7);
         }
-        const showPill = zoomedLabels || focusedFilter || village.id === 'vila-vale';
+        const showPill = zoomedLabels || focusedFilter;
         if (showPill) {
           drawMapPill(context, village.name.toUpperCase(), vx, vy + iconPx * 0.5 + 3, {
             color: explored ? '#9ef5b8' : '#cbbd9c',
@@ -878,13 +992,13 @@ export class WorldMapOverlay {
       curiosities: this.scene.curiosities?.mapMarkers?.() ?? []
     });
     drawMarker(context, markers.camp, toX, toY, this.icons);
-    if (markers.mine) drawMarker(context, markers.mine, toX, toY, this.icons);
-    if (markers.dungeon) drawMarker(context, markers.dungeon, toX, toY, this.icons);
-    markers.structures.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
-    markers.chests.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
-    markers.strongEnemies.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
-    markers.waylights.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
-    markers.curiosities.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
+    if (local && markers.mine) drawMarker(context, markers.mine, toX, toY, this.icons);
+    if (local && markers.dungeon) drawMarker(context, markers.dungeon, toX, toY, this.icons);
+    if (local) markers.structures.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
+    if (local) markers.chests.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
+    if (!overview) markers.strongEnemies.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
+    if (!overview) markers.waylights.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
+    if (!overview) markers.curiosities.forEach((marker) => drawMarker(context, marker, toX, toY, this.icons));
     const invasion = this.scene.invasion;
     let invasionMarkers = 0;
     if (invasion?.active) {
@@ -925,7 +1039,7 @@ export class WorldMapOverlay {
       }
     }
     if (this.filters.quests) {
-      renderer?.drawQuestSites(context, toX, toY, { labels: true, size: 7, reserve: reserveLabel });
+      renderer?.drawQuestSites(context, toX, toY, { labels: local, size: overview ? 4 : 7, reserve: reserveLabel });
     }
     if (markers.player) {
       const px = toX(markers.player.x);
@@ -943,6 +1057,29 @@ export class WorldMapOverlay {
       else drawMarker(context, markers.player, toX, toY);
     }
 
+    const lan = this.scene.lan;
+    if (lan?.connected) {
+      context.save();
+      context.strokeStyle = '#132e42';
+      context.lineWidth = 2;
+      context.fillStyle = '#71e6ff';
+      for (const remote of lan.remotes.values()) {
+        const x = toX(remote.tx), y = toY(remote.ty);
+        context.beginPath();
+        context.arc(x, y, 6, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+        if (!overview) drawMapPill(context, remote.name, x, y - 18);
+      }
+      if (lan.lastPing?.until > Date.now()) {
+        context.strokeStyle = '#74eaff';
+        context.lineWidth = 4;
+        context.beginPath();
+        context.arc(toX(lan.lastPing.x), toY(lan.lastPing.y), 14, 0, Math.PI * 2);
+        context.stroke();
+      }
+      context.restore();
+    }
     this.drawTarget(context, toX, toY);
     // Waypoint personalizado (Shift+clique): X verde pulsante.
     const waypoint = this.scene.waypoint;
@@ -965,7 +1102,7 @@ export class WorldMapOverlay {
     if (!this.burnt || this.burnt.width !== width || this.burnt.height !== height) this.burnt = paintBurntEdge(width, height);
     context.drawImage(this.burnt, 0, 0);
     this.drawCompass(context, width - compassMargin, compassMargin + 4, width < 500 ? 52 : 68);
-    this.drawScaleBar(context, width < 500 ? 22 : 38, height - (width < 500 ? 28 : 38), scale, width < 500);
+    if (!overview) this.drawScaleBar(context, width < 500 ? 22 : 38, height - (width < 500 ? 28 : 38), scale, width < 500);
     context.restore();
 
     this.lastMarkerCounts = {
@@ -1069,6 +1206,7 @@ export class WorldMapOverlay {
   }
 
   destroy() {
+    this.index.removeEventListener('click', this.onIndex);
     this.closeButton.removeEventListener('click', this.handleClose);
     this.zoomBar?.removeEventListener('click', this.handleZoomClick);
     this.filtersBar?.removeEventListener('click', this.handleFilterClick);

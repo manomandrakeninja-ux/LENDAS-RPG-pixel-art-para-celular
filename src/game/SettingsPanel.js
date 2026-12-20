@@ -28,6 +28,60 @@ function gearIconUrl() {
 }
 
 const RENDER_MODE_KEY = 'lendas-render-mode';
+const GFX_QUALITY_KEY = 'lendas-gfx-quality';
+
+function detectMobileDevice() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent ?? '') || (navigator.maxTouchPoints ?? 0) > 1;
+}
+
+function parseGfxQualityUrl(search = window.location?.search ?? '') {
+  const params = new URLSearchParams(search);
+  const q = (params.get('gfx') ?? params.get('quality'))?.toLowerCase();
+  if (q === 'auto' || q === 'aaa' || q === 'low') return q;
+  return null;
+}
+
+function loadGfxQuality() {
+  const fromUrl = parseGfxQualityUrl();
+  if (fromUrl) return fromUrl;
+  try {
+    const saved = window.localStorage?.getItem(GFX_QUALITY_KEY);
+    if (saved === 'auto' || saved === 'aaa' || saved === 'low') return saved;
+  } catch { /* modo privado / sem storage */ }
+  return 'auto';
+}
+
+function saveGfxQuality(quality) {
+  const normalized = quality === 'aaa' || quality === 'low' ? quality : 'auto';
+  try {
+    window.localStorage?.setItem(GFX_QUALITY_KEY, normalized);
+  } catch { /* modo privado / sem storage */ }
+  return normalized;
+}
+
+function effectiveGfxQuality(quality) {
+  if (quality === 'aaa' || quality === 'low') return quality;
+  return detectMobileDevice() ? 'low' : 'aaa';
+}
+
+async function copyTextToClipboard(text, fallbackInput = null) {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fallback abaixo */ }
+  try {
+    if (fallbackInput) {
+      fallbackInput.focus({ preventScroll: true });
+      fallbackInput.select();
+      fallbackInput.setSelectionRange?.(0, text.length);
+      return Boolean(document.execCommand?.('copy'));
+    }
+  } catch { /* sem permissão */ }
+  return false;
+}
 
 function parseRenderModeUrl(search = window.location?.search ?? '') {
   const params = new URLSearchParams(search);
@@ -60,6 +114,7 @@ function saveRenderMode(mode) {
 const OPTIONS = {
   interface: [['auto', 'Automática'], ['pc', 'Computador'], ['mobile', 'Celular']],
   renderMode: [['3d', '3D (HD-2D)'], ['2d', '2D Clássico']],
+  gfxQuality: [['auto', 'Automática'], ['aaa', 'AAA (Ultra 3D)'], ['low', 'Leve (Celular/iPhone)']],
   sound: [[true, 'Ligado'], [false, 'Desligado']],
   music: [[true, 'Ligada'], [false, 'Desligada']],
   shake: [[true, 'Ligado'], [false, 'Desligado']],
@@ -81,6 +136,7 @@ export class SettingsPanel {
     this.scene = scene;
     this.settings = loadSettings();
     this.renderMode = this.scene.getRenderMode?.() ?? loadRenderMode();
+    this.gfxQuality = this.scene.getGfxQuality?.() ?? loadGfxQuality();
     this.keybinds = loadKeybinds();
     this.listening = null;
     this.keyMessage = '';
@@ -132,6 +188,10 @@ export class SettingsPanel {
       this.scene.audio?.playClick?.();
       const { settings: action, value } = button.dataset;
       if (action === 'close') this.close();
+      else if (action === 'layout') {
+        this.close();
+        this.scene.touch.layout.edit();
+      }
       else if (action === 'restart') {
         this.confirmRestart = true;
         this.render();
@@ -140,6 +200,8 @@ export class SettingsPanel {
         this.render();
       } else if (action === 'restart-confirm') this.scene.restartFromScratch();
       else if (action === 'backup-export') this.backupExport(false);
+      else if (action === 'backup-copy') this.backupCopy();
+      else if (action === 'backup-paste') this.backupPaste();
       else if (action === 'backup-file') this.backupExport(true);
       else if (action === 'backup-import') this.backupImport(this.root.querySelector('[data-backup-text]')?.value);
       else if (action === 'backup-pick') this.root.querySelector('[data-backup-file]')?.click();
@@ -153,6 +215,8 @@ export class SettingsPanel {
       } else if (action === 'fullscreen') this.scene.touch?.toggleFullscreen();
       else if (action === 'renderMode') {
         this.setRenderMode(value);
+      } else if (action === 'gfxQuality') {
+        this.setGfxQuality(value);
       } else if (action === 'camera-rotate') {
         window.dispatchEvent(new CustomEvent('lendas:camera-rotate', { detail: { deg: Number(value) || 0 } }));
         this.render();
@@ -215,13 +279,24 @@ export class SettingsPanel {
       this.renderMode = mode;
       if (this.isOpen) this.render();
     };
+    this.handleGfxQuality = (event) => {
+      const quality = event?.detail?.quality;
+      if (quality !== 'auto' && quality !== 'aaa' && quality !== 'low') return;
+      if (this.gfxQuality === quality) return;
+      this.gfxQuality = quality;
+      if (this.isOpen) this.render();
+    };
     this.root.addEventListener('click', this.handleClick);
     this.root.addEventListener('change', this.handleChange);
     window.addEventListener('keydown', this.handleKey, true);
     window.addEventListener('lendas:render-mode', this.handleRenderMode);
+    window.addEventListener('lendas:render-mode-changed', this.handleRenderMode);
+    window.addEventListener('lendas:gfx-quality', this.handleGfxQuality);
     scene.events.once('shutdown', () => {
       window.removeEventListener('keydown', this.handleKey, true);
       window.removeEventListener('lendas:render-mode', this.handleRenderMode);
+      window.removeEventListener('lendas:render-mode-changed', this.handleRenderMode);
+      window.removeEventListener('lendas:gfx-quality', this.handleGfxQuality);
       this.button.remove();
       this.root.remove();
     });
@@ -255,6 +330,16 @@ export class SettingsPanel {
     this.renderMode = next;
     this.scene.setRenderMode?.(next);
     window.dispatchEvent(new CustomEvent('lendas:render-mode', { detail: { mode: next } }));
+    this.render();
+  }
+
+  setGfxQuality(quality) {
+    const next = saveGfxQuality(quality);
+    const effective = effectiveGfxQuality(next);
+    this.gfxQuality = next;
+    this.scene.setGfxQuality?.(next);
+    this.scene.world3d?.setQuality?.(next);
+    window.dispatchEvent(new CustomEvent('lendas:gfx-quality', { detail: { quality: next, effective } }));
     this.render();
   }
 
@@ -307,7 +392,11 @@ export class SettingsPanel {
   }
 
   choiceRow(key, title, description) {
-    const current = key === 'renderMode' ? this.renderMode : this.settings[key];
+    const current = key === 'renderMode'
+      ? this.renderMode
+      : key === 'gfxQuality'
+        ? this.gfxQuality
+        : this.settings[key];
     const buttons = OPTIONS[key].map(([value, label]) => {
       const active = current === value;
       return `<button type="button" data-settings="${key}" data-value="${value}" aria-pressed="${active}" class="${active ? 'is-active' : ''}">${label}</button>`;
@@ -362,14 +451,21 @@ export class SettingsPanel {
 
   async backupExport(asFile) {
     try {
+      // Garante que o progresso mais recente esteja gravado antes de exportar.
+      this.scene?.save?.();
       this.backupText = await exportSaveCode();
-      this.backupMsg = 'Código gerado. Copie e guarde em lugar seguro.';
       if (asFile) {
         const url = URL.createObjectURL(new Blob([this.backupText], { type: 'text/plain' }));
         const a = Object.assign(document.createElement('a'), { href: url, download: 'lendas-backup.txt' });
         a.click();
         URL.revokeObjectURL(url);
         this.backupMsg = 'Arquivo lendas-backup.txt baixado.';
+      } else {
+        this.render();
+        const copied = await copyTextToClipboard(this.backupText, this.root.querySelector('[data-backup-text]'));
+        this.backupMsg = copied
+          ? 'Código copiado! Cole no outro aparelho (PC ou celular) e toque em IMPORTAR CÓDIGO.'
+          : 'Código gerado. Selecione, copie e cole no outro aparelho.';
       }
     } catch (error) {
       this.backupMsg = error.message;
@@ -377,12 +473,43 @@ export class SettingsPanel {
     this.render();
   }
 
-  async backupImport(code) {
-    this.backupText = code ?? '';
+  async backupCopy() {
+    const area = this.root.querySelector('[data-backup-text]');
+    const text = (area?.value ?? this.backupText ?? '').trim();
+    if (!text) {
+      await this.backupExport(false);
+      return;
+    }
+    this.backupText = text;
+    const copied = await copyTextToClipboard(text, area);
+    this.backupMsg = copied
+      ? 'Código copiado para a área de transferência!'
+      : 'Toque na caixa acima e copie o código manualmente.';
+    this.render();
+  }
+
+  async backupPaste() {
     try {
-      await importSaveCode(code);
+      const text = await navigator?.clipboard?.readText?.();
+      if (!text) {
+        this.backupMsg = 'Área de transferência vazia. Cole o código manualmente na caixa acima.';
+      } else {
+        this.backupText = text.trim();
+        this.backupMsg = 'Código colado! Confira e toque em IMPORTAR CÓDIGO.';
+      }
+    } catch {
+      this.backupMsg = 'Sem permissão para colar automático — segure na caixa acima e escolha Colar.';
+    }
+    this.render();
+  }
+
+  async backupImport(code) {
+    const trimmed = String(code ?? '').trim();
+    this.backupText = trimmed;
+    try {
+      await importSaveCode(trimmed);
       if (this.scene) this.scene.skipSave = true;
-      this.backupMsg = 'Backup importado! Recarregando...';
+      this.backupMsg = 'Save importado com sucesso! Recarregando...';
       this.render();
       setTimeout(() => window.location.reload(), 600);
     } catch (error) {
@@ -394,16 +521,18 @@ export class SettingsPanel {
   backupSection() {
     const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     return `
-      <div class="settings-panel__row">
-        <h3>Backup do save</h3>
-        <p>Gere um código (ou arquivo) para guardar seu progresso. Para restaurar, cole o código e importe: isso substitui o save atual.</p>
-        <textarea data-backup-text rows="3" style="width:100%" placeholder="Código LENDAS1:...">${esc(this.backupText ?? '')}</textarea>
+      <div class="settings-panel__row" data-save-transfer>
+        <h3>Transferir Save (PC ↔ Celular)</h3>
+        <p>Exporte um código compactado do seu save (copia automaticamente) para continuar no PC ou celular. Ao importar, o save atual é substituído após validação.</p>
+        <textarea data-backup-text rows="3" style="width:100%" placeholder="Cole aqui o código LENDAS1:...">${esc(this.backupText ?? '')}</textarea>
         <p class="settings-panel__keymsg">${esc(this.backupMsg ?? '')}</p>
         <div class="settings-panel__choices">
-          <button type="button" data-settings="backup-export">GERAR CÓDIGO</button>
+          <button type="button" data-settings="backup-export">EXPORTAR CÓDIGO</button>
+          <button type="button" data-settings="backup-copy">COPIAR CÓDIGO</button>
+          <button type="button" data-settings="backup-paste">COLAR</button>
+          <button type="button" data-settings="backup-import">IMPORTAR CÓDIGO</button>
           <button type="button" data-settings="backup-file">BAIXAR ARQUIVO</button>
           <button type="button" data-settings="backup-pick">IMPORTAR ARQUIVO</button>
-          <button type="button" data-settings="backup-import">IMPORTAR CÓDIGO</button>
         </div>
         <input type="file" data-backup-file accept=".txt,text/plain" hidden>
       </div>`;
@@ -427,11 +556,16 @@ export class SettingsPanel {
     const touch = this.scene.touch?.enabled;
     const forcedByUrl = /[?&](toque|touch)=/.test(window.location.search);
     const forcedRenderUrl = parseRenderModeUrl();
+    const forcedGfxUrl = parseGfxQualityUrl();
     const sceneMode = this.scene.getRenderMode?.();
     if (sceneMode === '2d' || sceneMode === '3d') this.renderMode = sceneMode;
+    const sceneGfx = this.scene.getGfxQuality?.();
+    if (sceneGfx === 'auto' || sceneGfx === 'aaa' || sceneGfx === 'low') this.gfxQuality = sceneGfx;
+    const effGfx = effectiveGfxQuality(this.gfxQuality);
     this.body.innerHTML = `
       ${this.choiceRow('interface', 'Interface', `Agora: ${touch ? 'celular (controles de toque)' : 'computador (teclado e mouse)'}.${forcedByUrl ? ' O endereço da página está forçando um modo.' : ''}`)}
       ${this.choiceRow('renderMode', 'Modo de Visão', `3D (HD-2D): terreno com relevo, sombras e câmera giratória 360°. 2D Clássico: visão superior leve.${forcedRenderUrl ? ' O endereço da página está forçando um modo inicial.' : ''}`)}
+      ${this.choiceRow('gfxQuality', 'Qualidade Gráfica', `Automática usa AAA no PC e Leve no celular/iPhone. Agora: ${effGfx === 'aaa' ? 'AAA (Ultra 3D)' : 'Leve (Celular/iPhone)'}.${forcedGfxUrl ? ' O endereço da página está forçando esta qualidade.' : ''}`)}
       ${this.choiceRow('zoom', 'Zoom da câmera', 'Longe mostra mais mapa e deixa os personagens menores.')}
       <div class="settings-panel__row">
         <h3>Ângulo da câmera</h3>
@@ -460,7 +594,7 @@ export class SettingsPanel {
       ${this.choiceRow('labels', 'Nomes dos prédios', 'Automático: só aparecem perto do personagem.')}
       ${this.choiceRow('stickSize', 'Tamanho do joystick', 'Controles de toque.')}
       ${this.choiceRow('stickSide', 'Lado do joystick', 'Os botões de ação ficam do outro lado.')}
-      ${touch ? '' : this.keysSection()}
+      ${touch ? '<div class="settings-panel__row settings-panel__actions"><button type="button" data-settings="layout">MOVER BOTÕES</button></div>' : this.keysSection()}
       <div class="settings-panel__row settings-panel__actions">
         <button type="button" data-settings="fullscreen">TELA CHEIA</button>
         <button type="button" data-settings="save">SALVAR AGORA</button>

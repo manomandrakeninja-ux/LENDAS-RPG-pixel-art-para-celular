@@ -17,6 +17,7 @@ const userDataDir = path.join(root, '.tmp', 'economy-chrome-profile-' + process.
 const screenshotPath = path.join(capturesDir, 'economy-runtime-check.png');
 try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 fs.mkdirSync(userDataDir, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
 fs.mkdirSync(capturesDir, { recursive: true });
 
 const browser = spawn(chrome, [

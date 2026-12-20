@@ -3,7 +3,7 @@
 // Lógica pura (roda no Node); a cena só cria os monstros, mostra o aviso e marca o mapa.
 // Os ataques ao acampamento continuam em RaidDirector.
 import { ENEMY_TYPES } from '../data/enemies.js';
-import { REGION_CENTERS, REGION_INFO, REGION_SPAWNS } from '../data/worldRegions.js';
+import { CAMP_POINT, REGION_CENTERS, REGION_INFO, REGION_SPAWNS } from '../data/worldRegions.js';
 
 export const INVASION_CONFIG = Object.freeze({
   minGapDays: 2,
@@ -19,7 +19,7 @@ export const INVASION_CONFIG = Object.freeze({
   expireDays: 1
 });
 
-export const VALLEY_CENTER = Object.freeze({ x: 1500, y: 1100 });
+export const VALLEY_CENTER = CAMP_POINT;
 
 /** Centro (x, y) da região para marcar no mapa. */
 export function invasionCenter(region) {

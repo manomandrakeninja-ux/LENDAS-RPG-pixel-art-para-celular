@@ -41,7 +41,7 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.locked = false;
     this.enraged = this.health <= this.maxHealth * 0.5;
     this.damage = BOSS_CONFIG.damage;
-    this.speed = BOSS_CONFIG.speed;
+    this.speed = this.enraged ? Math.round(BOSS_CONFIG.speed * 1.18) : BOSS_CONFIG.speed;
     this.dead = Boolean(saved.defeated);
     this.patternIndex = 0;
     this.patternCooldown = BOSS_CONFIG.patternCooldownMs;
@@ -73,6 +73,9 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.activeDuration = 0;
     this._velTmp = { x: 0, y: 0 };
     this.add(this.sprite);
+    this.cracks = scene.add.graphics();
+    this.add(this.cracks);
+    this.drawCracks();
     this.aura = scene.add.image(0, 0, 'vfx', 'ring-0')
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.28)
@@ -429,9 +432,21 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
     this.body.setVelocity(0, 0);
   }
 
-  hit(amount, angle = null) {
+  drawCracks() {
+    if (!this.cracks) return;
+    this.cracks.clear().lineStyle(2, 0xffb340, 0.95);
+    for (let i = 0; i < 3 && this.health <= this.maxHealth * (0.75 - i * 0.25); i++) {
+      const x = [0,-15,15][i];
+      this.cracks.beginPath().moveTo(x,-39).lineTo(x-4,-31).lineTo(x+2,-29).lineTo(x-3,-20).strokePath();
+    }
+  }
+
+  hit(amount, angle = null, assisted = false) {
     if (this.dead || this.locked) return false;
+    const before = this.health;
     this.health = Math.max(0, this.health - Math.max(0, Number(amount) || 0));
+    this.drawCracks();
+    if (!assisted && before > this.health) this.scene.lan?.shareGolemHit?.(before - this.health);
     this.scene.onBossDamaged?.(this);
     this.sprite.setTintFill(0xffffff);
     impactRecoil(this.scene, this.sprite, { scaleX: 1.08, scaleY: 0.93, durationMs: 75 });
@@ -481,7 +496,9 @@ export class BiomeBoss extends Phaser.GameObjects.Container {
   revive(ratio = 1) {
     this.dead = false;
     this.health = Math.max(1, Math.round(this.maxHealth * ratio));
+    this.drawCracks();
     this.enraged = ratio <= 0.5;
+    this.speed = this.enraged ? Math.round(BOSS_CONFIG.speed * 1.18) : BOSS_CONFIG.speed;
     this.body.enable = true;
     this.setVisible(true);
     this.setActive(true);

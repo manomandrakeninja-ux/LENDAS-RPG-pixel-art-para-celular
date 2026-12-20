@@ -21,10 +21,17 @@ import {
 import { INVENTORY_CONFIG, INVENTORY_MAX_LEVEL, RESOURCE_TYPES, WORLD, inventorySlotsForLevel, inventoryUpgradeCost } from './config.js';
 import { EquipmentSystem } from './EquipmentSystem.js';
 import { CampDefense } from './CampDefense.js';
+import { computeTowerLayout, computeWallLayout } from './CampLayout.js';
 import { freeUnitsFor, slotsUsed, storeBundle, canStoreBundle } from './storageSlots.js';
 import { quantizePixels } from '../art/palette.js';
 import { OVERLAY_DEPTH } from './depths.js';
-import { AUXILIARY_BUILDINGS, AUXILIARY_ORDER, auxiliaryUpgradeCost } from '../data/auxiliaryBuildings.js';
+import {
+  AUXILIARY_BUILDINGS,
+  AUXILIARY_ORDER,
+  auxiliaryProduction,
+  auxiliaryStockTypes,
+  auxiliaryUpgradeCost
+} from '../data/auxiliaryBuildings.js';
 
 export const AUXILIARY_COLLECTION_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -94,13 +101,44 @@ export class Camp {
         if (type in target && Number.isFinite(Number(amount))) target[type] = Math.max(0, Math.floor(Number(amount)));
       }
     }
-    this.savedWallHp = Number(saved.wallHp);
+    this.savedWallHp = (saved.wallHp === undefined || saved.wallHp === null) ? NaN : Number(saved.wallHp);
+    this.visualVersion = 1;
     this.buildings = {};
     this.lightGlows = [];
     // Estágio visual atual de cada prédio (1, 4 ou 8), para trocar a arte só quando muda.
     this.visualStages = {};
     this.lampVisuals = [];
     if (scene) this.create();
+  }
+
+  /** Incrementa a versão visual do acampamento e notifica o renderizador 3D (Muralha, Torre, prédios). */
+  bumpVisualVersion(key = null) {
+    this.visualVersion = (this.visualVersion ?? 0) + 1;
+    (this.scene?.world3d ?? this.scene?.world3D)?.onCampChanged?.(key);
+    return this.visualVersion;
+  }
+
+  /** Layout determinístico da Muralha (funciona tanto com Phaser/3D quanto em testes headless). */
+  getWallLayout() {
+    if (this.defense) return this.defense.getWallLayout();
+    return computeWallLayout({
+      centerX: this.x,
+      centerY: this.y,
+      level: this.levels.wall,
+      hp: this.savedWallHp,
+      apothem: BUILDING_DEFS.wall.radius,
+      doorOpenRatio: 0
+    });
+  }
+
+  /** Layout determinístico das Torres de Vigia (funciona tanto com Phaser/3D quanto em testes headless). */
+  getTowerLayout() {
+    if (this.defense) return this.defense.getTowerLayout();
+    return computeTowerLayout({
+      centerX: this.x,
+      centerY: this.y,
+      level: this.levels.tower
+    });
   }
 
   // ---------- Visual ----------
@@ -177,7 +215,7 @@ export class Camp {
       }
     });
     // Posiciona a placa "ACAMPAMENTO • C" mais ao sul na avenida do portão, separada do Vigia (-80, +241) no celular.
-    this.campBanner = scene.add.text(this.x + 14, this.y + 286, 'ACAMPAMENTO  •  C', {
+    this.campBanner = scene.add.text(this.x + 14, this.y + 286, scene.sys.game.device.input.touch ? 'VILA CENTRAL' : 'VILA CENTRAL  •  C', {
       fontFamily: 'Press Start 2P', fontSize: '8px', color: '#f8e7ba',
       backgroundColor: '#1d2b24d9', padding: { x: 8, y: 5 }
     }).setOrigin(0.5).setDepth(1000).setScale(0.5);
@@ -345,6 +383,13 @@ export class Camp {
   // Serraria e mina ficam dentro do anel da muralha, entre os prédios laterais
   // e a fogueira. Suas artes são independentes do atlas legado e evoluem com
   // os estágios visuais já usados pelo acampamento.
+  /** Escala proporcional ao tamanho real da textura (mantém largura ~200/204/210 px independente da resolução do PNG). */
+  auxiliaryDisplayScale(sprite, stage) {
+    const targetWidth = stage === 1 ? 200 : stage === 4 ? 204 : 210;
+    const texWidth = sprite?.width || (stage === 1 ? 1536 : stage === 4 ? 1402 : 1312);
+    return targetWidth / Math.max(1, texWidth);
+  }
+
   createAuxiliaryBuildings() {
     const definitions = {
       // Cantos superiores internos: ficam a mais de um prédio de distância
@@ -354,19 +399,20 @@ export class Camp {
     };
     this.auxiliaryBuildings = {};
     for (const [key, definition] of Object.entries(definitions)) {
-      const stage = visualStage(this.auxiliaryLevels[key]);
+      const level = this.auxiliaryLevels[key] ?? 1;
+      const stage = visualStage(level);
       const sprite = this.scene.add.image(this.x + definition.x, this.y + definition.y, `camp-${key}-${stage}`)
         .setOrigin(0.5, 0.86)
-        .setScale(stage === 1 ? 0.13 : stage === 4 ? 0.145 : 0.16)
         .setDepth(this.y + definition.y + 10)
         .setInteractive({ useHandCursor: true });
+      sprite.setScale(this.auxiliaryDisplayScale(sprite, stage));
       sprite.on('pointerdown', (pointer, localX, localY, event) => {
         event?.stopPropagation?.();
         this.scene.openBuilding?.(key);
       });
       this.scene.obstacles?.add(sprite.x, sprite.y + 8, 86, 28);
       const label = this.makeLabel(key, sprite.x, sprite.y - 78);
-      label.setText(`${definition.label} • NV ${stage}`);
+      label.setText(`${definition.label} • NV ${level}`);
       this.animateStructure(sprite, null, key.length * 113);
       this.auxiliaryBuildings[key] = { sprite, label, definition, stage };
     }
@@ -436,12 +482,13 @@ export class Camp {
 
   refreshAuxiliaryBuildings() {
     for (const [key, building] of Object.entries(this.auxiliaryBuildings ?? {})) {
-      const stage = visualStage(this.auxiliaryLevels[key]);
+      const level = this.auxiliaryLevels[key] ?? 1;
+      const stage = visualStage(level);
+      building.label.setText(`${building.definition.label} • NV ${level}`);
       if (stage === building.stage) continue;
       building.stage = stage;
-      building.sprite.setTexture(`camp-${key}-${stage}`)
-        .setScale(stage === 1 ? 0.13 : stage === 4 ? 0.145 : 0.16);
-      building.label.setText(`${building.definition.label} • NV ${stage}`);
+      building.sprite.setTexture(`camp-${key}-${stage}`);
+      building.sprite.setScale(this.auxiliaryDisplayScale(building.sprite, stage));
     }
   }
 
@@ -727,6 +774,7 @@ export class Camp {
     if (!this.pay(cost)) return { ok: false, message: 'Recursos insuficientes.' };
     this.auxiliaryLevels[key] = next;
     this.refreshAuxiliaryBuildings();
+    this.bumpVisualVersion(key);
     return { ok: true, message: `${AUXILIARY_BUILDINGS[key].name} melhorada para o nível ${next}!` };
   }
 
@@ -739,14 +787,16 @@ export class Camp {
       const seconds = Math.ceil((nextAt - now) / 1000);
       return { ok: false, reason: 'cooldown', nextAt, remainingSeconds: seconds, message: `A próxima coleta estará disponível em ${Math.floor(seconds / 60)}min ${seconds % 60}s.` };
     }
-    const produced = key === 'sawmill'
-      ? { wood: 4 + level * 2 }
-      : { stone: 3 + level, iron: Math.max(1, Math.floor(level / 2)), coal: Math.max(1, Math.floor(level / 3)) };
+    const produced = auxiliaryProduction(key, level);
+    const allowedTypes = new Set([...auxiliaryStockTypes(key), ...Object.keys(produced)]);
     const delivered = {};
-    const pending = { ...this.auxiliaryStock };
-    for (const [type, amount] of Object.entries(produced)) pending[type] = (pending[type] ?? 0) + amount;
+    const pending = {};
+    for (const type of allowedTypes) {
+      const queued = (this.auxiliaryStock[type] ?? 0) + (produced[type] ?? 0);
+      if (queued > 0) pending[type] = queued;
+    }
     for (const [type, amount] of Object.entries(pending)) {
-      const toBag = Math.min(amount, this.scene.inventory?.freeUnitsFor(type) ?? 0);
+      const toBag = Math.min(amount, this.scene?.inventory?.freeUnitsFor?.(type) ?? 0);
       if (toBag > 0) this.scene.inventory.add(type, toBag);
       const rest = amount - toBag;
       let stored = 0;
@@ -782,6 +832,7 @@ export class Camp {
     if (key === 'wall' || key === 'tower') this.defense?.onLevelChanged(key);
     if (key === 'wall') this.defense?.setupEnemyCollision(this.scene?.enemies);
     this.refreshVisuals();
+    this.bumpVisualVersion(key);
     const sprite = this.buildings[key]?.sprite;
     if (sprite) this.scene?.effects?.spawnHit(sprite.x, sprite.y - 12, 0xffd77a, 10);
     const verb = nextLevel === 1 ? 'construída' : 'melhorada para o nível';
@@ -800,6 +851,7 @@ export class Camp {
     if (!this.pay(cost)) return { ok: false, message: 'Reparo custa 5 madeiras.' };
     this.durability[key] = MAX_DURABILITY;
     this.refreshVisuals();
+    this.bumpVisualVersion(key);
     return { ok: true, message: `${BUILDING_DEFS[key].name} reparado.` };
   }
 
@@ -837,6 +889,7 @@ export class Camp {
     if (!this.isBuilt(key) || this.durability[key] <= 0) return false;
     this.durability[key] = Math.max(0, this.durability[key] - amount);
     this.refreshVisuals();
+    this.bumpVisualVersion(key);
     return this.durability[key] === 0;
   }
 

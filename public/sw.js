@@ -12,12 +12,13 @@ const HASHED_BUNDLE = /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(js|css|woff2?)$/i;
 const CORE_SHELL = /^(\.\/|\.\/index\.html|\.\/manifest\.webmanifest|\.\/favicon\.png|\.\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(js|css|woff2?))$/i;
 
 self.addEventListener('install', (event) => {
-  const core = PRECACHE.filter((file) => CORE_SHELL.test(file));
+  // O motor 3D é opcional e entra no cache ao ser solicitado pelo jogador.
+  const core = PRECACHE.filter(file => CORE_SHELL.test(file) && !file.startsWith('./assets/three-'));
   event.waitUntil(
     caches.open(CACHE)
       .then((cache) => Promise.all(core.map((file) => {
         const url = new URL(file, self.location).href;
-        return fetch(url, { cache: 'reload', credentials: 'same-origin' })
+        return fetch(url, { cache: HASHED_BUNDLE.test(url) ? 'force-cache' : 'reload', credentials: 'same-origin' })
           .then((response) => (response.ok ? cache.put(url, response) : undefined))
           .catch(() => {});
       })))

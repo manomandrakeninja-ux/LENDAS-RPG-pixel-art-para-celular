@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeOctagonVertices,
+  computeTowerLayout,
+  computeWallLayout
+} from '../src/game/CampLayout.js';
+import {
+  AUXILIARY_ORDER,
+  auxiliaryProduction,
+  auxiliaryStockTypes
+} from '../src/data/auxiliaryBuildings.js';
+import { clearBakedMonsterCache, drawBakedFrame } from '../src/art/bakedMonsters.js';
+import { BAKED_MONSTERS } from '../src/art/monsterSprites.js';
+import {
   COMBAT_FEEL_CONFIG,
   InputBuffer,
   chooseDirectionWithHysteresis,
@@ -269,4 +281,103 @@ test('Item #9: escudo visível na mão esquerda (4 direções + bloqueio/aparar)
   assert.equal(inferWeaponAuraElement({ weaponId: 'hydraFang' }), 'poison');
   assert.equal(inferWeaponAuraElement({ weaponId: 'malcorSabre' }), 'void');
   assert.equal(inferWeaponAuraElement({ weaponId: 'forge-rusty' }), null);
+});
+
+test('Wave 7: computeWallLayout expõe octógono determinístico, portão sul dividido e estágios 0/1/4/8', () => {
+  const cx = 2000;
+  const cy = 2000;
+  const lv0 = computeWallLayout({ centerX: cx, centerY: cy, level: 0, hp: 0 });
+  assert.equal(lv0.level, 0);
+  assert.equal(lv0.stage, 0);
+  assert.equal(lv0.standing, false);
+  assert.equal(lv0.broken, false);
+  assert.equal(lv0.vertices.length, 8);
+  assert.equal(lv0.segments.length, 9, '7 lados cheios + sul dividido em esquerda/direita');
+  assert.equal(lv0.torches.length, 0);
+  assert.equal(lv0.gate.halfWidth, 88);
+
+  const lv1 = computeWallLayout({ centerX: cx, centerY: cy, level: 1, hp: NaN });
+  assert.equal(lv1.stage, 1);
+  assert.equal(lv1.standing, true);
+  assert.equal(lv1.broken, false);
+  assert.equal(lv1.hp, lv1.maxHp, 'hp NaN/null restaura para maxHp');
+  assert.equal(lv1.hpRatio, 1);
+  assert.equal(lv1.torches.length, 2);
+  const southLeft = lv1.segments.find((s) => s.part === 'south-left');
+  const southRight = lv1.segments.find((s) => s.part === 'south-right');
+  assert.ok(southLeft && southRight, 'lado sul dividido ao redor do portão');
+  assert.equal(Math.round(southRight.x1 - southLeft.x2), 176, 'vão do portão = 2 * 88 px');
+
+  const broken = computeWallLayout({ centerX: cx, centerY: cy, level: 4, hp: 0 });
+  assert.equal(broken.stage, 4);
+  assert.equal(broken.standing, false);
+  assert.equal(broken.broken, true);
+  assert.equal(broken.hpRatio, 0);
+  assert.equal(broken.hasSpikes, true);
+
+  const lv8 = computeWallLayout({ centerX: cx, centerY: cy, level: 8, hp: 4000, doorOpenRatio: 0.75 });
+  assert.equal(lv8.stage, 8);
+  assert.equal(lv8.standing, true);
+  assert.equal(lv8.hpRatio, 0.5);
+  assert.equal(lv8.hasMoat, true);
+  assert.equal(lv8.hasElectric, true);
+  assert.equal(lv8.gate.hasDoors, true);
+  assert.equal(lv8.gate.doorOpenRatio, 0.75);
+  assert.equal(computeOctagonVertices(cx, cy, 400).length, 8);
+});
+
+test('Wave 7: computeTowerLayout retorna posições das 4 torres, estágios e canhão', () => {
+  const lv0 = computeTowerLayout({ centerX: 1000, centerY: 1000, level: 0 });
+  assert.equal(lv0.count, 0);
+  assert.equal(lv0.stage, 0);
+  assert.deepEqual(lv0.towers, []);
+  assert.ok(Number.isFinite(lv0.signPos.x) && Number.isFinite(lv0.signPos.y));
+
+  const lv1 = computeTowerLayout({ centerX: 1000, centerY: 1000, level: 1 });
+  assert.equal(lv1.stage, 1);
+  assert.equal(lv1.count, 4);
+  assert.equal(lv1.towers.length, 4);
+  assert.equal(lv1.hasCannon, false);
+  assert.equal(lv1.archersPerTower, 1);
+
+  const lv8 = computeTowerLayout({ centerX: 1000, centerY: 1000, level: 8 });
+  assert.equal(lv8.stage, 8);
+  assert.equal(lv8.count, 4);
+  assert.ok(lv8.archersPerTower >= 2);
+
+  const lv10 = computeTowerLayout({ centerX: 1000, centerY: 1000, level: 10 });
+  assert.equal(lv10.stage, 8);
+  assert.equal(lv10.hasCannon, true);
+  assert.ok(lv10.towers.every((t) => t.hasCannon === true && t.archers === lv10.archersPerTower));
+});
+
+test('Wave 7: todas as 5 construções auxiliares produzem apenas seus tipos temáticos', () => {
+  assert.deepEqual([...AUXILIARY_ORDER], ['sawmill', 'mine', 'apothecary', 'merchantStall', 'runeArch']);
+  for (const key of AUXILIARY_ORDER) {
+    const allowed = new Set(auxiliaryStockTypes(key));
+    for (const level of [1, 4, 8, 10]) {
+      const prod = auxiliaryProduction(key, level);
+      const entries = Object.entries(prod);
+      assert.ok(entries.length >= 1, `${key} nv ${level} produz algo`);
+      for (const [type, amount] of entries) {
+        assert.ok(allowed.has(type), `${key} nv ${level}: ${type} está em stockTypes`);
+        assert.ok(amount > 0, `${key} nv ${level}: ${type} > 0`);
+      }
+    }
+  }
+});
+
+test('Wave 7: cache LRU de bakedMonsters decodifica >10 monstros e limpa sem falhas', () => {
+  const kinds = Object.keys(BAKED_MONSTERS).slice(0, 12);
+  assert.ok(kinds.length >= 10);
+  for (const kind of kinds) {
+    const { size } = BAKED_MONSTERS[kind];
+    const frame = drawBakedFrame(kind, size, 0);
+    assert.equal(frame.width, size);
+    assert.equal(frame.height, size);
+  }
+  clearBakedMonsterCache();
+  const first = kinds[0];
+  const afterClear = drawBakedFrame(first, BAKED_MONSTERS[first].size, 0);
+  assert.equal(afterClear.width, BAKED_MONSTERS[first].size);
 });

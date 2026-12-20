@@ -248,4 +248,5 @@ export function transitionCells(grid) {
   return result;
 }
 
-export const isValleyCell = (col, row) => col * TILE < VALLEY.width && row * TILE < VALLEY.height;
+export const isValleyCell = (col, row) => col * TILE >= VALLEY.x && col * TILE < VALLEY.x + VALLEY.width &&
+  row * TILE >= VALLEY.y && row * TILE < VALLEY.y + VALLEY.height;

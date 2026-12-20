@@ -145,6 +145,18 @@
     <script>
       // Caminho relativo à página: funciona no PC e no GitHub Pages.
       document.getElementById('splash-art').src = 'assets/ui/splash.webp';
+      // Continua disponível mesmo se um módulo do jogo falhar antes de iniciar.
+      const bootHelp = setTimeout(() => {
+        const status = document.getElementById('splash-status');
+        if (!status) return;
+        const retry = document.createElement('a');
+        retry.href = '?mode=2d&gfx=low';
+        retry.textContent = 'TENTAR NOVAMENTE EM 2D';
+        retry.style.cssText = 'display:block;padding:16px;color:#ffe6a2;pointer-events:auto';
+        status.after(retry);
+        window.addEventListener('lendas:ready', () => retry.remove(), {once:true});
+      }, 25000);
+      window.addEventListener('lendas:ready', () => clearTimeout(bootHelp), {once:true});
     </script>
     <div id="game">
       <section id="epic-banner" class="epic-banner" role="alert" hidden>
@@ -201,7 +213,7 @@
       <section id="world-map" class="world-map" role="dialog" aria-modal="true" aria-labelledby="world-map-title" hidden>
         <header class="world-map__header">
           <div>
-            <p class="world-map__kicker">LENDAS</p>
+            <p class="world-map__kicker">ATLAS DE ELDORIA</p>
             <h1 id="world-map-title" class="world-map__title">MAPA DO MUNDO</h1>
           </div>
           <button id="world-map-close" class="world-map__close" type="button" aria-label="Fechar mapa">FECHAR</button>
@@ -213,10 +225,11 @@
           <button type="button" data-map-filter="quests" class="is-active" aria-pressed="true">MISSÕES</button>
         </div>
         <div class="world-map__body">
-          <canvas id="world-map-canvas" class="world-map__canvas" width="960" height="720" aria-label="Mapa completo com neblina de exploração"></canvas>
+          <nav class="atlas-index" aria-label="Regiões de Eldoria"></nav>
+          <div class="atlas-sheet"><canvas id="world-map-canvas" class="world-map__canvas" width="960" height="720" aria-label="Mapa completo com neblina de exploração"></canvas></div>
           <aside class="world-map__legend" aria-label="Legenda do mapa">
-            <span><i class="world-map__legend-mark world-map__legend-mark--camp"></i>Acampamento</span>
-            <span><i class="world-map__legend-mark world-map__legend-mark--village"></i>Vila (12)</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--camp"></i>Vila central</span>
+            <span><i class="world-map__legend-mark world-map__legend-mark--village"></i>Vilarejo</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--structure"></i>Estrutura / Marco</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--resource"></i>Recurso</span>
             <span><i class="world-map__legend-mark world-map__legend-mark--chest"></i>Baú</span>
@@ -300,6 +313,7 @@
           <button type="button" data-drawer-action="bestiary">📖 BESTIÁRIO</button>
           <button type="button" data-drawer-action="achievements">🏆 CONQUISTAS</button>
           <button type="button" data-drawer-action="mount">🐎 MONTAR</button>
+          <button type="button" data-drawer-action="route">➤ ROTA</button>
           <button type="button" data-drawer-action="recall">🏠 VOLTAR</button>
         </div>
       </div>

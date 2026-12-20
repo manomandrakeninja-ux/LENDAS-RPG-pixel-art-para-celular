@@ -1,3 +1,7 @@
+import { frontierAction, frontierPanel } from './Frontier.js';
+import { trainingList, trainingPanel, claimTraining } from './Training.js';
+import { councilAction, renderCouncil } from './realm.js';
+import { keyLabel } from './Keybinds.js';
 import { BUILDING_DEFS } from '../data/buildings.js';
 import { FARM_CROPS, ANIMAL_PRODUCTS, FORGE_RECIPES } from '../data/buildingSystems.js';
 import { CAMPAIGN_TITLE, CHAPTERS, LORE, MISSIONS, MISSIONS_BY_ID, NPCS, REGIONS, SEALS, SITES } from '../data/campaign.js';
@@ -45,6 +49,15 @@ export class QuestUI {
       return element;
     };
     this.tracker = make('aside', 'quest-tracker');
+    this.tracker.tabIndex = 0;
+    this.tracker.setAttribute('role', 'button');
+    this.tracker.setAttribute('aria-label', 'Abrir diário de missões');
+    this.tracker.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        this.toggleJournal();
+      }
+    });
     this.tracker.addEventListener('click', () => this.toggleJournal());
     this.toasts = make('div', 'quest-toasts');
     this.journal = make('section', 'quest-journal', '');
@@ -64,6 +77,11 @@ export class QuestUI {
     this.reward.addEventListener('click', (event) => {
       if (event.target.closest('button')) this.reward.hidden = true;
     });
+    // Impede que toques nos painéis de missão/diálogo atravessem para o canvas do jogo embaixo (iOS/mobile).
+    this.stopDown = (event) => event.stopPropagation();
+    for (const panel of [this.tracker, this.journal, this.dialog, this.reward, this.chapterCard]) {
+      for (const type of ['pointerdown', 'mousedown', 'touchstart']) panel.addEventListener(type, this.stopDown);
+    }
     this.handleSideQuestsEvent = () => {
       if (this.isOpen && this.tab === 'village') this.renderJournal();
     };
@@ -196,10 +214,13 @@ export class QuestUI {
     const ctx = this.campaign.ctx;
     const tracked = state.tracked ? MISSIONS_BY_ID[state.tracked] : null;
     const available = state.availableMissions()[0];
+    const touch = this.scene.touch?.enabled;
+    const interact = touch ? 'Toque em COLETAR' : 'Pressione ' + keyLabel(this.scene.keybinds?.interact ?? 'KeyE');
+    const first = tracked?.number === 1;
     if (!tracked) {
       this.tracker.innerHTML = available
-        ? `<p class="quest-tracker__kicker">Capítulo ${available.chapter} • nova missão</p><h3>${escapeHtml(available.title)}</h3><p class="quest-tracker__hint">L ou toque aqui para aceitar</p>`
-        : `<p class="quest-tracker__kicker">${escapeHtml(CAMPAIGN_TITLE)}</p><h3>Campanha concluída</h3><p class="quest-tracker__hint">L • Diário e diárias</p>`;
+        ? `<p class="quest-tracker__kicker">Capítulo ${available.chapter} • nova missão</p><h3>${escapeHtml(available.title)}</h3><p class="quest-tracker__hint">${touch ? 'Toque para aceitar' : 'L ou clique para aceitar'}</p>`
+        : `<p class="quest-tracker__kicker">${escapeHtml(CAMPAIGN_TITLE)}</p><h3>Campanha concluída</h3><p class="quest-tracker__hint">Diário e diárias</p>`;
       return;
     }
     const lines = tracked.objectives.map((objective, index) => {
@@ -214,9 +235,10 @@ export class QuestUI {
       ? `<p class="quest-tracker__route">${target.steps <= 5 ? 'Você chegou' : `Rumo ${target.direction} • ${target.steps} passos`}: ${escapeHtml(target.name)}</p>`
       : '';
     this.tracker.innerHTML = `
-      <p class="quest-tracker__kicker">Capítulo ${tracked.chapter} • missão ${tracked.number}/100</p>
+      <p class="quest-tracker__kicker">Capítulo ${tracked.chapter} • missão ${tracked.number}/${MISSIONS.length}</p>
       <h3>${escapeHtml(tracked.title)}</h3>
-      ${tracked.number === 1 ? '<p class="quest-tracker__guide">Comece perto do acampamento: aproxime-se de uma árvore ou toco e pressione E para coletar.</p>' : ''}
+      ${first && !ready ? '<p class="quest-tracker__guide">Siga a bússola até um toco. ' + escapeHtml(interact) + ' para pegar a madeira.</p>' : ''}
+      <p class="quest-short">${ready ? 'Entregar • ' + escapeHtml(NPCS[tracked.npc]?.name ?? 'Diário') : first ? 'Madeira ' + Math.min(5, state.objectiveValue(tracked, 0, ctx)) + '/5 · ' + (target?.distance < 58 ? 'Coletar' : 'Siga a seta') : escapeHtml(tracked.title)}</p>
       <ul>${lines}</ul>
       ${route}
       ${ready ? `<p class="quest-tracker__ready">Pronta! Entregue a ${escapeHtml(NPCS[tracked.npc]?.name ?? 'pelo Diário')}</p>` : ''}`;
@@ -253,6 +275,9 @@ export class QuestUI {
     const villageBadge = sideGroups.ready.length > 0 ? ' ?' : sideGroups.available.length > 0 ? ' !' : '';
     const tabs = [
       ['campaign', 'Campanha'],
+      ['realm', 'Reino'],
+      ['training', this.scene.training?.claimed ? 'Guia' : 'Guia ' + trainingList(this.scene).filter(([done])=>done).length + '/6'],
+      ['frontier', 'Fronteira'],
       ['village', `Vila${villageBadge}`],
       ['daily', 'Diárias'],
       ['discoveries', 'Descobertas'],
@@ -261,6 +286,9 @@ export class QuestUI {
       .map(([id, label]) => `<button type="button" data-q-tab="${id}" aria-selected="${this.tab === id}">${label}</button>`).join('');
     let body = '';
     if (this.tab === 'campaign') body = this.renderCampaign(current);
+    else if (this.tab === 'frontier') body = frontierPanel(this.scene);
+    else if (this.tab === 'training') body = trainingPanel(this.scene);
+    else if (this.tab === 'realm') body = renderCouncil(this.scene);
     else if (this.tab === 'village') body = this.renderVillageQuests(sideGroups);
     else if (this.tab === 'daily') body = this.renderDaily();
     else if (this.tab === 'discoveries') body = this.renderDiscoveries();
@@ -272,13 +300,19 @@ export class QuestUI {
           <div>
             <p class="quest-journal__kicker">LENDAS RPG • ${escapeHtml(CAMPAIGN_TITLE)}</p>
             <h2>Diário de Missões</h2>
-            <p class="quest-journal__progress">Capítulo ${current}: ${escapeHtml(CHAPTERS[current - 1].title)} • ${state.completedCount}/100 concluídas</p>
+            <p class="quest-journal__progress">Capítulo ${current}: ${escapeHtml(CHAPTERS[current - 1].title)} • ${state.completedCount}/${MISSIONS.length} concluídas</p>
           </div>
           <button type="button" class="panel-close" data-q-close>FECHAR</button>
         </header>
         <nav class="quest-journal__tabs">${tabs}<button type="button" data-q-bestiary>Bestiário</button><button type="button" data-q-ach>Conquistas</button></nav>
         <div class="quest-journal__body">${body}</div>
       </div>`;
+    const tabsBar = this.journal.querySelector('.quest-journal__tabs');
+    const selected = tabsBar?.querySelector('[aria-selected=true]');
+    if (selected && tabsBar.scrollWidth > tabsBar.clientWidth) {
+      const left = selected.getBoundingClientRect().left - tabsBar.getBoundingClientRect().left;
+      tabsBar.scrollLeft = left - (tabsBar.clientWidth - selected.offsetWidth) / 2;
+    }
   }
 
   renderCampaign(current) {
@@ -342,7 +376,7 @@ export class QuestUI {
             ${npc ? `<p class="quest-detail__npc">${escapeHtml(npc.name)}</p>` : ''}
           </div>
         </div>
-        <p class="quest-detail__text">${escapeHtml(mission.description)}</p>
+        <p class="quest-detail__text">${escapeHtml(this.scene.touch?.enabled ? mission.description.replace(/com E\b/g, 'pelo botão de ação') : mission.description)}</p>
         <h4>Objetivos</h4>
         <ul class="quest-objectives">${objectives}</ul>
         <h4>Recompensas</h4>
@@ -492,7 +526,7 @@ export class QuestUI {
     return `
       <h4 class="quest-section">Regiões descobertas (${found}/${regionKeys.length}) — cada nova região vale +30 XP</h4>
       <div class="quest-daily-grid">${regions || '<p class="quest-empty">Explore o mundo para descobrir regiões novas.</p>'}</div>
-      <h4 class="quest-section">Locais descobertos — abra o mapa (M) e clique no anel dourado para viajar</h4>
+      <h4 class="quest-section">Locais descobertos • selecione o anel dourado no mapa para viajar</h4>
       <ul class="quest-poi-list">${pois || '<p class="quest-empty">Nenhum local marcado ainda.</p>'}</ul>`;
   }
 
@@ -500,6 +534,20 @@ export class QuestUI {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
     const data = button.dataset;
+    if (data.training) {
+      if (claimTraining(this.scene)) this.scene.audio?.playCollect?.();
+      this.renderJournal();
+      return;
+    }
+    if (data.council || data.front) {
+      if (data.front ? frontierAction(this.scene,data.front) : councilAction(this.scene, data.council)) this.toggleJournal(false);
+      else {
+        const top = this.journal.querySelector('.quest-journal__body').scrollTop;
+        this.renderJournal();
+        this.journal.querySelector('.quest-journal__body').scrollTop = top;
+      }
+      return;
+    }
     if ('qClose' in data) { this.toggleJournal(false); return; }
     if ('qAch' in data) { this.toggleJournal(false); this.scene.achievements?.open(); return; }
     if ('qBestiary' in data) {
@@ -546,6 +594,7 @@ export class QuestUI {
   dialogue(npcId, text, options = [], { title = null, keepOpen = false } = {}) {
     const npc = npcId ? NPCS[npcId] ?? SPEAKERS[npcId] : null;
     const portrait = npc ? textureUrl(this.scene, `npc-${npcId}-0`) : '';
+    if (this.scene.touch?.enabled) text = text.replace(/com E\b/g, 'pelo botão de ação');
     this.dialogOptions = options;
     this.dialog.innerHTML = `
       <div class="quest-dialog__box">
@@ -596,7 +645,7 @@ export class QuestUI {
   showReward(mission, rewards, lore) {
     this.reward.innerHTML = `
       <div class="quest-reward__card">
-        <p class="quest-reward__kicker">MISSÃO CONCLUÍDA • ${mission.number}/100</p>
+        <p class="quest-reward__kicker">MISSÃO CONCLUÍDA • ${mission.number}/${MISSIONS.length}</p>
         <h2>${escapeHtml(mission.title)}</h2>
         ${mission.outro ? `<p class="quest-reward__text">${escapeHtml(mission.outro)}</p>` : ''}
         ${lore ? `<p class="quest-reward__lore"><b>${escapeHtml(lore.title)}:</b> ${escapeHtml(lore.text)}</p>` : ''}

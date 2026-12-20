@@ -28,6 +28,7 @@ export async function runInChrome({ name, port, width = 960, height = 640, mobil
   const userDataDir = path.join(root, '.tmp', `${name}-chrome-profile-${process.pid}-${Date.now()}`);
   try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
   fs.mkdirSync(userDataDir, { recursive: true });
+  process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
   fs.mkdirSync(capturesDir, { recursive: true });
   const browser = spawn(chrome, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',

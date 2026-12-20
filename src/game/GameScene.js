@@ -1,3 +1,7 @@
+import { frontierState, updateFrontier, frontierKill, equipEffect } from './Frontier.js';
+import { realmState, collectTribute, progressInvestigation } from './realm.js';
+import { resolveStrike } from './strike.js';
+import { migrateWorld, MAP_REVISION } from './worldMigration.js';
 import Phaser from 'phaser';
 import { Obstacles } from './Obstacles.js';
 import { BackpackPanel } from './BackpackPanel.js';
@@ -88,7 +92,7 @@ import { SettingsPanel } from './SettingsPanel.js';
 import { loadSettings } from './Settings.js';
 import { fitScreenRect, viewReach, zoomFor } from './cameraZoom.js';
 import { CameraRig } from './CameraRig.js';
-import { World3DRenderer, resolveInitialRenderMode } from './World3DRenderer.js';
+import { World3DRenderer, resolveInitialRenderMode, detectMobileDevice } from './World3DRenderer.js';
 import { WorldTexts } from './worldText.js';
 import { rollMonsterChest } from '../data/monsterChests.js';
 import { MISSIONS } from '../data/campaign.js';
@@ -129,7 +133,8 @@ export class GameScene extends Phaser.Scene {
     this.load.on('progress', (value) => window.dispatchEvent(new CustomEvent('lendas:progress', { detail: value })));
     preloadGameAssets(this);
     // Mundo grande: chão das regiões, objetos dos biomas.
-    this.load.image('terrain-tiles', 'assets/tiles/terrain-sheet.png');
+    this.mobileTerrain = detectMobileDevice();
+    this.load.image('terrain-tiles', this.mobileTerrain ? 'assets/tiles/terrain-mobile.png' : 'assets/tiles/terrain-sheet.png');
     // Caminhos do Vale: atlas dual-grid v02 (48 quadros de 48 px, máscara dos quadrantes).
     this.load.image('vale-paths', 'assets/paths/vale-paths.png');
     this.load.json('vale-paths-index', 'assets/paths/vale-paths.json');
@@ -142,6 +147,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   create() {
+    // Define antecipadamente se o boot sobe em 3D para pular texturas 2D pesadas de monstros no iOS/mobile.
+    this._bootIn3D = resolveInitialRenderMode() === '3d';
     // Modo gráfico (Ajustes > Gráficos): perfil em this.gfx, resolução interna e limite de fps.
     this.graphics = new GraphicsManager(this);
     this.graphics.apply();
@@ -158,7 +165,7 @@ export class GameScene extends Phaser.Scene {
     createGameAnimations(this);
     VfxBurst.ensureVfxBurstAnims?.(this);
     const saveResult = loadSaveDetailed();
-    const saved = saveResult.data;
+    const saved = migrateWorld(saveResult.data);
     // Avisa quando o save foi gravado pela última vez (só se havia save).
     if (saved?.savedAt) {
       const when = new Date(saved.savedAt);
@@ -185,6 +192,9 @@ export class GameScene extends Phaser.Scene {
     // Crônicas da Praça da Vila (missões secundárias da Boticária Lívia, Lina Mercadora, Vigia e Guardião).
     this.sideQuests = new SideQuestState(saved?.sideQuests);
     this.lastUndergroundKey = null;
+    this.training = { ...saved?.training };
+    this.realm = realmState(saved?.realm);
+    this.frontier = frontierState(saved?.frontier);
     this.camp = new Camp(this, saved?.camp);
     // Garante que a mochila reflita o nível salvo no acampamento (ex: 24 ou 36 espaços).
     if (this.camp.inventoryLevel > 1) {
@@ -384,6 +394,9 @@ export class GameScene extends Phaser.Scene {
       ArrowDown: this.cursors?.down, ArrowRight: this.cursors?.right
     });
     this.handleMovementKey = (event) => {
+      const target = event.target;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
       const key = this.movementKeyCodes[event.code];
       if (!key) return;
       key.isDown = event.type === 'keydown';
@@ -483,6 +496,9 @@ export class GameScene extends Phaser.Scene {
     });
     // Ataque, especial, esquiva, interagir e poção: teclas configuráveis (Ajustes → Teclas).
     this.applyKeybinds(loadKeybinds());
+    this.input.keyboard.on('keyup', event => {
+      if (event.code === this.attackKey) this.attackKey = null;
+    });
     this.input.keyboard.on('keydown', (event) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       // Shift+/ = "?" abre/fecha a ajuda de teclas.
@@ -493,7 +509,10 @@ export class GameScene extends Phaser.Scene {
       }
       const action = actionForCode(this.keybinds, event.code);
       if (action === 'interact') this.interact();
-      else if (action === 'attack') this.attackNearby();
+      else if (action === 'attack' && !event.repeat && !this.isUiPaused() && !this.overlayBlocked()) {
+        this.attackKey = event.code;
+        this.attackNearby();
+      }
       else if (action === 'special') this.specialAttack();
       else if (action === 'potion') this.useHotkey('1');
     });
@@ -562,7 +581,11 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       const localHit = { x: 0, y: 0 };
-      const clickedBuilding = Object.entries(this.camp.buildings).find(([, building]) =>
+      const buildingEntries = [
+        ...Object.entries(this.camp.buildings ?? {}),
+        ...Object.entries(this.camp.auxiliaryBuildings ?? {})
+      ];
+      const clickedBuilding = buildingEntries.find(([, building]) =>
         (building.sprites ?? [building.sprite]).some((sprite) => {
           if (!sprite?.visible) return false;
           const dx = worldPoint.x - sprite.x;
@@ -694,8 +717,7 @@ export class GameScene extends Phaser.Scene {
   syncActiveSkillsHudVisibility() {
     const container = this.activeSkills?.container;
     if (!container) return;
-    const compactMobile = this.scale.width <= 560 && Boolean(this.touch?.enabled);
-    container.setVisible(!compactMobile);
+    container.setVisible(!this.touch?.enabled);
   }
 
   /** Expõe atalhos de câmera na cena e em window.__LENDAS__ para HUD, testes e console. */
@@ -713,8 +735,21 @@ export class GameScene extends Phaser.Scene {
     if (typeof window !== 'undefined' && window.__LENDAS__) Object.assign(window.__LENDAS__, api);
   }
 
+  is3DActive() {
+    return this.world3d ? Boolean(this.world3d.active) : Boolean(this._bootIn3D);
+  }
+
   setRenderMode(mode = '3d') {
-    return this.world3d?.setMode?.(mode) ?? '2d';
+    const resolved = this.world3d?.setMode?.(mode) ?? '2d';
+    if (resolved === '2d') {
+      this.camp?.defense?.ensureActive2DTextures?.();
+      for (const enemy of this.enemies ?? []) enemy.ensure2DVisual?.();
+    }
+    return resolved;
+  }
+
+  setGfxQuality(quality) {
+    return this.world3d?.setQuality?.(quality) ?? quality;
   }
 
   getRenderMode() {
@@ -929,6 +964,7 @@ export class GameScene extends Phaser.Scene {
   /** Painéis que não podem ficar por baixo de outro (menu de prédio, mapa, nível, item, configurações, missão concluída). */
   overlayBlocked() {
     return Boolean(
+      this.touch?.layout?.panel || this.lan?.isOpen ||
       this.gameOver ||
       this.progression?.hasPendingChoice ||
       this.worldMap?.isOpen ||
@@ -987,9 +1023,7 @@ export class GameScene extends Phaser.Scene {
     const ratio = boss.health / boss.maxHealth;
     this.campaign?.emit({ type: 'bossPhase', target: BOSS_CONFIG.campaignTag, ratio });
     if (ratio <= 0.5 && !boss.enraged && boss.health > 0) {
-      boss.enraged = true;
-      boss.sprite?.setTint?.(0xff8a5a);
-      VfxBurst.spawnFuryRing?.(this, boss.x, boss.y - 8, { scale: 1.5 });
+      // BiomeBoss.hit aplica a fase, a velocidade e os efeitos depois deste aviso.
       this.showEpic?.('O COLOSSO DESPERTA', `O ${BOSS_CONFIG.name} entra em fúria!`, 2600);
     }
   }
@@ -997,6 +1031,7 @@ export class GameScene extends Phaser.Scene {
   /** Algum painel que deve pausar o jogo está aberto? */
   isUiPaused() {
     return Boolean(
+      this.touch?.layout?.panel || this.lan?.isOpen ||
       this.progression?.hasPendingChoice ||
       this.worldMap?.isOpen ||
       this.buildingMenu?.isOpen ||
@@ -1067,6 +1102,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     const paused = this.isUiPaused();
+    if (paused || this.overlayBlocked() || this.gameOver || this.photoMode || this.ui.campOpen || document.hidden) {
+      this.attackKey = null;
+      this.attackPointer = null;
+    }
     if (paused !== this.wasUiPaused) {
       this.wasUiPaused = paused;
       if (paused) {
@@ -1140,6 +1179,9 @@ export class GameScene extends Phaser.Scene {
         ?? this.cameras.main.getWorldPoint(pointer.x, pointer.y);
       this.player.update(delta, this.keys, this.cursors, pointerWorld, this.touch.vector);
       this.player.dodge(this.keys, this.touch.consumeDodge());
+      if (this.player.dodgeTimer > 0) this.training.dodge = true;
+      if ((this.attackKey || this.attackPointer != null) && this.player.attackCooldown <= 0 &&
+          this.player.dodgeTimer <= 0 && this.player.knockbackTimer <= 0 && !this.mining) this.attackNearby();
       this.world.revealAround(this.player.x, this.player.y);
       this.enemyDirector.update(delta, this.player, this.timeState);
       this.enemyProjectiles.update(delta, this.player);
@@ -1148,7 +1190,9 @@ export class GameScene extends Phaser.Scene {
       this.camp.defense.update(delta, this.enemies);
       this.updateBuildingLabels();
       this.villagers?.update(delta);
+      updateFrontier(this, delta);
       this.regionWorld.update(delta);
+      if (this.realm.step >= 0) progressInvestigation(this);
       this.envDragon?.update(delta);
       this.shadows?.update(delta, this.timeState);
       this.updateLegendAura();
@@ -1213,7 +1257,7 @@ export class GameScene extends Phaser.Scene {
       ? Phaser.Math.Distance.Between(this.player.x, this.player.y, structureCandidate.x, structureCandidate.y)
       : Infinity;
     const nearestStructure = structureDistance <= resourceDistance ? structureCandidate : null;
-    this.world.updateHint(nearestStructure ? null : resource, this.cameras.main.rotation || 0);
+    this.world.updateHint(nearestStructure || this.touch?.enabled ? null : resource, this.cameras.main.rotation || 0);
     this.harvestStructures.updateHints(nearestStructure);
     if (this.harvestStructures.discoverNear(this.player.x, this.player.y)) this.save();
     if (this.worldMap.isOpen) {
@@ -1318,11 +1362,13 @@ export class GameScene extends Phaser.Scene {
       return { ok: false, quest, message: 'Objetivos ainda não concluídos.' };
     }
     const cost = this.sideQuests.deliveryCost(quest);
-    if (Object.keys(cost).length > 0 && !this.camp.pay(cost)) {
+    const hasCost = Object.keys(cost).length > 0;
+    if (hasCost && !this.camp.canPay(cost)) {
       return { ok: false, quest, message: 'Faltam itens para entrega.' };
     }
     const result = this.sideQuests.turnIn(id, ctx);
     if (!result) return { ok: false, quest, message: 'Não foi possível concluir a missão.' };
+    if (hasCost) this.camp.pay(cost);
     const { rewards } = result;
     if (rewards.coins) this.economy.addCoins(rewards.coins);
     if (rewards.items && Object.keys(rewards.items).length > 0) {
@@ -1420,6 +1466,7 @@ export class GameScene extends Phaser.Scene {
   handleDayAdvance(dayCount) {
     const day = Math.max(1, Math.floor(Number(dayCount) || 1));
     this.harvestStructures.handleDayChange(day);
+    collectTribute(this, day);
     if (this.market.day !== day) {
       const { auctionResult, orders } = this.market.advanceDay(day, this.economy);
       this.applyAuctionResult(auctionResult);
@@ -1546,12 +1593,15 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.player.attackCooldown = COMBAT_CONFIG.basicAttackCooldownMs;
+    this.training.attack = true;
     this.audio.playSwing();
     if (this.mining) this.cancelMining();
     const thrown = this.gear?.weapon?.thrown ? this.gear.weapon : null;
     // Lock-on (Tab): se houver alvo travado vivo, o ataque corpo a corpo mira nele.
     const locked = this.lockTarget?.active && !this.lockTarget?.dead ? this.lockTarget : null;
-    const target = locked ?? this.nearestEnemy(thrown ? thrown.range * TILE : COMBAT_CONFIG.basicAttackRange);
+    const range = thrown ? thrown.range * TILE : COMBAT_CONFIG.basicAttackRange;
+    const target = locked && Math.hypot(locked.x - this.player.x, locked.y - this.player.y) <= range
+      ? locked : this.nearestEnemy(range);
     const facing = this.player.facing ?? { x: 0, y: 1 };
     const swingAngle = target
       ? Phaser.Math.Angle.Between(this.player.x, this.player.y - 8, target.x, target.y - 8)
@@ -1584,11 +1634,24 @@ export class GameScene extends Phaser.Scene {
       this.effects.spawnSwingTrail(this.player.x, this.player.y, angle, false, this.player.animator?.weaponLook);
       return;
     }
-    const hitAmount = this.bossWeakAmount(target, attack);
+    const counter = now < this.player.counterUntil;
+    const strike = resolveStrike(target, attack, { counter, finisher, element:this.camp.equipment.activeEnchant });
+    if (counter) {
+      this.player.counterUntil = -Infinity;
+      if (!target.isBoss) {
+        target.sidestepUntil = 0;
+        target.stun?.(650);
+      }
+    }
+    this.showStrike(target, strike);
+    const hitAmount = this.bossWeakAmount(target, strike.damage);
     const damage = Math.min(target.health, hitAmount);
     this.effects.spawnSwingTrail(this.player.x, this.player.y, angle, finisher, this.player.animator?.weaponLook);
-    this.effects.spawnSlash(target.x, target.y - 10, angle, finisher ? 2 : 1);
+    this.effects.spawnSlash(target.x, target.y - 10, angle, finisher || counter ? 2 : 1);
+    if (strike.execute) this.effects.spawnSlash(target.x, target.y - 10, angle + Math.PI / 2, 2);
     const killed = target.hit(hitAmount, angle);
+    if (counter) equipEffect(this,'counter');
+    if (finisher) equipEffect(this,'combo');
     this.player.addShoutCharge(finisher ? COMBAT_CONFIG.shout.chargePerFinisher : COMBAT_CONFIG.shout.chargePerHit);
     this.grantSkillXp('blade', finisher ? 9 : 6);
     if (thrown) {
@@ -1618,6 +1681,15 @@ export class GameScene extends Phaser.Scene {
       if (finisher && !target.isBoss) target.applyKnockback?.(angle, COMBAT_CONFIG.knockback.elite * COMBAT_CONFIG.combo.finisherKnockback);
       this.effects.spawnHit(target.x, target.y - 10, 0xffe0a0, finisher ? 11 : 7);
     }
+  }
+
+  showStrike(enemy, strike) {
+    if (strike.shock) {
+      enemy.burn = null;
+      enemy.slow = null;
+      this.effects.spawnImpact(enemy.x, enemy.y - 8, { tint:0x90f4ff, strong:true });
+    }
+    if (strike.label) this.effects.spawnDamage(enemy.x, enemy.y - 42, strike.label, strike.execute ? '#ffd367' : '#99ebff');
   }
 
   /** Encantamento ativo e desgaste da arma após um golpe que acertou. */
@@ -1675,6 +1747,14 @@ export class GameScene extends Phaser.Scene {
   damageEnemy(enemy, amount, options = {}) {
     if (!enemy?.active || enemy.dead || amount <= 0) return false;
     if (this.bossIsProtected(enemy)) return false;
+    const element = options.burn ? 'fire' : options.slow ? 'ice' : options.weapon ? this.camp.equipment.activeEnchant : null;
+    if (element) {
+      const strike = resolveStrike(enemy, amount, { element });
+      if (strike.shock) {
+        this.showStrike(enemy, strike);
+        amount = strike.damage;
+      }
+    }
     const hitAmount = this.bossWeakAmount(enemy, Math.round(amount));
     const damage = Math.min(enemy.health, hitAmount);
     const killed = enemy.hit(hitAmount, null);
@@ -1745,6 +1825,7 @@ export class GameScene extends Phaser.Scene {
     player.shoutCooldown = shout.cooldownMs;
     player.showAttack();
     this.effects.spawnShout(player.x, player.y, shout.range);
+    this.lan?.rally?.();
     VfxBurst.spawnFuryRing?.(this, player.x, player.y - 4, { scale: 1.45 });
     this.cameras.main.shake(shout ? COMBAT_CONFIG.screenShake.shout.duration : 420, COMBAT_CONFIG.screenShake.shout.intensity, true);
     this.hitstop(90);
@@ -2680,7 +2761,7 @@ export class GameScene extends Phaser.Scene {
       x: Math.max(0, Math.min(WORLD_COLS * TILE, Math.round(point.x))),
       y: Math.max(0, Math.min(OVERWORLD_ROWS * TILE, Math.round(point.y)))
     } : null;
-    this.ui.showMessage(point ? `Waypoint marcado (${Math.round(point.x / 48 * 10)} m, ${Math.round(point.y / 48 * 10)} m) — seta verde no minimapa. Shift+clique de novo no mapa limpa.` : 'Waypoint removido.');
+    this.ui.showMessage(point ? 'Destino marcado. Siga a seta verde.' : 'Destino removido.');
     this.save?.();
   }
 
@@ -2823,6 +2904,8 @@ export class GameScene extends Phaser.Scene {
     // Torres, queimadura e golpe podem acertar o mesmo inimigo no mesmo quadro.
     if (!enemy || enemy.dead) return;
     enemy.dead = true;
+    this.training.hunt = true;
+    frontierKill(this, enemy);
     this.travelers.recordKill(enemy.kind);
     this.achievements?.note('kills', 1);
     const deathColor = enemy.isElite ? 0xffd56b : enemy.kind === 'wolf' ? 0xb9a984 : 0x9fd477;
@@ -3314,6 +3397,8 @@ export class GameScene extends Phaser.Scene {
       const bSprite = this.camp.buildings?.[key]?.sprite ?? this.camp.auxiliaryBuildings?.[key]?.sprite;
       if (bSprite) VfxBurst.spawnForgeSparks?.(this, bSprite.x, bSprite.y - 18);
       this.audio.playBuildHammer?.();
+      this.campaign?.afterProgress?.();
+      this.camp?.refreshPlazaMarkers?.();
       if (result.completed) this.completeCamp();
       this.save();
     }
@@ -3932,7 +4017,11 @@ export class GameScene extends Phaser.Scene {
 
   save() {
     if (!this.inventory || !this.player || !this.camp || this.skipSave) return;
-    saveGame({
+    const saved = saveGame({
+      mapRevision: MAP_REVISION,
+      realm: this.realm,
+      frontier: this.frontier,
+      training: this.training,
       inventory: this.inventory.serialize(),
       player: {
         health: this.player.health, maxHealth: this.player.maxHealth,
@@ -3972,8 +4061,11 @@ export class GameScene extends Phaser.Scene {
       curiosities: this.curiosities?.serialize(),
       waylights: this.waylights?.serialize(),
       incidents: this.incidents?.serialize(),
+      activeSkills: this.activeSkills?.serialize?.(),
       hero: { gender: this.heroGender }
     });
+    if (saved) this.lan?.link?.schedule();
+    return saved;
   }
 
   // ========== EVENTOS AMBIENTAIS VISUAIS ==========

@@ -492,6 +492,18 @@ export function ensureEmissiveTexture(scene, textureKey, { boss = true } = {}) {
   return key;
 }
 
+export const PROXY_ENEMY_TEXTURE = '__enemy-3d-proxy';
+
+/** Textura 1×1 transparente compartilhada para inimigos criados em modo 3D (evita decodificar sprites 2D e emissivos no boot do iOS). */
+export function ensureProxyEnemyTexture(scene) {
+  if (!scene?.textures?.exists?.(PROXY_ENEMY_TEXTURE)) {
+    const texture = scene.textures.createCanvas(PROXY_ENEMY_TEXTURE, 1, 1);
+    texture.getContext().clearRect(0, 0, 1, 1);
+    texture.refresh();
+  }
+  return PROXY_ENEMY_TEXTURE;
+}
+
 export function createEnemyCanvasTexture(scene, kind, elite = false) {
   return ensureCanvasTexture(scene, kind, elite).textureKey;
 }

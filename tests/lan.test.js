@@ -96,6 +96,18 @@ test('lobby: entra, recebe roster, estado é retransmitido só para os outros, s
   assert.equal(lobby.snapshot()[0].name, 'Bella');
 });
 
+test('golpe cooperativo exige jogador ativo, limita dano e não volta ao atacante', () => {
+  const lobby = createLobby();
+  const {player} = lobby.add(null,{});
+  const send = amount => handleClientMessage(lobby,player.id,JSON.stringify({t:'golemHit',amount}));
+  assert.deepEqual(send(-1),[]);
+  assert.deepEqual(send('99'),[]);
+  assert.deepEqual(send(900),[{to:'others',except:player.id,msg:{t:'golemHit',id:player.id,amount:500}}]);
+  assert.deepEqual(send(25),[]);
+  lobby.remove(player.id);
+  assert.deepEqual(send(25),[]);
+});
+
 test('nameHue é determinístico e no intervalo de matiz', () => {
   assert.equal(nameHue('Alice'), nameHue('Alice'));
   assert.notEqual(nameHue('Alice'), nameHue('Bella'));

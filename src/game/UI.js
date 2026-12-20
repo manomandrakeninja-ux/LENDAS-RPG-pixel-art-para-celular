@@ -33,10 +33,17 @@ export class GameUI {
     const gatherDown = (event) => {
       event.preventDefault();
       this.scene.audio?.unlock();
+      this.gatherPointer = event.pointerId;
       this.scene.actionHeld = true;
       gather();
     };
-    const gatherRelease = () => { this.scene.actionHeld = false; };
+    const gatherRelease = event => {
+      if (event.pointerId === this.gatherPointer) {
+        this.scene.actionHeld = false;
+        this.gatherPointer = null;
+      }
+    };
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) window.addEventListener(type,gatherRelease);
     const gatherClick = (event) => { if (event.detail === 0) gather(); };
     this.gatherAction.addEventListener('pointerdown', gatherDown);
     this.gatherAction.addEventListener('click', gatherClick);
@@ -45,6 +52,7 @@ export class GameUI {
       this.gatherAction.removeEventListener('pointerdown', gatherDown);
       this.gatherAction.removeEventListener('click', gatherClick);
       this.gatherAction.removeEventListener('pointerleave', gatherRelease);
+      for (const type of ['pointerup','pointercancel','lostpointercapture']) window.removeEventListener(type,gatherRelease);
     });
     this.storeAllAction = document.getElementById('store-all-action');
     this.bossHealth = document.getElementById('boss-health');
@@ -67,15 +75,23 @@ export class GameUI {
     this.lastShoutKey = '';
     this.lastCompassKey = '';
     this.rainDirty = false;
-    // Apertar faz a ação; manter apertado continua minerando. O click só vale para teclado.
-    let lastPointerAction = -Infinity;
+    this.worldAction.title = 'Mantenha pressionado para atacar em sequência';
     const worldDown = (event) => {
+      if (event.button !== 0 || this.scene.isUiPaused() || this.scene.overlayBlocked()) return;
       event.preventDefault();
-      lastPointerAction = performance.now();
+      this.scene.attackPointer = event.pointerId;
+      if (event.isTrusted) {
+        try { this.worldAction.setPointerCapture?.(event.pointerId); } catch { /* Soltura na janela continua ativa. */ }
+      }
       // Com controles de toque ligados, o TouchControls já faz a ação no pointerdown.
       if (!this.scene.touch?.enabled && !this.scene.overlayBlocked()) this.scene.attackNearby();
     };
-    const release = () => { this.scene.actionHeld = false; };
+    const release = event => {
+      if (event.pointerId === this.scene.attackPointer) this.scene.attackPointer = null;
+    };
+    const cancel = () => { this.scene.attackPointer = null; this.scene.attackKey = null; };
+    cancel();
+    window.addEventListener('blur', cancel);
     const worldClick = (event) => {
       // O toque/clique já agiu no pointerdown; aqui só vale teclado (Enter/Espaço no botão).
       if (event.detail === 0 && !this.scene.overlayBlocked()) this.scene.attackNearby();
@@ -83,15 +99,17 @@ export class GameUI {
     const storeAllClick = () => this.scene.storeAllAtCamp();
     this.worldAction.addEventListener('pointerdown', worldDown);
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, release);
-    this.worldAction.addEventListener('pointerleave', release);
+    this.worldAction.addEventListener('lostpointercapture', release);
     this.worldAction.addEventListener('click', worldClick);
     this.storeAllAction.addEventListener('click', storeAllClick);
     this.scene.events.once('shutdown', () => {
       this.worldAction?.removeEventListener('pointerdown', worldDown);
-      this.worldAction?.removeEventListener('pointerleave', release);
+      window.removeEventListener('blur', cancel);
+      this.worldAction?.removeEventListener('lostpointercapture', release);
       this.worldAction?.removeEventListener('click', worldClick);
       this.storeAllAction?.removeEventListener('click', storeAllClick);
       for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, release);
+      this.mapRenderer?.releaseWorldMapCanvases?.();
     });
     this.setupCameraCompass();
     this.setupMobileExtras();
@@ -222,7 +240,10 @@ export class GameUI {
       this.drawerOpen = false;
       if (this.mobileDrawerItems) this.mobileDrawerItems.hidden = true;
       this.mobileDrawerToggle?.setAttribute('aria-expanded', 'false');
-      if (action === 'equipment') this.scene.equipmentPanel?.toggle?.();
+      if (action === 'route') {
+        this.scene.huntUI.setArrow(!this.scene.huntUI.arrowOn);
+        this.scene.ui.showMessage(this.scene.huntUI.toggle.textContent);
+      } else if (action === 'equipment') this.scene.equipmentPanel?.toggle?.();
       else if (action === 'bestiary') this.scene.bestiaryPanel?.toggle?.();
       else if (action === 'achievements') this.scene.achievements?.toggle?.();
       else if (action === 'mount') this.scene.companions?.summonMount?.();
@@ -622,7 +643,7 @@ export class GameUI {
       button.frameBg.setPosition(x, y);
       button.icon.setPosition(x + button.size / 2, y + button.size / 2);
       button.count.setPosition(x + button.size - 4, y + button.size - 3);
-      button.keyLabel.setPosition(x + 5, y + 5);
+      button.keyLabel.setPosition(x + 5, y + 5).setVisible(!this.scene.touch?.enabled);
       button.caption.setPosition(x + button.size / 2, top + 64);
       x += button.size + gap;
     }
@@ -728,7 +749,7 @@ export class GameUI {
     rootStyle.setProperty('--quickbar-bottom', `${Math.round(quick + (this.metrics.compact ? 8 : 26))}px`);
     document.body.classList.toggle('is-phone', this.metrics.phone);
     document.body.classList.toggle('is-portrait-phone', Boolean(this.metrics.portraitPhone));
-    this.mapLabel.setPosition(this.mapX, 10);
+    this.mapLabel.setPosition(this.mapX, 10).setText(this.scene.touch?.enabled ? 'MAPA' : 'MAPA • M');
     this.drawMapBase();
     this.layoutHint();
     const msgY = this.messageY();
@@ -796,7 +817,13 @@ export class GameUI {
 
     // Missões primeiro; depois cavernas, escadas, portos e baús do mundo grande.
     const hero = this.scene.player;
+    const fighting = Boolean(nearestEnemy || this.scene.time.now - (this.scene.lastPlayerDamageAt ?? -Infinity) < 2000);
+    if (this.fighting !== fighting) {
+      this.fighting = fighting;
+      document.body.classList.toggle('in-battle', fighting);
+    }
     const questTarget = this.scene.campaign?.nearestInteraction() ??
+      (hero && this.scene.camp?.nearestPlazaNpc?.(hero.x, hero.y) ? { label: 'Conversar' } : null) ??
       (hero ? this.scene.regionWorld?.nearestFeature(hero.x, hero.y) : null) ?? null;
     const mines = (resource) => Boolean(resource?.definition?.requiresPickaxe) || resource?.type === 'stone';
     let hint = 'WASD mover   •   M mapa   •   Clique / J atacar   •   Espaço esquivar   •   Q especial';
@@ -853,7 +880,7 @@ export class GameUI {
     setDomProp('storeHidden', this.storeAllAction, 'hidden', hideStoreAll);
     setDomProp('storeDisabled', this.storeAllAction, 'disabled', inventory.total === 0);
     setDomProp('storeText', this.storeAllAction, 'textContent', inventory.total > 0 ? 'GUARDAR TUDO' : 'MOCHILA VAZIA');
-    setDomProp('worldText', this.worldAction, 'textContent', 'ATACAR');
+    setDomProp('worldText', this.worldAction, 'textContent', player.counterUntil > this.scene.time.now ? 'CONTRA-ATACAR' : 'ATACAR');
     const gatherText = questTarget
       ? questTarget.label.split(' ')[0].toUpperCase()
       : nearestStructure
@@ -863,7 +890,7 @@ export class GameUI {
         : nearestBackpack
           ? (nearestBackpack.kind === 'chest' ? 'ABRIR BAÚ' : 'RECUPERAR MOCHILA')
           : 'COLETAR / MINERAR';
-    setDomProp('gatherText', this.gatherAction, 'textContent', gatherText);
+    setDomProp('gatherText', this.gatherAction, 'textContent', this.metrics.portraitPhone ? gatherText.split(' ')[0].replace('RECUPERAR','PEGAR') : gatherText);
 
     this.updateMobileSkills(player, progression, touchOn, modalOpen);
     this.statusLabel.setText(this.statusText(time));
@@ -881,7 +908,7 @@ export class GameUI {
   updateCompass(player) {
     const target = this.scene.campaign?.trackedTarget?.();
     const g = this.compass;
-    if (!target || !player || !player.x) {
+    if (!target || !player || !player.x || !this.scene.huntUI?.arrowOn || this.metrics.portraitPhone) {
       if (this.lastCompassKey !== '') {
         g.clear();
         this.compassText.setText('');
@@ -901,7 +928,7 @@ export class GameUI {
     const meters = Math.max(0, Math.round((dist / WORLD.tileSize) * 10));
     let label = `${(target.name ?? 'OBJETIVO').toUpperCase()} • ${meters} m`;
     // Na estrada, a bússola também aponta para a placa mais próxima (dica de direção).
-    const roadHint = this.roadSignHint(player);
+    const roadHint = this.metrics.phone ? null : this.roadSignHint(player);
     if (roadHint) label += `\n🪧 ${roadHint}`;
     const key = `${cx}|${cy}|${Math.round(angle * 30)}|${label}`;
     if (key === this.lastCompassKey) return;
@@ -1046,7 +1073,6 @@ export class GameUI {
     const size = this.minimapSize;
     const context = this.minimapTexture.getContext();
     const renderer = this.mapRenderer;
-    renderer.updateFog();
     const span = 1100;
     const scale = size / span;
     const left = player.x - span / 2;
@@ -1062,7 +1088,7 @@ export class GameUI {
     context.clip();
     context.fillStyle = '#0b0f0d';
     context.fillRect(0, 0, size, size);
-    this.drawCrop(context, renderer.terrain, left, top, span, size);
+    renderer.drawMinimapTerrain(context, left, top, span, size);
     renderer.drawCamp(context, toX, toY, scale);
     renderer.drawNpcs(context, toX, toY, 2);
     // A névoa é informativa, não deve transformar o minimapa inteiro em um
@@ -1071,7 +1097,7 @@ export class GameUI {
     // foi explorado.
     context.save();
     context.globalAlpha = 0.48;
-    this.drawCrop(context, renderer.fog, left, top, span, size);
+    renderer.drawMinimapFog(context, left, top, span, size);
     context.restore();
 
     const inside = (x, y, margin = 0) => x >= -margin && y >= -margin && x <= size + margin && y <= size + margin;

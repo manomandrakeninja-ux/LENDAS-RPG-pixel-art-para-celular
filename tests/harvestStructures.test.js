@@ -4,6 +4,7 @@ import {
   HARVEST_STRUCTURE_TYPES,
   HarvestStructureState
 } from '../src/data/harvestStructures.js';
+import { roadAt, TILE } from '../src/data/worldRegions.js';
 import { WORLD } from '../src/game/config.js';
 
 function createState(options = {}) {
@@ -45,6 +46,19 @@ test('the world contains the configured number of harvestable structures', () =>
     structure.x >= 0 && structure.x <= WORLD.width &&
     structure.y >= 0 && structure.y <= WORLD.height
   ));
+});
+
+test('recursos saem das pilhas antigas, preservam a coleta e deixam as estradas livres', () => {
+  const old = createState();
+  old.collect('chest-3',1);
+  const stacked = old.serialize().map(p=>({...p,x:WORLD.camp.x+460,y:WORLD.camp.y+120}));
+  const restored = createState({saved:stacked});
+  const list = restored.structures;
+  assert.equal(new Set(list.map(p=>[p.x,p.y].join())).size,list.length);
+  assert.equal(restored.byType('chest')[3].available,false);
+  assert.deepEqual(restored.byType('chest')[3].loot, old.byType('chest')[3].loot);
+  assert.ok(restored.byType('mushroom').every(p=>p.available));
+  assert.ok(list.every(p=>!roadAt(p.x,p.y) && !roadAt((Math.floor(p.x/TILE)+.5)*TILE,(Math.floor(p.y/TILE)+.5)*TILE)));
 });
 
 test('trees, rocks and herb bushes regenerate after their configured delays', () => {

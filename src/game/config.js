@@ -1,4 +1,4 @@
-import { OVERWORLD } from '../data/worldRegions.js';
+import { OVERWORLD, CAMP_POINT, VALLEY } from '../data/worldRegions.js';
 
 export const INVENTORY_CONFIG = Object.freeze({
   maxSlots: 12,
@@ -37,14 +37,13 @@ export function inventoryLevelDescription(level) {
   return byLevel[level] ?? '';
 }
 
-// Mundo grande 400x300 ladrilhos (Vale + regiões + mar e ilhas). O Vale original
-// continua em 0..2880 x 0..2160 no canto noroeste; as salas das cavernas ficam abaixo.
+// As dimensões do mapa excluem o subterrâneo.
 export const WORLD = {
   width: OVERWORLD.width,
   height: OVERWORLD.height,
   tileSize: 48,
-  camp: { x: 1440, y: 1080 },
-  valley: { width: 2880, height: 2160 }
+  camp: CAMP_POINT,
+  valley: VALLEY
 };
 
 export const RESOURCE_TYPES = {

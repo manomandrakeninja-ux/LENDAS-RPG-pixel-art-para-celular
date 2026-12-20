@@ -127,7 +127,7 @@ export function paintParchment(context, W, H, kindOf) {
 
 /** Símbolos pintados espalhados pelo terreno (só onde o bioma é largo o bastante). */
 function drawSymbols(context, W, H, kindAt) {
-  const step = 12;
+  const step = 21;
   for (let gy = 0; gy < H; gy += step) {
     for (let gx = 0; gx < W; gx += step) {
       const x = gx + Math.floor(hash(gx, gy, 51) * step * 0.8);

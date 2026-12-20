@@ -1,3 +1,4 @@
+import { VALLEY, CAMP_POINT, inValley, roadAt, TILE, VILLAGES, WORLD_STRUCTURES } from './worldRegions.js';
 import { MINE_CONFIG } from './buildingSystems.js';
 
 export const HARVEST_STRUCTURE_TYPES = {
@@ -43,7 +44,7 @@ export const HARVEST_STRUCTURE_TYPES = {
     regrowDays: 0,
     nightOnly: true,
     // A missão m002 aponta para a Clareira de Cogumelos, a noroeste do acampamento.
-    spawnCenter: { x: 920, y: 820 },
+    spawnCenter: inValley(920, 820),
     spawnRadius: 150
   },
   chest: {
@@ -142,15 +143,21 @@ function sanitizeLoot(loot) {
   return Object.keys(sanitized).length > 0 ? sanitized : null;
 }
 
+function onRoad(x,y) {
+  return roadAt(x,y) || roadAt((Math.floor(x/TILE)+.5)*TILE, (Math.floor(y/TILE)+.5)*TILE);
+}
+
 export class HarvestStructureState {
   constructor({
     saved = [],
     dayCount = 1,
     rewardRandom = Math.random,
+    occupied = [],
     world
   } = {}) {
     this.rewardRandom = rewardRandom;
     this.world = world;
+    this.occupied = occupied;
     this.structures = [];
     this.generate();
     this.applySaved(saved);
@@ -179,7 +186,8 @@ export class HarvestStructureState {
         });
       }
     }
-    this.generateMineVeins(random);
+    // Sequência independente para manter os mesmos 7 veios de ferro, 2 de carvão e 1 de ouro dos saves.
+    this.generateMineVeins(createSeededRandom(HARVEST_STRUCTURE_SEED + 8));
   }
 
   generateMineVeins(random) {
@@ -219,6 +227,7 @@ export class HarvestStructureState {
       const x = MINE_CONFIG.x + Math.cos(angle) * radius;
       const y = MINE_CONFIG.y + Math.sin(angle) * radius;
       if (this.structures.some((structure) => Math.hypot(x - structure.x, y - structure.y) < 28)) continue;
+      if (this.occupied.some(p => Math.hypot(p.x-x,p.y-y) < 38)) continue;
       // Item 19: a boca da mina tem 192 px de largura; os veios ficam na frente ou dos lados, não atrás dela.
       if (y < MINE_CONFIG.y + 14 && Math.abs(x - MINE_CONFIG.x) < 100) continue;
       return { x, y };
@@ -227,28 +236,37 @@ export class HarvestStructureState {
   }
 
   findPosition(random, definition = {}) {
-    const width = this.world?.width ?? 2880;
-    const height = this.world?.height ?? 2160;
-    const camp = this.world?.camp ?? { x: 1440, y: 1080 };
+    const bounds = this.world?.valley ?? this.world ?? VALLEY;
+    const left = bounds.x ?? 0;
+    const top = bounds.y ?? 0;
+    const width = left + bounds.width;
+    const height = top + bounds.height;
+    const camp = this.world?.camp ?? CAMP_POINT;
     if (definition.spawnCenter) {
       for (let attempt = 0; attempt < 180; attempt += 1) {
         const angle = random() * Math.PI * 2;
         const radius = random() * (definition.spawnRadius ?? 120);
-        const x = Math.max(64, Math.min(width - 64, definition.spawnCenter.x + Math.cos(angle) * radius));
-        const y = Math.max(82, Math.min(height - 82, definition.spawnCenter.y + Math.sin(angle) * radius));
-        if (this.structures.some((structure) => Math.hypot(x - structure.x, y - structure.y) < 28)) continue;
+        const x = Math.max(left + 64, Math.min(width - 64, definition.spawnCenter.x + Math.cos(angle) * radius));
+        const y = Math.max(top + 82, Math.min(height - 82, definition.spawnCenter.y + Math.sin(angle) * radius));
+        if (onRoad(x,y) || this.occupied.some(p => Math.hypot(p.x-x,p.y-y) < 40)) continue;
+        if (this.structures.some((structure) => Math.hypot(x - structure.x, y - structure.y) < 36)) continue;
         return { x, y };
       }
     }
     // Item 19: fora da muralha nova do acampamento (380; vértice a ~411).
-    const minimumDistance = definition.minCampDistance ?? 460;
-    const maximumDistance = definition.maxCampDistance ?? Infinity;
+    const minimumDistance = definition.minCampDistance ?? 550;
+    const maximumDistance = definition.maxCampDistance ?? Math.hypot(bounds.width, bounds.height) / 2;
     let fallback = { x: camp.x + minimumDistance, y: camp.y + 120 };
     for (let attempt = 0; attempt < 180; attempt += 1) {
       const angle = random() * Math.PI * 2;
       const distance = minimumDistance + random() * Math.max(1, maximumDistance - minimumDistance);
-      const x = Math.max(64, Math.min(width - 64, camp.x + Math.cos(angle) * distance));
-      const y = Math.max(82, Math.min(height - 82, camp.y + Math.sin(angle) * distance));
+      const x = camp.x + Math.cos(angle) * distance;
+      const y = camp.y + Math.sin(angle) * distance;
+      if (x < left+64 || x > width-64 || y < top+82 || y > height-82) continue;
+      if (onRoad(x,y) || Math.hypot(x - MINE_CONFIG.x, y - MINE_CONFIG.y) < 160) continue;
+      if (VILLAGES.some(v => Math.hypot(v.x - x, v.y - y) < 210) ||
+          WORLD_STRUCTURES.some(p => Math.hypot(p.x - x, p.y - y) < p.radius + 54) ||
+          this.occupied.some(p => Math.hypot(p.x - x, p.y - y) < 54)) continue;
       const campDistance = Math.hypot(x - camp.x, y - camp.y);
       if (campDistance < minimumDistance || campDistance > maximumDistance) continue;
       if (this.structures.some((structure) => Math.hypot(x - structure.x, y - structure.y) < 64)) {
@@ -267,19 +285,14 @@ export class HarvestStructureState {
     for (const structure of this.structures) {
       const persisted = savedById.get(structure.id);
       if (!persisted || persisted.type !== structure.type) continue;
-      // Nós com área fixa podem ter vindo de um save criado antes da correção
-      // de posicionamento; preservamos coleta/descoberta, mas usamos a posição
-      // atual da área para que a missão continue alcançável.
-      if (!HARVEST_STRUCTURE_TYPES[structure.type].spawnCenter) {
-        if (Number.isFinite(Number(persisted.x))) structure.x = Number(persisted.x);
-        if (Number.isFinite(Number(persisted.y))) structure.y = Number(persisted.y);
-      }
+      // A posição vem da semente do mapa. Saves antigos empilhavam dezenas de nós no
+      // mesmo lugar. O ID conserva o saque, a descoberta e o prazo de regeneração.
       structure.collected = Boolean(persisted.collected);
       structure.discovered = Boolean(persisted.discovered);
-      structure.harvestedDay = Number.isFinite(Number(persisted.harvestedDay))
+      structure.harvestedDay = persisted.harvestedDay != null && Number.isFinite(Number(persisted.harvestedDay))
         ? Math.max(1, Math.floor(Number(persisted.harvestedDay)))
         : null;
-      structure.readyDay = Number.isFinite(Number(persisted.readyDay))
+      structure.readyDay = persisted.readyDay != null && Number.isFinite(Number(persisted.readyDay))
         ? Math.max(1, Math.floor(Number(persisted.readyDay)))
         : null;
       structure.available = persisted.available !== false;

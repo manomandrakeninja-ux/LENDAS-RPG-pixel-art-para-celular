@@ -3,6 +3,7 @@
 // No computador, abra o jogo com ?toque=1 para ver e testar os controles com o mouse
 // (?toque=0 esconde mesmo num celular).
 
+import { ControlLayout } from './ControlLayout.js';
 import { STICK_SIZES, loadSettings } from './Settings.js';
 import { COMBAT_CONFIG } from '../data/combat.js';
 
@@ -98,6 +99,7 @@ export class TouchControls {
     this.enabled = true;
     document.body.classList.add('is-touch');
     this.root.hidden = false;
+    this.layout ??= new ControlLayout(this);
     this.applyLayout();
 
     this.listen(this.zone, 'pointerdown', (event) => this.onStickDown(event));
@@ -194,6 +196,7 @@ export class TouchControls {
     this.base.style.height = `${size.base}px`;
     this.root.classList.toggle('stick-right', right);
     document.body.classList.toggle('stick-right', right);
+    this.layout?.refresh();
   }
 
   markButtonPressed(button, pointerId) {
@@ -218,6 +221,7 @@ export class TouchControls {
       button.classList.remove('is-pressed');
       button.style.transform = '';
     }
+    this.scene.attackPointer = null;
     this.pressedPointers.clear();
     this.scene.player?.inputBuffer?.clear?.();
   }
@@ -228,6 +232,8 @@ export class TouchControls {
     for (const remove of this.listeners) remove();
     this.listeners = [];
     this.enabled = false;
+    this.layout?.destroy();
+    this.layout = null;
     this.resetAllInputs();
     document.body.classList.remove('is-touch', 'stick-right');
     this.root.hidden = true;
@@ -399,6 +405,7 @@ export class TouchControls {
   }
 
   destroy() {
+    this.layout?.destroy();
     this.resetAllInputs();
     for (const remove of this.listeners) remove();
     this.listeners = [];

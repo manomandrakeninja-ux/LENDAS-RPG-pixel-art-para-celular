@@ -1,3 +1,4 @@
+import { CAMP_POINT } from '../src/data/worldRegions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isNewbieProtected, shouldShowWardTip, NEWBIE_MAX_LEVEL } from '../src/game/NewbieProtection.js';
@@ -79,7 +80,7 @@ test('region card lists level range, monsters, caves and docks', () => {
   assert.deepEqual(regionCard('brejo').docks.sort(), ['Porto Austral', 'Porto do Brejo']);
   assert.ok(regionCard('vale').monsters.length > 0);
   assert.equal(regionCard('mar'), null);
-  assert.equal(regionCardAt(1440, 1080).region, 'vale');
+  assert.equal(regionCardAt(CAMP_POINT.x, CAMP_POINT.y).region, 'vale');
   for (const cave of CAVES) assert.ok(regionCard(cave.region).caves.includes(cave.name));
 });
 

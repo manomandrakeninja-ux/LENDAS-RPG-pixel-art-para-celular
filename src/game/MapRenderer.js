@@ -1,31 +1,89 @@
 import { WORLD } from './config.js';
-import { DOCKS, FULL_WORLD, REGION_CENTERS as WORLD_REGION_LABELS, REGION_INFO, T, TILE } from '../data/worldRegions.js';
+import { DOCKS, dockPosition, WORLD_ROADS, FULL_WORLD, REGION_CENTERS as WORLD_REGION_LABELS, REGION_INFO, T, TILE } from '../data/worldRegions.js';
 import { DUNGEON_CONFIG } from '../data/buildings.js';
 import { REGIONS } from '../data/campaign.js';
-import { paintParchment, paintClouds, drawTreeSymbol } from './mapParchment.js';
+import { paintParchment, paintClouds, drawTreeSymbol, PARCHMENT } from './mapParchment.js';
 
-// Desenha o terreno do mundo (uma vez) e a névoa de exploração, numa escala de
-// 1 pixel do mapa = MAP_SCALE pixels do mundo. Minimapa e mapa grande recortam daqui.
-// Escala dinâmica: o canvas do mapa fica com ~1200 px de largura independente do tamanho do mundo
-// (economia de RAM no celular — antes eram ~1600 px × 3 canvases ≈ 40 MB).
+// Desenha o terreno do mundo (sob demanda ao abrir o Mapa-Múndi M) e a névoa de exploração,
+// numa escala de 1 pixel do mapa = MAP_SCALE pixels do mundo.
+// Economia crítica de RAM no celular/iPhone: no boot NENHUM canvas gigante (1169×2188 × 3 ≈ 31 MB)
+// é alocado; o minimapa desenha os ~24×24 ladrilhos ao redor do herói direto da grade compacta.
 export const MAP_SCALE = Math.max(4, Math.ceil(FULL_WORLD.width / 1200));
-// Inclui a faixa das cavernas (abaixo do mar) para o minimapa funcionar lá dentro.
+// O mapa grande exibe apenas a superfície (overworld); cavernas usam o desenho direto no minimapa.
 const MAP_WIDTH = Math.ceil(FULL_WORLD.width / MAP_SCALE);
-const MAP_HEIGHT = Math.ceil(FULL_WORLD.height / MAP_SCALE);
+const MAP_HEIGHT = Math.ceil(WORLD.height / MAP_SCALE);
+
+// Cores pré-calculadas (estilo pergaminho) para o minimapa sem alocar canvas gigante no boot.
+const MINIMAP_COLORS = Object.fromEntries(Object.entries(PARCHMENT).map(([kind, style]) => {
+  const w = style.wash;
+  const r = Math.round(218 + (style.color[0] - 218) * w);
+  const g = Math.round(196 + (style.color[1] - 196) * w);
+  const b = Math.round(150 + (style.color[2] - 150) * w);
+  return [kind, `rgb(${r},${g},${b})`];
+}));
+const MINIMAP_FALLBACK = MINIMAP_COLORS[T.VALLEY] ?? '#8eb366';
 
 export class MapRenderer {
   constructor(scene) {
     this.scene = scene;
-    this.terrain = document.createElement('canvas');
-    this.terrain.width = MAP_WIDTH;
-    this.terrain.height = MAP_HEIGHT;
-    this.fog = document.createElement('canvas');
-    this.fog.width = MAP_WIDTH;
-    this.fog.height = MAP_HEIGHT;
+    this._terrain = null;
+    this._fog = null;
     this.lastRevealed = -1;
     this.drawnFogCells = new Set();
     this.fogBrush = null;
+    this.fogBrushCell = 0;
+    this.fogBrushRadius = 0;
+  }
+
+  get hasWorldMapCanvases() {
+    return Boolean(this._terrain && this._fog);
+  }
+
+  get terrain() {
+    this.ensureWorldMapCanvases();
+    return this._terrain;
+  }
+
+  get fog() {
+    this.ensureWorldMapCanvases();
+    return this._fog;
+  }
+
+  /** Aloca e pinta os canvases de pergaminho/névoa sob demanda (apenas ao abrir o Mapa-Múndi). */
+  ensureWorldMapCanvases() {
+    if (this._terrain && this._fog) return;
+    this._terrain = document.createElement('canvas');
+    this._terrain.width = MAP_WIDTH;
+    this._terrain.height = MAP_HEIGHT;
+    this._fog = document.createElement('canvas');
+    this._fog.width = MAP_WIDTH;
+    this._fog.height = MAP_HEIGHT;
+    this.drawnFogCells.clear();
+    this.fogSyncedCount = -1;
     this.drawTerrain();
+  }
+
+  /** Libera os canvases grandes do Mapa-Múndi (usado no shutdown e ao fechar o mapa no celular/iPhone). */
+  releaseWorldMapCanvases() {
+    if (this._terrain) {
+      this._terrain.width = 0;
+      this._terrain.height = 0;
+      this._terrain = null;
+    }
+    if (this._fog) {
+      this._fog.width = 0;
+      this._fog.height = 0;
+      this._fog = null;
+    }
+    if (this.fogBrush) {
+      this.fogBrush.width = 0;
+      this.fogBrush.height = 0;
+      this.fogBrush = null;
+      this.fogBrushCell = 0;
+      this.fogBrushRadius = 0;
+    }
+    this.drawnFogCells.clear();
+    this.fogSyncedCount = -1;
   }
 
   get width() {
@@ -47,20 +105,12 @@ export class MapRenderer {
 
   drawTerrain() {
     // Fase 20H: o mapa é um pergaminho (src/game/mapParchment.js): aguadas por terreno, relevo,
-    // tinta nas costas, símbolos pintados. Feito uma vez; minimapa e mapa grande recortam daqui.
-    const context = this.terrain.getContext('2d');
+    // tinta nas costas, símbolos pintados. Feito sob demanda ao abrir o mapa grande.
+    const context = this._terrain.getContext('2d');
     paintParchment(context, MAP_WIDTH, MAP_HEIGHT, (x, y) => {
       const kind = this.terrainKind(x * MAP_SCALE + MAP_SCALE / 2, y * MAP_SCALE + MAP_SCALE / 2);
       return kind === null ? T.VALLEY : kind;
     });
-
-    // Caminho de terra até o acampamento e a clareira da fogueira.
-    const camp = WORLD.camp;
-    // Trilha tracejada a tinta, como nos mapas antigos.
-    context.fillStyle = '#7a5434';
-    for (let step = 0; step < 516 / MAP_SCALE; step += 4) {
-      context.fillRect(Math.round(camp.x / MAP_SCALE) - 1, Math.round((camp.y - 36) / MAP_SCALE + step), 2, 2);
-    }
 
     // Árvores do Vale: um símbolo a cada poucas árvores (o resto do bosque já está na aguada).
     const trees = [...(this.scene.world?.trees ?? [])].sort((a, b) => a.y - b.y);
@@ -82,13 +132,28 @@ export class MapRenderer {
     context.ellipse(DUNGEON_CONFIG.x / MAP_SCALE, DUNGEON_CONFIG.y / MAP_SCALE, 9, 7, 0, 0, Math.PI * 2);
     context.fill();
 
+    // A tinta segue os mesmos vértices que dão velocidade ao viajante.
+    context.save();
+    context.lineJoin = 'round';
+    context.lineCap = 'round';
+    for (const [ink, thickness] of [['#75482d', 4], ['#ffdb91', 2]]) {
+      context.strokeStyle = ink;
+      context.lineWidth = thickness;
+      context.beginPath();
+      for (const {points} of WORLD_ROADS) {
+        points.forEach(([x,y],i) => i ? context.lineTo(x/MAP_SCALE, y/MAP_SCALE) : context.moveTo(x/MAP_SCALE, y/MAP_SCALE));
+      }
+      context.stroke();
+    }
+    context.restore();
+
     // Rotas marítimas tracejadas entre os portos (estilo carta náutica medieval).
-    const docks = DOCKS ?? [];
+    const docks = DOCKS.map(dock => ({ ...dock, ...dockPosition(dock) }));
     if (docks.length >= 2) {
       const mainland = docks.filter((d) => d.region !== 'esmeralda' && d.region !== 'brasa' && d.region !== 'brumas');
       const islands = docks.filter((d) => d.region === 'esmeralda' || d.region === 'brasa' || d.region === 'brumas');
       context.save();
-      context.strokeStyle = 'rgba(244, 232, 198, 0.48)';
+      context.strokeStyle = 'rgba(241, 254, 247, 0.94)';
       context.lineWidth = 1.5;
       context.setLineDash([4, 5]);
       for (const isl of islands) {
@@ -168,24 +233,29 @@ export class MapRenderer {
     const world = this.scene.world;
     const revealedSet = world?.revealedCells;
     const total = revealedSet ? revealedSet.size : (world?.getRevealedCells?.().length ?? 0);
-    if (total === this.lastRevealed) return false;
+    this.lastRevealed = total;
+    if (!this._fog) this.ensureWorldMapCanvases();
+    if (total === this.fogSyncedCount) return false;
 
-    const context = this.fog.getContext('2d');
+    const context = this._fog.getContext('2d');
     const cell = (WORLD.tileSize * 2) / MAP_SCALE;
     const brush = this.ensureFogBrush(cell);
     const radius = this.fogBrushRadius;
 
-    // Primeira pintura ou reset do mapa (menos células reveladas que antes): repinta a base de nuvens.
-    const fullReset = this.lastRevealed < 0 || total < this.drawnFogCells.size;
+    // Primeira pintura ou reset do mapa (menos células reveladas que antes): repinta a base de nuvens
+    // sem manter uma cópia permanente de 4-10 MB em memória.
+    const fullReset = this.fogSyncedCount < 0 || total < this.drawnFogCells.size;
     if (fullReset) {
       this.drawnFogCells.clear();
       context.globalCompositeOperation = 'source-over';
       context.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
-      if (!this.clouds) this.clouds = paintClouds(MAP_WIDTH, MAP_HEIGHT);
-      context.drawImage(this.clouds, 0, 0);
+      const clouds = paintClouds(MAP_WIDTH, MAP_HEIGHT);
+      context.drawImage(clouds, 0, 0);
+      clouds.width = 0;
+      clouds.height = 0;
     }
 
-    this.lastRevealed = total;
+    this.fogSyncedCount = total;
     context.globalCompositeOperation = 'destination-out';
 
     if (revealedSet) {
@@ -197,6 +267,7 @@ export class MapRenderer {
         const row = Number(key.slice(comma + 1));
         const cx = (column + 0.5) * cell;
         const cy = (row + 0.5) * cell;
+        if (cy - radius > MAP_HEIGHT) continue;
         context.drawImage(brush, cx - radius, cy - radius);
       }
     } else {
@@ -207,12 +278,113 @@ export class MapRenderer {
         this.drawnFogCells.add(key);
         const cx = (column + 0.5) * cell;
         const cy = (row + 0.5) * cell;
+        if (cy - radius > MAP_HEIGHT) continue;
         context.drawImage(brush, cx - radius, cy - radius);
       }
     }
 
     context.globalCompositeOperation = 'source-over';
     return true;
+  }
+
+  /**
+   * Desenha o terreno local no minimapa direto da grade compacta (0 MB de canvas extra no boot!).
+   * Funciona tanto na superfície quanto nas cavernas subterrâneas.
+   */
+  drawMinimapTerrain(context, left, top, span, size) {
+    // Se o pergaminho grande já estiver alocado e estivermos na superfície, recorta dele.
+    if (this._terrain && top >= 0 && top + span <= WORLD.height) {
+      const sx = left / MAP_SCALE;
+      const sy = top / MAP_SCALE;
+      const sw = span / MAP_SCALE;
+      const cx = Math.max(0, sx);
+      const cy = Math.max(0, sy);
+      const cw = Math.min(this._terrain.width, sx + sw) - cx;
+      const ch = Math.min(this._terrain.height, sy + sw) - cy;
+      if (cw > 0 && ch > 0) {
+        const ratio = size / sw;
+        context.drawImage(this._terrain, cx, cy, cw, ch, (cx - sx) * ratio, (cy - sy) * ratio, cw * ratio, ch * ratio);
+        return;
+      }
+    }
+    const grid = this.scene.regionWorld?.grid;
+    const scale = size / span;
+    if (!grid) {
+      context.fillStyle = MINIMAP_FALLBACK;
+      context.fillRect(0, 0, size, size);
+      return;
+    }
+    const minCol = Math.max(0, Math.floor(left / TILE));
+    const maxCol = Math.min(grid.cols - 1, Math.ceil((left + span) / TILE));
+    const minRow = Math.max(0, Math.floor(top / TILE));
+    const maxRow = Math.min(grid.rows - 1, Math.ceil((top + span) / TILE));
+    const terrain = grid.terrain;
+    const cols = grid.cols;
+
+    for (let row = minRow; row <= maxRow; row += 1) {
+      const y0 = Math.floor((row * TILE - top) * scale);
+      const y1 = Math.ceil(((row + 1) * TILE - top) * scale);
+      const h = Math.max(1, y1 - y0);
+      const rowOffset = row * cols;
+      let col = minCol;
+      while (col <= maxCol) {
+        const kind = terrain[rowOffset + col];
+        let end = col + 1;
+        while (end <= maxCol && terrain[rowOffset + end] === kind) end += 1;
+        const x0 = Math.floor((col * TILE - left) * scale);
+        const x1 = Math.ceil((end * TILE - left) * scale);
+        context.fillStyle = MINIMAP_COLORS[kind] ?? MINIMAP_FALLBACK;
+        context.fillRect(x0, y0, Math.max(1, x1 - x0), h);
+        col = end;
+      }
+    }
+
+    // A grade já inclui todas as estradas e trilhas do Vale.
+  }
+
+  /**
+   * Desenha a névoa de exploração no minimapa sem alocar o canvas gigante da névoa mundial.
+   * Mantém `lastRevealed` atualizado para telemetria e testes.
+   */
+  drawMinimapFog(context, left, top, span, size) {
+    const world = this.scene.world;
+    const revealedSet = world?.revealedCells;
+    const total = revealedSet ? revealedSet.size : (world?.getRevealedCells?.().length ?? 0);
+    this.lastRevealed = total;
+    if (this._fog && top >= 0 && top + span <= WORLD.height) {
+      this.updateFog();
+      const sx = left / MAP_SCALE;
+      const sy = top / MAP_SCALE;
+      const sw = span / MAP_SCALE;
+      const cx = Math.max(0, sx);
+      const cy = Math.max(0, sy);
+      const cw = Math.min(this._fog.width, sx + sw) - cx;
+      const ch = Math.min(this._fog.height, sy + sw) - cy;
+      if (cw > 0 && ch > 0) {
+        const ratio = size / sw;
+        context.drawImage(this._fog, cx, cy, cw, ch, (cx - sx) * ratio, (cy - sy) * ratio, cw * ratio, ch * ratio);
+      }
+      return;
+    }
+    if (!revealedSet) return;
+    const cellWorld = WORLD.tileSize * 2;
+    const scale = size / span;
+    const minCol = Math.floor(left / cellWorld);
+    const maxCol = Math.ceil((left + span) / cellWorld);
+    const minRow = Math.floor(top / cellWorld);
+    const maxRow = Math.ceil((top + span) / cellWorld);
+    context.fillStyle = 'rgba(232, 220, 192, 0.72)';
+    for (let row = minRow; row <= maxRow; row += 1) {
+      const y0 = Math.floor((row * cellWorld - top) * scale);
+      const y1 = Math.ceil(((row + 1) * cellWorld - top) * scale);
+      const h = Math.max(1, y1 - y0);
+      for (let col = minCol; col <= maxCol; col += 1) {
+        if (revealedSet.has(`${col},${row}`)) continue;
+        const x0 = Math.floor((col * cellWorld - left) * scale);
+        const x1 = Math.ceil(((col + 1) * cellWorld - left) * scale);
+        context.fillRect(x0, y0, Math.max(1, x1 - x0), h);
+      }
+    }
   }
 
   isExplored(x, y) {

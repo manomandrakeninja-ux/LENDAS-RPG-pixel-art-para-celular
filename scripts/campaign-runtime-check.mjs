@@ -226,7 +226,7 @@ await runInChrome({ name: 'campaign', port: 9358, width: 1280, height: 800 }, as
   // Região perigosa: o frio do norte fere sem roupas quentes, mas nunca mata.
   const hazard = await inScene(async (scene) => {
     scene.campaign.state.flags.warmClothes = false;
-    scene.player.body.reset(1500, 330);
+    scene.player.body.reset(scene.camp.x + 60, scene.camp.y - 750);
     scene.player.health = scene.player.maxHealth;
     for (let index = 0; index < 60; index += 1) scene.campaign.updateRegion(500);
     const cold = scene.player.health;

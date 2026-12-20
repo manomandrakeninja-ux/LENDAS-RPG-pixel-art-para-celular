@@ -579,7 +579,7 @@ export class PixelEffects {
       })
         .setOrigin(0.5)
         .setDepth(OVERLAY_DEPTH + 4300)
-        .setResolution(Math.min(6, Math.ceil(3 * Math.min(3, window.devicePixelRatio || 1))))
+        .setResolution(this.scene.mobileTerrain ? 2 : Math.min(6, Math.ceil(3 * Math.min(3, window.devicePixelRatio || 1))))
         .setVisible(false);
       text.skipWorldScale = true;
       this.scene.hudCamera?.ignore(text);

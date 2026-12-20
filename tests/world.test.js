@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {
-  CAMP_POINT, CAVES, DUNGEONS, CAVE_NODES, DOCKS, OVERWORLD, REGION_INFO, REGION_NODES, REGION_SPAWNS, ROADS, ROAD_SIGNS, ROOM_COLS, ROOM_ROWS, T, TERRAIN_NODES, TILE,
+  BLOCKING, CAMP_POINT, CAVES, DUNGEONS, CAVE_NODES, DOCKS, OVERWORLD, REGION_INFO, REGION_NODES, REGION_SPAWNS, ROADS, ROAD_SIGNS, ROOM_COLS, ROOM_ROWS, T, TERRAIN_NODES, TILE,
   TOWERS, TREASURE_SPOTS, VALLEY, VILLAGES, VALLEY_EXTRA_SPAWNS, WORLD_COLS, OVERWORLD_ROWS, WORLD_STRUCTURES, buildTerrainGrid, compass8, dockPosition, pointOnRoad, regionAt, roadAt, terrainAt
 } from '../src/data/worldRegions.js';
 import { layoutTiles } from '../src/data/terrainLayout.js';
@@ -13,13 +13,13 @@ import { sunShadow } from '../src/data/sunlight.js';
 
 const grid = buildTerrainGrid();
 
-test('mundo: 560x420 ladrilhos, 11 biomas e o Vale continua inteiro (mesmas coordenadas)', () => {
+test('mundo: 560x420 ladrilhos, 11 biomas e o Vale continua inteiro no centro', () => {
   assert.equal(WORLD_COLS, 560);
   assert.equal(OVERWORLD_ROWS, 420);
   assert.equal(OVERWORLD.width, 26880);
   assert.equal(OVERWORLD.height, 20160);
-  for (let x = 24; x < VALLEY.width; x += 240) {
-    for (let y = 24; y < VALLEY.height; y += 240) assert.equal(regionAt(x, y), 'vale', `${x},${y}`);
+  for (let x = VALLEY.x + 24; x < VALLEY.x + VALLEY.width; x += 240) {
+    for (let y = VALLEY.y + 24; y < VALLEY.y + VALLEY.height; y += 240) assert.equal(regionAt(x, y), 'vale', `${x},${y}`);
   }
   const seen = new Set();
   for (let x = 24; x < grid.cols * TILE; x += 96) for (let y = 24; y < OVERWORLD.height; y += 96) seen.add(regionAt(x, y));
@@ -54,6 +54,38 @@ test('POIs do mapa grande: toda entrada cai na região declarada e em terra firm
     assert.equal(regionAt(position.x, position.y), dock.region, `${dock.id} região`);
     assert.notEqual(terrainAt(position.x, position.y), T.SEA, `${dock.id} píer em terra`);
     assert.equal(terrainAt(position.x, position.boatY), T.SEA, `${dock.id} barco no mar`);
+  }
+});
+
+test('terreno final permite chegar da vila aos portos e de cada desembarque aos locais da ilha', () => {
+  const { cols, terrain } = grid;
+  const labels = new Uint8Array(cols * OVERWORLD_ROWS);
+  const tile = p => Math.floor(p.x/TILE) + Math.floor(p.y/TILE)*cols;
+  const group = {esmeralda:2,brasa:3,brumas:4};
+  function explore(p, id) {
+    const first = tile(p);
+    assert.ok(!BLOCKING.has(terrain[first]));
+    if (labels[first]) return assert.equal(labels[first],id);
+    labels[first] = id;
+    const queue = [first];
+    for (let i=0; i<queue.length; i++) {
+      const cell = queue[i];
+      for (const next of [cell-1, cell+1, cell-cols, cell+cols]) {
+        if (next < 0 || next >= labels.length || labels[next] || BLOCKING.has(terrain[next])) continue;
+        if (Math.abs(cell%cols - next%cols) > 1) continue;
+        labels[next] = id;
+        queue.push(next);
+      }
+    }
+  }
+  explore(CAMP_POINT,1);
+  for (const dock of DOCKS) {
+    const p = dockPosition(dock);
+    if (dock.island) explore(p,group[dock.island]);
+    assert.equal(labels[tile({...p,y:p.y-20})],group[dock.island] ?? 1,dock.name);
+  }
+  for (const p of [...CAVES,...TOWERS,...VILLAGES,...WORLD_STRUCTURES,...TREASURE_SPOTS]) {
+    assert.equal(labels[tile(p.entrance ?? p)],group[p.region] ?? 1,p.id);
   }
 });
 
@@ -110,7 +142,7 @@ test('bestiário: conta abates, avisa na primeira vez e fica salvo', () => {
 
 test('chão: todo ladrilho usado pelo mapa existe na folha gerada', () => {
   const sheet = JSON.parse(fs.readFileSync('public/assets/tiles/terrain-sheet.json', 'utf8'));
-  const { ground, overlay, overlay2 } = layoutTiles(grid, { x: 1440, y: 1080 });
+  const { ground, overlay, overlay2 } = layoutTiles(grid, CAMP_POINT);
   const missing = new Set([...ground, ...overlay, ...overlay2].filter((name) => typeof name === 'string' && sheet.index[name] === undefined));
   assert.deepEqual([...missing], []);
   const atlas = JSON.parse(fs.readFileSync('public/assets/nature/biome-atlas.json', 'utf8'));

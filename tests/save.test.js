@@ -7,7 +7,7 @@ import {
   migrateSave,
   migrateV1ToV2,
   SAVE_KEY_V2,
-  SAVE_VERSION
+  SAVE_VERSION, SAVE_KEY_BEFORE_CENTER, SAVE_KEY_CORRUPT, saveGame
 } from '../src/game/save.js';
 
 function withFakeStorage(initial, run) {
@@ -25,6 +25,24 @@ function withFakeStorage(initial, run) {
     else globalThis.localStorage = previous;
   }
 }
+
+test('Vale central preserva o original, recupera JSON inválido e recusa mapas de versões futuras', () => {
+  const old = JSON.stringify({version: 2, camp:{levels:{forge:4}}});
+  withFakeStorage({ [SAVE_KEY_V2]: old }, store => {
+    assert.ok(saveGame({mapRevision:2}));
+    assert.ok(saveGame({mapRevision:2, day:5}));
+    assert.equal(store.get(SAVE_KEY_BEFORE_CENTER), old);
+  });
+  withFakeStorage({[SAVE_KEY_V2]: '{' }, store => {
+    assert.ok(saveGame({mapRevision:2}));
+    assert.equal(store.get(SAVE_KEY_CORRUPT), '{');
+  });
+  const future = JSON.stringify({version:2, mapRevision:3});
+  withFakeStorage({[SAVE_KEY_V2]:future}, store => {
+    assert.equal(saveGame({mapRevision:2}), false);
+    assert.equal(store.get(SAVE_KEY_V2), future);
+  });
+});
 
 test('save from the old Brumavale name is loaded and copied to the LENDAS key', () => {
   const old = JSON.stringify({ version: 2, time: { cycleTime: 50, dayCount: 9 }, inventory: { items: { wood: 3 } } });

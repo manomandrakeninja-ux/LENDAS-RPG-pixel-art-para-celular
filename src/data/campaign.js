@@ -28,6 +28,7 @@
 //   level     {count}                            nível do personagem (estado)
 //   delve     {target: caverna/torre, floor}     chegar ao andar (0 = primeiro) da caverna ou torre
 
+import { inValley, CAMP_POINT } from './worldRegions.js';
 import { BOSS_CONFIG } from './boss.js';
 import { AURELIAN_ECHOES, MISSION_STORY, STORY_LORE } from './story.js';
 
@@ -55,19 +56,19 @@ export const CHAPTERS = [
 
 // Regiões: área tingida no chão, nome ao entrar e, em algumas, um perigo que exige preparo.
 export const REGIONS = {
-  acampamento: { name: 'Acampamento', x: 1440, y: 1080, radius: 0 },
-  floresta: { name: 'Floresta Profunda', x: 520, y: 900, radius: 380, tint: 0x173a22, alpha: 0.35 },
-  valdora: { name: 'Ruínas de Valdora', x: 400, y: 1760, radius: 330, tint: 0x6b6450, alpha: 0.32 },
+  acampamento: { name: 'Acampamento', ...CAMP_POINT, radius: 0 },
+  floresta: { name: 'Floresta Profunda', ...inValley(520, 900), radius: 380, tint: 0x173a22, alpha: 0.35 },
+  valdora: { name: 'Ruínas de Valdora', ...inValley(400, 1760), radius: 330, tint: 0x6b6450, alpha: 0.32 },
   norte: {
-    name: 'Terra Congelada', x: 1500, y: 330, radius: 340, tint: 0xe4f2fa, alpha: 0.5,
+    name: 'Terra Congelada', ...inValley(1500, 330), radius: 340, tint: 0xe4f2fa, alpha: 0.5,
     hazard: { flag: 'warmClothes', damage: 3, message: 'Um frio cortante! Você precisa de roupas quentes (missão 51).' }
   },
   deserto: {
-    name: 'Deserto dos Ossos', x: 2540, y: 1330, radius: 300, tint: 0xe0c27a, alpha: 0.45,
+    name: 'Deserto dos Ossos', ...inValley(2540, 1330), radius: 300, tint: 0xe0c27a, alpha: 0.45,
     hazard: { flag: 'desertSupplies', damage: 3, message: 'O calor do deserto drena suas forças! Prepare suprimentos (missão 61).' }
   },
   montanha: {
-    name: 'Montanha das Cinzas', x: 2330, y: 1900, radius: 300, tint: 0x3a1f1c, alpha: 0.45,
+    name: 'Montanha das Cinzas', ...inValley(2330, 1900), radius: 300, tint: 0x3a1f1c, alpha: 0.45,
     hazard: { flag: 'ashMasks', damage: 4, message: 'As cinzas queimam seus pulmões! Fabrique máscaras (missão 82).' }
   }
 };
@@ -190,7 +191,7 @@ export const SITES = {
   'refugiado-2': { name: 'Família de Refugiados', ...at(760, 160), kind: 'rescue', art: 'tent', group: 'refugiados', residents: 2 },
   festival: { name: 'Festival da Fogueira', ...at(-58, 26), kind: 'investigate', art: 'banner' },
   // Capítulo 3
-  'ferreiro-perdido': { name: 'Ferreiro Desaparecido', x: 2260, y: 900, kind: 'rescue', art: 'tent', recruits: 'ferreiro' },
+  'ferreiro-perdido': { name: 'Ferreiro Desaparecido', ...inValley(2260, 900), kind: 'rescue', art: 'tent', recruits: 'ferreiro' },
   saqueadores: { name: 'Noite dos Saqueadores', ...at(0, 0), kind: 'assault', enemies: { kind: 'skeleton', visual: 'bandit', name: 'Saqueador', tag: 'saqueador', count: 6 } },
   // Capítulo 4 — Floresta Profunda
   'floresta-profunda': { name: 'Coração da Floresta', ...inRegion('floresta', 0, 0), kind: 'marker', art: 'sign' },

@@ -17,6 +17,7 @@ const userDataDir = path.join(root, '.tmp', 'system3-chrome-profile-' + process.
 const screenshotPath = path.join(capturesDir, 'system3-runtime-check.png');
 try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 fs.mkdirSync(userDataDir, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
 fs.mkdirSync(capturesDir, { recursive: true });
 
 const browser = spawn(chrome, [
@@ -259,10 +260,10 @@ try {
 
   const reentryResult = await evaluate(`(async () => {
     const scene = window.__LENDAS__.scene.getScene('GameScene');
-    scene.player.body.reset(700, 500);
+    scene.player.body.reset(scene.camp.x - 740, scene.camp.y - 580);
     await new Promise((resolve) => setTimeout(resolve, 180));
     const awayHidden = document.getElementById('store-all-action').hidden;
-    scene.player.body.reset(1440, 1165);
+    scene.player.body.reset(scene.camp.x, scene.camp.y + 85);
     await new Promise((resolve) => setTimeout(resolve, 220));
     return {
       awayHidden,

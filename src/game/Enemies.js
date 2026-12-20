@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import { COMBAT_CONFIG } from '../data/combat.js';
 import { ELITE_CONFIG, ENEMY_TYPES } from '../data/enemies.js';
 import { SPAWNING_CONFIG } from '../data/spawning.js';
-import { ensureEmissiveTexture, resolveEnemyVisual } from './EnemyVisual.js';
+import { enemyCanvasSize, ensureEmissiveTexture, ensureProxyEnemyTexture, resolveEnemyVisual } from './EnemyVisual.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import {
   COMBAT_FEEL_CONFIG,
@@ -72,11 +72,13 @@ export class Enemy extends Phaser.GameObjects.Container {
 
     // A campanha cria inimigos com desenho e nome próprios sobre uma espécie base.
     if (options.name) this.name = options.name;
-    const visual = resolveEnemyVisual(scene, options.visual ?? type, this.isElite);
-    const texture = visual.texture;
-    const frame = visual.frame;
-    this.usingPlaceholder = visual.isPlaceholder;
-    this.placeholderShape = visual.shape;
+    this.visualKind = options.visual ?? type;
+    this._has2DVisual = false;
+    this.glowSprite = null;
+    this.walkAnimation = null;
+    this.attackFrameName = null;
+    this.usingPlaceholder = true;
+    this.placeholderShape = ENEMY_TYPES[type]?.placeholder?.shape ?? type;
 
     this.eliteAura = null;
     // Aura: dourada nos elites; invasores usam a cor própria (laranja; o líder, dourada).
@@ -89,55 +91,25 @@ export class Enemy extends Phaser.GameObjects.Container {
       this.add(this.eliteAura);
     }
 
-    this.sprite = scene.add.sprite(0, -2, texture, frame).setOrigin(0.5, 0.82);
-    this.sprite.__fluidManaged = true;
-    this.sprite.__baseScaleX = this.sprite.scaleX || 1;
-    this.sprite.__baseScaleY = this.sprite.scaleY || 1;
-    this.sprite.__recoilScaleX = 1;
-    this.sprite.__recoilScaleY = 1;
-    this.add(this.sprite);
-    if (visual.animation && scene.anims.exists(visual.animation)) this.sprite.play(visual.animation);
-    this.walkAnimation = visual.animation;
-    // Chefes: olhos, gemas e chamas brilham por cima da noite (camada aditiva que segue o quadro).
-    // Comuns também (Fase 21 r3): 2-4 pontos com halo curto; a camada só aparece com a noite.
-    if (this.sprite.texture.getSourceImage()?.getContext) {
-      this.glowSprite = scene.add.sprite(x, y, ensureEmissiveTexture(scene, texture, { boss: Boolean(this.definition.boss) }), frame)
-        .setOrigin(0.5, 0.82)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(OVERLAY_DEPTH + 4001);
-      this.glowSprite.skipBillboard = true;
-      scene.hudCamera?.ignore(this.glowSprite);
-      this.syncGlow = () => {
-        if (!this.active || !this.sprite) return;
-        // De dia o halo some; à noite (ou na caverna) acende com pulsação lenta.
-        const night = Math.max(scene.camp?.lightLevel ?? 0, scene.regionWorld?.underground ? 0.72 : 0);
-        const frameName = this.sprite.frame.name;
-        if (this.glowSprite.frame.name !== frameName) this.glowSprite.setFrame(frameName);
-        const r = this.rotation || 0;
-        const c = r ? Math.cos(r) : 1;
-        const s = r ? Math.sin(r) : 0;
-        const gx = this.x + this.sprite.x * c - this.sprite.y * s;
-        const gy = this.y + this.sprite.x * s + this.sprite.y * c;
-        this.glowSprite.setPosition(gx, gy)
-          .setRotation(r + (this.sprite.rotation || 0))
-          .setFlipX(this.sprite.flipX).setScale(this.sprite.scaleX, this.sprite.scaleY)
-          .setVisible(this.visible && this.sprite.visible && night > 0.02)
-          .setAlpha(this.alpha * night * (0.82 + 0.18 * Math.sin(scene.time.now / 520 + this.x * 0.01)));
-      };
-      scene.events.on('postupdate', this.syncGlow);
-      this.once('destroy', () => {
-        scene.events.off('postupdate', this.syncGlow);
-        this.glowSprite?.destroy();
-        this.glowSprite = null;
-      });
+    let visualSize = enemyCanvasSize(this.visualKind, this.isElite);
+    if (scene.is3DActive?.()) {
+      // Em modo 3D o World3DRenderer desenha o rig 3D: evita decodificar sprites 2D e mapas emissivos no boot (dieta iOS).
+      this.sprite = scene.add.sprite(0, -2, ensureProxyEnemyTexture(scene)).setOrigin(0.5, 0.82);
+      this.sprite.__fluidManaged = true;
+      this.sprite.__baseScaleX = this.sprite.scaleX || 1;
+      this.sprite.__baseScaleY = this.sprite.scaleY || 1;
+      this.sprite.__recoilScaleX = 1;
+      this.sprite.__recoilScaleY = 1;
+      this.add(this.sprite);
+    } else {
+      visualSize = this.ensure2DVisual() ?? visualSize;
     }
     this.once('destroy', () => {
       this.cancelTelegraph();
     });
-    this.attackFrameName = visual.attackFrame ?? null;
     this.attackPoseMs = 0;
 
-    const barY = -Math.max(22, Math.round((visual.size ?? 32) * 0.72));
+    const barY = -Math.max(22, Math.round((visualSize ?? 32) * 0.72));
     this.healthBarBack = scene.add.rectangle(0, barY, 28, 4, 0x2d2624).setVisible(false);
     this.healthBar = scene.add.rectangle(0, barY, 24, 2, 0xd96858).setVisible(false);
     this.add(this.healthBarBack);
@@ -183,6 +155,68 @@ export class Enemy extends Phaser.GameObjects.Container {
     this.attackPoseTotalMs = 280;
     this._velTmp = { x: 0, y: 0 };
     this.setDepth(y + 20);
+  }
+
+  /** Hidrata a arte 2D e camada emissiva sob demanda (chamado no boot 2D ou ao alternar de 3D para 2D). */
+  ensure2DVisual() {
+    if (this._has2DVisual || !this.scene) return null;
+    this._has2DVisual = true;
+    const scene = this.scene;
+    const visual = resolveEnemyVisual(scene, this.visualKind, this.isElite);
+    const texture = visual.texture;
+    const frame = visual.frame;
+    this.usingPlaceholder = visual.isPlaceholder;
+    this.placeholderShape = visual.shape;
+    this.walkAnimation = visual.animation;
+    this.attackFrameName = visual.attackFrame ?? null;
+
+    if (!this.sprite) {
+      this.sprite = scene.add.sprite(0, -2, texture, frame).setOrigin(0.5, 0.82);
+      this.sprite.__fluidManaged = true;
+      this.sprite.__baseScaleX = this.sprite.scaleX || 1;
+      this.sprite.__baseScaleY = this.sprite.scaleY || 1;
+      this.sprite.__recoilScaleX = 1;
+      this.sprite.__recoilScaleY = 1;
+      this.add(this.sprite);
+    } else {
+      this.sprite.setTexture(texture, frame);
+    }
+    if (visual.animation && scene.anims.exists(visual.animation)) this.sprite.play(visual.animation);
+
+    // Chefes: olhos, gemas e chamas brilham por cima da noite (camada aditiva que segue o quadro).
+    // Comuns também (Fase 21 r3): 2-4 pontos com halo curto; a camada só aparece com a noite.
+    if (!this.glowSprite && this.sprite.texture.getSourceImage()?.getContext) {
+      this.glowSprite = scene.add.sprite(this.x, this.y, ensureEmissiveTexture(scene, texture, { boss: Boolean(this.definition.boss) }), frame)
+        .setOrigin(0.5, 0.82)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(OVERLAY_DEPTH + 4001);
+      this.glowSprite.skipBillboard = true;
+      scene.hudCamera?.ignore(this.glowSprite);
+      this.syncGlow = () => {
+        if (!this.active || !this.sprite || !this.glowSprite) return;
+        // De dia o halo some; à noite (ou na caverna) acende com pulsação lenta.
+        const night = Math.max(scene.camp?.lightLevel ?? 0, scene.regionWorld?.underground ? 0.72 : 0);
+        const frameName = this.sprite.frame.name;
+        if (this.glowSprite.frame.name !== frameName) this.glowSprite.setFrame(frameName);
+        const r = this.rotation || 0;
+        const c = r ? Math.cos(r) : 1;
+        const s = r ? Math.sin(r) : 0;
+        const gx = this.x + this.sprite.x * c - this.sprite.y * s;
+        const gy = this.y + this.sprite.x * s + this.sprite.y * c;
+        this.glowSprite.setPosition(gx, gy)
+          .setRotation(r + (this.sprite.rotation || 0))
+          .setFlipX(this.sprite.flipX).setScale(this.sprite.scaleX, this.sprite.scaleY)
+          .setVisible(this.visible && this.sprite.visible && night > 0.02)
+          .setAlpha(this.alpha * night * (0.82 + 0.18 * Math.sin(scene.time.now / 520 + this.x * 0.01)));
+      };
+      scene.events.on('postupdate', this.syncGlow);
+      this.once('destroy', () => {
+        scene.events.off('postupdate', this.syncGlow);
+        this.glowSprite?.destroy();
+        this.glowSprite = null;
+      });
+    }
+    return visual.size;
   }
 
   /** Direção horizontal suave com histerese para evitar troca esquerda/direita a cada quadro. */
@@ -477,7 +511,12 @@ export class Enemy extends Phaser.GameObjects.Container {
             // Flanqueamento + separação entre aliados + desvio automático de obstáculos.
             let goalX = player.x;
             let goalY = player.y;
-            if (distance > this.definition.attackRange * 1.15 && this.flankTotal > 1 && this.flankSlot > 0) {
+            // Depois de perder metade da vida, o capitão tenta sair da linha do combo.
+            if (this.isElite && this.scene.time.now < this.sidestepUntil && distance < 135) {
+              const side = Math.sin(this.phase) < 0 ? -1 : 1;
+              goalX = this.x - dy * side;
+              goalY = this.y + dx * side;
+            } else if (distance > this.definition.attackRange * 1.15 && this.flankTotal > 1 && this.flankSlot > 0) {
               const offset = computeFlankOffset(this.flankSlot, this.flankTotal, Math.atan2(dy, dx));
               goalX += offset.x;
               goalY += offset.y;
@@ -637,6 +676,9 @@ export class Enemy extends Phaser.GameObjects.Container {
   }
 
   hit(amount, angle = null) {
+    if (this.isElite && this.health > this.maxHealth / 2 && this.health - amount <= this.maxHealth / 2) {
+      this.sidestepUntil = this.scene.time.now + 920;
+    }
     this.health = Math.max(0, this.health - amount);
     const heavy = amount >= this.maxHealth * 0.25 || this.health <= 0;
     // Golpes fortes durante o preparo interrompem o telegrafo do inimigo comum.

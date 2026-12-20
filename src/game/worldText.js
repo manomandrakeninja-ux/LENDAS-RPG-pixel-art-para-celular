@@ -208,8 +208,13 @@ export class WorldTexts {
         const scale = screen / zoom;
         if (Math.abs(text.scaleX - scale) > 0.001) text.setScale(scale);
         // Resolução proporcional ao tamanho final na tela (e ao DPR): sem borrar.
-        const resolution = Math.min(6, Math.max(2, Math.ceil(screen * dpr)));
-        if (text.style.resolution !== resolution) text.setResolution(resolution);
+        // No Canvas, o Phaser usa a resolução da fonte do frame para dimensionar o texto.
+        // Evita etiquetas enormes em telas Retina e buffers de texto até 6x no celular.
+        const resolution = this.scene.mobileTerrain ? 2 : Math.min(6, Math.max(2, Math.ceil(screen * dpr)));
+        if (text.style.resolution !== resolution) {
+          text.setResolution(resolution);
+          text.frame.source.resolution = resolution;
+        }
         text.__worldScreenScale = screen;
         text.__scaleVersion = version;
       }

@@ -46,7 +46,7 @@ function buildCuriosities() {
   let n = 0;
   for (const region of REGIONS) {
     const center = region === 'vale'
-      ? { x: OVERWORLD.width * 0.16, y: OVERWORLD.height * 0.14 }
+      ? { x: OVERWORLD.width * 0.50, y: OVERWORLD.height * 0.46 }
       : REGION_CENTERS[region];
     const minLevel = REGION_INFO[region]?.levelRange?.[0] ?? 1;
     for (let i = 0; i < 3; i += 1) {

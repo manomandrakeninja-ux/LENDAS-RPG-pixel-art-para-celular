@@ -19,6 +19,7 @@ const capturesDir = path.join(root, '.tmp', 'capturas');
 const userDataDir = path.join(root, '.tmp', 'touch-chrome-profile-' + process.pid + '-' + Date.now());
 try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 fs.mkdirSync(userDataDir, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} });
 fs.mkdirSync(capturesDir, { recursive: true });
 
 const browser = spawn(chrome, [
@@ -153,7 +154,7 @@ try {
     `Controles de toque não apareceram: ${JSON.stringify(mobileState)}`);
 
   // 1. Joystick: arrastar para a direita move o personagem para a direita.
-  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(1440, 1300); })()`);
+  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(s.camp.x, s.camp.y + 220); })()`);
   const zone = await rectOf('#touch-stick-zone');
   const startX = zone.x - zone.w / 4;
   const startY = zone.y + zone.h / 4;
@@ -246,7 +247,7 @@ try {
   await delay(200);
 
   // 6. No acampamento aparece o botão ACAMP., que abre a visão geral; o FECHAR do painel fecha.
-  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(1440, 1165); })()`);
+  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(s.camp.x, s.camp.y + 85); })()`);
   await delay(300);
   const campVisible = await evaluate(`!document.getElementById('touch-camp').hidden`);
   check(campVisible, 'Botão ACAMP. não apareceu perto da fogueira.');
@@ -263,7 +264,7 @@ try {
   await delay(150);
   check(!(await evaluate(`${scene}.ui.campOpen`)), 'FECHAR não fechou o menu do acampamento.');
 
-  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(1440, 1300); })()`);
+  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(s.camp.x, s.camp.y + 220); })()`);
   await delay(500);
   const mobileShot = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(capturesDir, 'touch-runtime-celular.png'), Buffer.from(mobileShot.data, 'base64'));
@@ -284,7 +285,7 @@ try {
   check(!desktop.touchClass && desktop.controlsHidden, `Controles de toque apareceram no computador: ${JSON.stringify(desktop)}`);
   check(/^(WASD|C|E|J) /.test(desktop.hint), `Dica de teclado sumiu no computador: ${desktop.hint}`);
 
-  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(1440, 1300); })()`);
+  await evaluate(`(() => { const s = ${scene}; s.player.body.reset(s.camp.x, s.camp.y + 220); })()`);
   const keyBefore = await evaluate(`${scene}.player.x`);
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68 });
   await delay(600);

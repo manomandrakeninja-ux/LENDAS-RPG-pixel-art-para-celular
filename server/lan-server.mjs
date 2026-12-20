@@ -1,6 +1,7 @@
 // Servidor LAN do LENDAS — WebSocket puro (RFC 6455) com node:http + node:crypto.
 // Zero dependências: roda com `npm run lan` (ou LENDAS-LAN.bat) no dispositivo que hospeda.
 // Os outros dispositivos da mesma rede entram pelo IP impresso no console (ex.: ws://192.168.1.10:8787).
+import { saveRelay } from './save-relay.mjs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -157,7 +158,7 @@ export function createLobby(maxPlayers = MAX_PLAYERS) {
 /**
  * Trata uma mensagem de um cliente já conectado.
  * Devolve [{ to: 'sender' | 'others', except?, msg }] para o servidor enviar.
- * Tipos aceitos: state, mapPing, ping (keepalive).
+ * Tipos aceitos: state, mapPing, golemHit, ping (keepalive).
  */
 export function handleClientMessage(lobby, id, raw) {
   let msg;
@@ -168,7 +169,22 @@ export function handleClientMessage(lobby, id, raw) {
   }
   if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
   // Lista branca de tipos — qualquer outro é ignorado (segurança).
-  if (!['state', 'mapPing', 'ping'].includes(msg.t)) return [];
+  if (!['state', 'mapPing', 'ping', 'golemHit', 'rally'].includes(msg.t)) return [];
+  if (msg.t === 'rally') {
+    const player = lobby.players.get(id);
+    const now = Date.now();
+    if (!player || player.hp <= 0 || now-player.lastSeen > 2000 || now-(player.lastRally ?? 0) < 20000) return [];
+    player.lastRally = now;
+    return [{to:'others',except:id,msg:{t:'rally',id}}];
+  }
+  if (msg.t === 'golemHit') {
+    const player = lobby.players.get(id);
+    const now = Date.now();
+    if (!player || player.hp <= 0 || !Number.isFinite(msg.amount) || msg.amount < 1 ||
+        now - player.lastSeen > 2000 || now - (player.lastStrike ?? 0) < 100) return [];
+    player.lastStrike = now;
+    return [{ to: 'others', except:id, msg:{ t:'golemHit', id, amount:Math.min(500, Math.round(msg.amount)) } }];
+  }
   if (msg.t === 'state') {
     const player = lobby.state(id, msg);
     if (!player) return [];
@@ -227,6 +243,7 @@ export async function createLanServer({ port = DEFAULT_PORT, host = '0.0.0.0', l
     }
   };
 
+  const sync = saveRelay(lobby.players,send);
   server.on('upgrade', (req, socket) => {
     // Segurança: só aceita WebSocket se o Origin for localhost ou da mesma rede (previne CSWSH).
     const origin = String(req.headers.origin ?? '');
@@ -319,6 +336,7 @@ export async function createLanServer({ port = DEFAULT_PORT, host = '0.0.0.0', l
           broadcast({ t: 'join', p: publicPlayer(joined.player) }, client.id);
           continue;
         }
+        if (sync.message(client.id, text)) continue;
         for (const out of handleClientMessage(lobby, client.id, text)) {
           if (out.to === 'sender') send(client, out.msg);
           else broadcast(out.msg, out.except ?? null);
@@ -328,6 +346,7 @@ export async function createLanServer({ port = DEFAULT_PORT, host = '0.0.0.0', l
 
     const drop = () => {
       if (client.id !== null) {
+        sync.stop(client.id);
         lobby.remove(client.id);
         broadcast({ t: 'leave', id: client.id });
       }
@@ -341,6 +360,7 @@ export async function createLanServer({ port = DEFAULT_PORT, host = '0.0.0.0', l
   const keepalive = setInterval(() => {
     const now = Date.now();
     for (const client of clients) {
+      sync.expire();
       const player = client.id !== null ? lobby.players.get(client.id) : null;
       if (player && now - player.lastSeen > 45000) {
         client.socket.destroy();

@@ -1,3 +1,4 @@
+import { paintTerrainWindow } from './TerrainWindow.js';
 import Phaser from 'phaser';
 import {
   BLOCKING, BOAT_FARE, DUNGEONS, CAVES_BY_ID, CAVE_NODES, DOCKS, FAST_TRAVEL_COST, FULL_WORLD, NODE_REGROW_DAYS, OASES, OVERWORLD,
@@ -25,14 +26,15 @@ import { bakedBuilding } from '../art/bakedBuildings.js';
 // animadas numa camada de baixo, e objetos/recursos montados por blocos perto do jogador.
 
 const CHUNK = 16;
+const WIN_SIZE = 64;
 const GRASS_GID = 1;
 const TERRAIN_GID = 100;
-const UNDER_GID = 3000;
+const UNDER_GID = 10000;
 const EXTRUDE = 1;
 const HINT_RANGE = 120;
 const PATHS_GID = 20000;
 // Decoração do Vale: chance por ladrilho de grama (soma ~3,5%) e tipos do atlas 'vale-decor' (v03, flores e cogumelos).
-const VALE_CAMP = { x: 1440, y: 1080 };
+const VALE_CAMP = WORLD.camp;
 const DECOR_KINDS = [
   { prefix: 'flor-', count: 3, chance: 0.025 },
   { prefix: 'cogumelo-', count: 2, chance: 0.01 }
@@ -40,7 +42,7 @@ const DECOR_KINDS = [
 const SUBS = UNDER_SUBTILES * UNDER_SUBTILES;
 // Camada de baixo: mar (bloqueia), mar sob a borda, lava (bloqueia), lava sob a borda, lodo e gelo.
 const UNDER_SLOTS = [[T.SEA, true], [T.SEA, false], [T.LAVA, true], [T.LAVA, false], [T.MURK, false], [T.ICE, false]];
-const ACTIVE_MARGIN = 420;
+const ACTIVE_MARGIN = 864;
 const INTERACT_RANGE = 70;
 const PROPS_DENSITY_BOOST = 1.22;
 
@@ -141,19 +143,41 @@ export class RegionWorld {
   buildTilemap() {
     const scene = this.scene;
     const { cols, rows } = this.grid;
+    const total = cols * rows;
     const index = scene.cache.json.get('terrain-index')?.index ?? {};
     this.tileIndex = index;
-    const map = scene.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: cols, height: rows });
+    // Janela deslizante de 64×64 ladrilhos (apenas ~20 mil objetos Phaser.Tile em vez de 2,93 milhões / ~663 MB!).
+    const map = scene.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: WIN_SIZE, height: WIN_SIZE });
     this.map = map;
-    // Evita sangramento de pixels entre células do atlas quando a câmera se move
-    // em posições fracionárias (as linhas finas apareciam entre terrenos).
-    // Atlas com 1 px de borda repetida por ladrilho: com zoom fracionário (PC, 1,5x) a GPU lia o ladrilho
-    // vizinho do atlas e desenhava uma linha de 1 px (ex.: azul de água) nas emendas do chão.
-    const terrainKey = this.extrudeTileset('terrain-tiles');
+    const mobile = scene.mobileTerrain;
+    // No desktop extruda 1 px (3700×4000 <= 4096); no celular/iOS pula o canvas extra de ~52 MB para evitar pico Jetsam.
     const grassKey = this.extrudeTileset('grass', { keepSource: true });
     const grass = map.addTilesetImage('grass', grassKey, TILE, TILE, EXTRUDE, EXTRUDE * 2, GRASS_GID);
-    const terrain = map.addTilesetImage('terrain', terrainKey, TILE, TILE, EXTRUDE, EXTRUDE * 2, TERRAIN_GID);
-    // Textura da camada animada: um quadro de cada tipo lado a lado, redesenhada a cada passo.
+    let terrain;
+    let terrainMargin = EXTRUDE;
+    let terrainSpacing = EXTRUDE * 2;
+    let terrainTexKey = 'terrain-tiles';
+    if (mobile) {
+      const src = scene.textures.get('terrain-tiles')?.getSourceImage?.();
+      const sourceTile = TILE/2;
+      this.buildUnderFramesStrip(src, sourceTile);
+      terrainMargin = 0;
+      terrainSpacing = 0;
+      const key = 'terrain-window';
+      if (scene.textures.exists(key)) scene.textures.remove(key);
+      const atlas = scene.textures.createCanvas(key, 32*TILE, 12*TILE);
+      terrain = map.addTilesetImage('terrain', key, TILE, TILE, 0, 0, TERRAIN_GID);
+      // Registra todos os IDs antes de criar as camadas. As coordenadas são locais à janela.
+      terrain.updateTileData(src.width*2,src.height*2);
+      this.mobileCache = {atlas, source:src, tileset:terrain, sourceTile, ids:new Set()};
+    } else {
+      terrainTexKey = this.extrudeTileset('terrain-tiles');
+      terrain = map.addTilesetImage('terrain', terrainTexKey, TILE, TILE, EXTRUDE, EXTRUDE * 2, TERRAIN_GID);
+    }
+    this.grassTilesetMeta = { key: grassKey, firstgid: GRASS_GID, margin: EXTRUDE, spacing: EXTRUDE * 2 };
+    this.terrainTilesetMeta = { key: terrainTexKey, sourceTile:mobile ? TILE/2 : TILE, firstgid: TERRAIN_GID, margin: terrainMargin, spacing: terrainSpacing };
+
+    // Textura da camada animada: um quadro de cada tipo lado a lado, redesenhada a partir da faixa compacta (1,3 MB).
     if (scene.textures.exists('under-tiles')) scene.textures.remove('under-tiles');
     this.underTexture = scene.textures.createCanvas('under-tiles', UNDER_SLOTS.length * SUBS * TILE, TILE);
     this.underTexture.setFilter(Phaser.Textures.FilterMode.NEAREST);
@@ -161,60 +185,284 @@ export class RegionWorld {
     const under = map.addTilesetImage('under', 'under-tiles', TILE, TILE, 0, 0, UNDER_GID);
     this.underLayer = map.createBlankLayer('under', under).setDepth(-1001);
     this.groundLayer = map.createBlankLayer('ground', [grass, terrain]).setDepth(-1000);
+    this.overlayLayer2 = map.createBlankLayer('overlay2', terrain).setDepth(-999.5);
+    this.overlayLayer = map.createBlankLayer('overlay', terrain).setDepth(-999);
 
-    const { ground, under: underCells } = this.layout;
+    // Compacta todos os 560×1048 ladrilhos em 5 Int16Array (~5,87 MB total vs ~663 MB de Phaser.Tile!).
+    const groundIds = new Int16Array(total);
+    const underIds = new Int16Array(total);
+    const overlayIds = new Int16Array(total);
+    const overlay2Ids = new Int16Array(total);
+    const { ground, under: underCells, overlay, overlay2 = [] } = this.layout;
     const wallIndices = new Set();
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const cell = row * cols + col;
         const name = ground[cell];
-        if (typeof name === 'number') this.groundLayer.putTileAt(GRASS_GID + name, col, row, false);
-        else if (name && index[name] !== undefined) {
+        if (typeof name === 'number') {
+          groundIds[cell] = GRASS_GID + name;
+        } else if (name && index[name] !== undefined) {
           const tile = TERRAIN_GID + index[name];
-          this.groundLayer.putTileAt(tile, col, row, false);
+          groundIds[cell] = tile;
           if (name.startsWith('wall')) wallIndices.add(tile);
         }
         const underKind = underCells[cell];
         if (underKind >= 0) {
           const pure = this.grid.terrain[cell] === underKind;
           const slot = UNDER_SLOTS.findIndex(([kind, block]) => kind === underKind && (block === (pure && BLOCKING.has(kind)) || !BLOCKING.has(kind)));
-          // Mar/lava/lodo/gelo em blocos de 3x3 ladrilhos diferentes (repetem só a cada 144 px).
           const sub = (col % UNDER_SUBTILES) + (row % UNDER_SUBTILES) * UNDER_SUBTILES;
-          this.underLayer.putTileAt(UNDER_GID + Math.max(0, slot) * SUBS + sub, col, row, false);
+          underIds[cell] = UNDER_GID + Math.max(0, slot) * SUBS + sub;
         }
-      }
-    }
-    // Camada de cima do chão: franjas entre terrenos e decoração solta (tufos, flores, seixos).
-    // Duas camadas: a franja do 2º invasor fica por baixo da do 1º (quadrado tocado por dois terrenos).
-    this.overlayLayer2 = map.createBlankLayer('overlay2', terrain).setDepth(-999.5);
-    this.overlayLayer = map.createBlankLayer('overlay', terrain).setDepth(-999);
-    const { overlay, overlay2 = [] } = this.layout;
-    for (const [names, layer] of [[overlay, this.overlayLayer], [overlay2, this.overlayLayer2]]) {
-      for (let cell = 0; cell < names.length; cell += 1) {
-        const name = names[cell];
-        if (name && index[name] !== undefined) layer.putTileAt(TERRAIN_GID + index[name], cell % cols, Math.floor(cell / cols), false);
+        const ov1 = overlay[cell];
+        if (ov1 && index[ov1] !== undefined) overlayIds[cell] = TERRAIN_GID + index[ov1];
+        const ov2 = overlay2[cell];
+        if (ov2 && index[ov2] !== undefined) overlay2Ids[cell] = TERRAIN_GID + index[ov2];
       }
     }
     // Bordas orgânicas curvas nas estradas (T.ROAD) dos demais biomas (Outono, Cânion, Cristal, Brumas, Floresta...).
     const roadFringes = computeRoadFringes(this.grid, this.layout.paths);
     for (const [cell, name] of roadFringes.overlay) {
-      if (index[name] !== undefined) this.overlayLayer.putTileAt(TERRAIN_GID + index[name], cell % cols, Math.floor(cell / cols), false);
+      if (index[name] !== undefined) overlayIds[cell] = TERRAIN_GID + index[name];
     }
     for (const [cell, name] of roadFringes.overlay2) {
-      if (index[name] !== undefined) this.overlayLayer2.putTileAt(TERRAIN_GID + index[name], cell % cols, Math.floor(cell / cols), false);
+      if (index[name] !== undefined) overlay2Ids[cell] = TERRAIN_GID + index[name];
     }
+    this.groundIds = groundIds;
+    this.underIds = underIds;
+    this.overlayIds = overlayIds;
+    this.overlay2Ids = overlay2Ids;
+    // Libera os 700 mil strings de layout já compactados nos Int16Array.
+    this.layout.ground = null;
+    this.layout.overlay = null;
+    this.layout.overlay2 = null;
+
+    this.wallIndicesSet = wallIndices;
+    const blockingUnder = [0, 2].flatMap((slot) => Array.from({ length: SUBS }, (_, sub) => UNDER_GID + slot * SUBS + sub));
+    this.underBlockIndicesSet = new Set(blockingUnder);
     this.groundLayer.setCollision([...wallIndices]);
-    this.underLayer.setCollision([0, 2].flatMap((slot) => Array.from({ length: SUBS }, (_, sub) => UNDER_GID + slot * SUBS + sub)));
-    // Paredes das cavernas ganham a cor do tema de cada caverna.
+    this.underLayer.setCollision(blockingUnder);
+
+    // Cores por sala de caverna (aplicadas sob demanda na janela ativa).
+    this.caveRoomTints = [];
     for (const room of this.grid.rooms) {
       const tint = { ice: 0xb8d8ff, fire: 0xffb8a0, tomb: 0xffe0b0, swamp: 0xc8e0b0, sea: 0xc0d0e0 }[CAVES_BY_ID[room.cave].theme];
       if (!tint) continue;
-      for (const layer of [this.groundLayer, this.overlayLayer2, this.overlayLayer]) {
-        layer.forEachTile((tile) => { tile.tint = tint; }, null, room.col0, room.row0, ROOM_COLS, room.plan.grid.length / ROOM_COLS);
-      }
+      this.caveRoomTints.push({
+        col0: room.col0,
+        row0: room.row0,
+        col1: room.col0 + ROOM_COLS - 1,
+        row1: room.row0 + Math.floor(room.plan.grid.length / ROOM_COLS) - 1,
+        tint
+      });
     }
     scene.hudCamera?.ignore([this.underLayer, this.groundLayer, this.overlayLayer2, this.overlayLayer]);
     this.buildValePaths(map);
+
+    this.tileGrids = {
+      cols,
+      rows,
+      ground: this.groundIds,
+      under: this.underIds,
+      overlay: this.overlayIds,
+      overlay2: this.overlay2Ids,
+      paths: this.pathIds ?? null
+    };
+    this.winCol0 = -9999;
+    this.winRow0 = -9999;
+    // Popula a janela inicial 64×64 ancorada na praça do Vale antes do 1º quadro.
+    this.syncTileWindow(WORLD.camp.x, WORLD.camp.y, true);
+  }
+
+  caveTintAt(col, row) {
+    if (!this.caveRoomTints?.length) return 0xffffff;
+    for (let i = 0; i < this.caveRoomTints.length; i += 1) {
+      const r = this.caveRoomTints[i];
+      if (col >= r.col0 && col <= r.col1 && row >= r.row0 && row <= r.row1) return r.tint;
+    }
+    return 0xffffff;
+  }
+
+  /** Leitura O(1) do GID de um ladrilho em qualquer camada compacta (para World3DRenderer e testes). */
+  getTileIndexAt(layerKey, col, row) {
+    const grids = this.tileGrids;
+    if (!grids) return -1;
+    if (col < 0 || row < 0 || col >= grids.cols || row >= grids.rows) return -1;
+    const arr = grids[layerKey];
+    if (!arr) return -1;
+    const gid = arr[row * grids.cols + col];
+    return gid > 0 ? gid : -1;
+  }
+
+  /**
+   * Desenha diretamente todas as 5 camadas do chão (under, ground, overlay2, overlay, paths) num canvas 2D
+   * a partir dos Int16Array compactos — zero alocação e funciona em qualquer coordenada do mundo (World3DRenderer).
+   */
+  drawGroundToCanvas(ctx, originX, originY, size) {
+    const grids = this.tileGrids;
+    if (!grids || !ctx) return;
+    const scene = this.scene;
+    const { cols, rows, under, ground, overlay2, overlay, paths } = grids;
+
+    const getImgCols = (meta) => {
+      if (!meta) return null;
+      const img = scene.textures.get(meta.key)?.getSourceImage?.();
+      if (!img || !img.width) return null;
+      const step = (meta.sourceTile ?? TILE) + meta.spacing;
+      const tsCols = Math.max(1, Math.floor((img.width - meta.margin * 2 + meta.spacing) / step));
+      return { img, cols: tsCols, margin: meta.margin, step, firstgid: meta.firstgid };
+    };
+
+    const underImg = this.underTexture?.getSourceImage?.();
+    const grassTs = getImgCols(this.grassTilesetMeta);
+    const terrainTs = getImgCols(this.terrainTilesetMeta);
+    const pathsTs = getImgCols(this.pathsTilesetMeta);
+
+    const blitGrid = (arr, isPaths = false) => {
+      if (!arr) return;
+      const offX = isPaths ? -TILE / 2 : 0;
+      const offY = isPaths ? -TILE / 2 : 0;
+      const c0 = Math.max(0, Math.floor((originX - offX) / TILE) - 1);
+      const r0 = Math.max(0, Math.floor((originY - offY) / TILE) - 1);
+      const c1 = Math.min(cols - 1, Math.ceil((originX + size - offX) / TILE) + 1);
+      const r1 = Math.min(rows - 1, Math.ceil((originY + size - offY) / TILE) + 1);
+      for (let row = r0; row <= r1; row += 1) {
+        const dy = Math.round(row * TILE + offY - originY);
+        const rowOff = row * cols;
+        for (let col = c0; col <= c1; col += 1) {
+          const gid = arr[rowOff + col];
+          if (gid <= 0) continue;
+          const dx = Math.round(col * TILE + offX - originX);
+          if (isPaths) {
+            if (!pathsTs) continue;
+            const li = gid - pathsTs.firstgid;
+            const sx = pathsTs.margin + (li % pathsTs.cols) * pathsTs.step;
+            const sy = pathsTs.margin + Math.floor(li / pathsTs.cols) * pathsTs.step;
+            ctx.drawImage(pathsTs.img, sx, sy, TILE, TILE, dx, dy, TILE, TILE);
+          } else if (gid >= UNDER_GID) {
+            if (!underImg) continue;
+            const li = gid - UNDER_GID;
+            ctx.drawImage(underImg, li * TILE, 0, TILE, TILE, dx, dy, TILE, TILE);
+          } else if (gid >= TERRAIN_GID) {
+            if (!terrainTs) continue;
+            const li = gid - TERRAIN_GID;
+            const sx = terrainTs.margin + (li % terrainTs.cols) * terrainTs.step;
+            const sy = terrainTs.margin + Math.floor(li / terrainTs.cols) * terrainTs.step;
+            const srcTile = this.terrainTilesetMeta.sourceTile;
+            ctx.drawImage(terrainTs.img, sx, sy, srcTile, srcTile, dx, dy, TILE, TILE);
+          } else if (grassTs) {
+            const li = gid - grassTs.firstgid;
+            const sx = grassTs.margin + (li % grassTs.cols) * grassTs.step;
+            const sy = grassTs.margin + Math.floor(li / grassTs.cols) * grassTs.step;
+            ctx.drawImage(grassTs.img, sx, sy, TILE, TILE, dx, dy, TILE, TILE);
+          }
+        }
+      }
+    };
+
+    blitGrid(under, false);
+    blitGrid(ground, false);
+    blitGrid(overlay2, false);
+    blitGrid(overlay, false);
+    if (paths) blitGrid(paths, true);
+  }
+
+  /**
+   * Atualiza a janela deslizante 64×64 do Tilemap Phaser em volta de (worldX, worldY) in-place (zero alocação).
+   * Mantém física de colisão (mar/lava/paredes de caverna) e modo 2D 100% funcionais com 99,3% menos RAM!
+   */
+  syncTileWindow(worldX, worldY, force = false) {
+    const grids = this.tileGrids;
+    if (!grids || !this.groundLayer) return;
+    const { cols, rows, ground, under, overlay, overlay2, paths } = grids;
+    const centerCol = Math.floor(worldX / TILE);
+    const centerRow = Math.floor(worldY / TILE);
+    const margin = 12;
+    if (
+      !force
+      && centerCol >= this.winCol0 + margin
+      && centerCol <= this.winCol0 + WIN_SIZE - 1 - margin
+      && centerRow >= this.winRow0 + margin
+      && centerRow <= this.winRow0 + WIN_SIZE - 1 - margin
+    ) {
+      return;
+    }
+    const half = WIN_SIZE >> 1;
+    let nextCol0 = centerCol <= 38 ? 0 : Math.max(0, Math.min(cols - WIN_SIZE, centerCol - half));
+    let nextRow0 = centerRow <= 38 ? 0 : Math.max(0, Math.min(rows - WIN_SIZE, centerRow - half));
+    if (!force && nextCol0 === this.winCol0 && nextRow0 === this.winRow0) return;
+
+    if (this.mobileCache) paintTerrainWindow(this.mobileCache, grids, nextCol0, nextRow0, WIN_SIZE, TILE);
+    this.winCol0 = nextCol0;
+    this.winRow0 = nextRow0;
+    const ox = nextCol0 * TILE;
+    const oy = nextRow0 * TILE;
+    this.underLayer.setPosition(ox, oy);
+    this.groundLayer.setPosition(ox, oy);
+    this.overlayLayer2.setPosition(ox, oy);
+    this.overlayLayer.setPosition(ox, oy);
+    if (this.pathLayer) this.pathLayer.setPosition(ox - TILE / 2, oy - TILE / 2);
+
+    const gData = this.groundLayer.layer.data;
+    const uData = this.underLayer.layer.data;
+    const o1Data = this.overlayLayer.layer.data;
+    const o2Data = this.overlayLayer2.layer.data;
+    const pData = this.pathLayer?.layer?.data ?? null;
+    const wallSet = this.wallIndicesSet;
+    const underBlockSet = this.underBlockIndicesSet;
+
+    const setTileInPlace = (tile, idx, collides, tint) => {
+      tile.index = idx;
+      tile.tint = tint;
+      tile.collideLeft = collides;
+      tile.collideRight = collides;
+      tile.collideUp = collides;
+      tile.collideDown = collides;
+      tile.faceLeft = collides;
+      tile.faceRight = collides;
+      tile.faceTop = collides;
+      tile.faceBottom = collides;
+    };
+
+    for (let ly = 0; ly < WIN_SIZE; ly += 1) {
+      const wy = nextRow0 + ly;
+      const rowOff = wy * cols;
+      const gRow = gData[ly];
+      const uRow = uData[ly];
+      const o1Row = o1Data[ly];
+      const o2Row = o2Data[ly];
+      const pRow = pData ? pData[ly] : null;
+      for (let lx = 0; lx < WIN_SIZE; lx += 1) {
+        const wx = nextCol0 + lx;
+        const cell = rowOff + wx;
+        const tint = this.caveTintAt(wx, wy);
+
+        const gid = ground[cell];
+        const gIdx = gid > 0 ? gid : -1;
+        setTileInPlace(gRow[lx], gIdx, gIdx > 0 && wallSet.has(gIdx), tint);
+
+        const uid = under[cell];
+        const uIdx = uid > 0 ? uid : -1;
+        setTileInPlace(uRow[lx], uIdx, uIdx > 0 && underBlockSet.has(uIdx), 0xffffff);
+
+        const o1 = overlay[cell];
+        o1Row[lx].index = o1 > 0 ? o1 : -1;
+        o1Row[lx].tint = tint;
+
+        const o2 = overlay2[cell];
+        o2Row[lx].index = o2 > 0 ? o2 : -1;
+        o2Row[lx].tint = tint;
+
+        if (pRow && paths) {
+          const pid = paths[cell];
+          pRow[lx].index = pid > 0 ? pid : -1;
+        }
+      }
+    }
+  }
+
+  /** Compatibilidade: garante que a janela deslizante do tilemap cubra (x, y). */
+  ensureTileChunksAround(x, y) {
+    this.syncTileWindow(x, y, true);
   }
 
   /** Modo gráfico Leve: esconde as camadas de detalhe do chão (overlay) para renderizar menos tiles. */
@@ -242,17 +490,20 @@ export class RegionWorld {
     const pathCells = this.layout.paths;
     const isPath = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && pathCells[r * cols + c] === 1;
     const tileset = map.addTilesetImage('vale-paths', cleanKey, TILE, TILE, 0, 0, PATHS_GID);
+    this.pathsTilesetMeta = { key: cleanKey, firstgid: PATHS_GID, margin: 0, spacing: 0 };
     // Vértice (vc, vr): quadrantes TL = célula (vc-1, vr-1), TR = (vc, vr-1), BL = (vc-1, vr), BR = (vc, vr).
     // A camada fica deslocada meio ladrilho para o quadro ficar centrado no vértice.
     const layer = map.createBlankLayer('paths', tileset).setDepth(-998.8).setPosition(-TILE / 2, -TILE / 2);
+    const pathIds = new Int16Array(cols * rows);
     for (let vr = 0; vr < rows; vr += 1) {
       for (let vc = 0; vc < cols; vc += 1) {
         const mask = (isPath(vc - 1, vr - 1) ? 1 : 0) | (isPath(vc, vr - 1) ? 2 : 0) | (isPath(vc - 1, vr) ? 4 : 0) | (isPath(vc, vr) ? 8 : 0);
         if (!mask) continue;
         const options = byMask.get(mask);
-        layer.putTileAt(PATHS_GID + options[Math.floor(hash(vc, vr, 77) * options.length)], vc, vr, false);
+        pathIds[vr * cols + vc] = PATHS_GID + options[Math.floor(hash(vc, vr, 77) * options.length)];
       }
     }
+    this.pathIds = pathIds;
     this.pathLayer = layer;
     scene.hudCamera?.ignore(layer);
     this.buildValeFinish(pathCells, cols, rows);
@@ -344,11 +595,46 @@ export class RegionWorld {
     this.finishImages = [];
   }
 
+  /** Extrai só os 4 quadros animados de água/lava/lodo/gelo para uma faixa compacta (~1,3 MB vs ~48 MB do PNG inteiro). */
+  buildUnderFramesStrip(source, sourceTile = TILE) {
+    if (!source || typeof document === 'undefined') return;
+    const w = UNDER_SLOTS.length * SUBS * TILE;
+    const h = 4 * TILE;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const columns = this.scene.cache.json.get('terrain-index')?.columns ?? 74;
+    const index = this.tileIndex ?? this.scene.cache.json.get('terrain-index')?.index ?? {};
+    for (let frame = 0; frame < 4; frame += 1) {
+      UNDER_SLOTS.forEach(([kind], slot) => {
+        for (let sub = 0; sub < SUBS; sub += 1) {
+          const position = index[underName(kind, kind === T.ICE ? 0 : frame, sub)];
+          if (position === undefined) continue;
+          ctx.drawImage(
+            source,
+            (position % columns) * sourceTile,
+            Math.floor(position / columns) * sourceTile,
+            sourceTile,
+            sourceTile,
+            (slot * SUBS + sub) * TILE,
+            frame * TILE,
+            TILE,
+            TILE
+          );
+        }
+      });
+    }
+    this.underFramesCanvas = canvas;
+    this.terrainSource = null;
+  }
+
   /** Copia o atlas com margem EXTRUDE e espaçamento 2*EXTRUDE, repetindo a borda de cada ladrilho; descarta o original. */
   extrudeTileset(key, { keepSource = false } = {}) {
     const scene = this.scene;
     const source = scene.textures.get(key).getSourceImage();
-    if (!keepSource) this.terrainSource = source; // a animação do chão lê só a folha do terreno
+    if (!keepSource) this.buildUnderFramesStrip(source);
     const cols = Math.floor(source.width / TILE);
     const rows = Math.floor(source.height / TILE);
     const step = TILE + EXTRUDE * 2;
@@ -376,14 +662,21 @@ export class RegionWorld {
     }
     texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
     texture.refresh();
-    if (!keepSource) scene.textures.remove(key); // libera a cópia original da GPU (a imagem fica em this.terrainSource)
+    if (!keepSource) scene.textures.remove(key); // libera os ~48 MB do PNG original (faixa animada já foi extraída!)
     return outKey;
   }
 
   drawUnderFrame(frame) {
-    const source = this.terrainSource;
     const context = this.underTexture.getContext();
-    const columns = this.scene.cache.json.get('terrain-index')?.columns ?? 16;
+    if (this.underFramesCanvas) {
+      const w = this.underFramesCanvas.width;
+      context.drawImage(this.underFramesCanvas, 0, (frame & 3) * TILE, w, TILE, 0, 0, w, TILE);
+      this.underTexture.refresh();
+      return;
+    }
+    const source = this.terrainSource;
+    if (!source) return;
+    const columns = this.scene.cache.json.get('terrain-index')?.columns ?? 74;
     const index = this.tileIndex ?? this.scene.cache.json.get('terrain-index')?.index ?? {};
     UNDER_SLOTS.forEach(([kind], slot) => {
       for (let sub = 0; sub < SUBS; sub += 1) {
@@ -969,11 +1262,13 @@ export class RegionWorld {
       scene.ui.showMessage('Você já está perto desse lugar.');
       return false;
     }
+    if (this.teleporting) return false;
     const cost = target.type === 'camp' ? 0 : FAST_TRAVEL_COST;
     if (cost > 0 && !scene.economy?.spendCoins?.(cost)) {
       scene.ui.showMessage(`Viagem rápida para ${name} custa ${cost} moedas e você não tem.`);
       return false;
     }
+    if (this.underground) this.leaveCave(true);
     this.teleport(dest.x, dest.y, () => {
       scene.ui.showMessage(cost > 0 ? `Viajou até ${name} (−${cost} moedas).` : `Voltou ao ${name}.`);
       scene.audio?.playCollect?.();
@@ -983,6 +1278,7 @@ export class RegionWorld {
   }
 
   teleport(x, y, onArrive = null, bounds = null) {
+    if (this.teleporting) return;
     const scene = this.scene;
     const camera = scene.cameras.main;
     this.teleporting = true;
@@ -994,6 +1290,7 @@ export class RegionWorld {
       if (bounds) camera.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
       else camera.setBounds(0, 0, OVERWORLD.width, OVERWORLD.height);
       camera.centerOn(x, y);
+      this.ensureTileChunksAround(x, y);
       this.updateStreaming(true);
       onArrive?.();
       scene.world3d?.redrawGround?.(x, y);
@@ -1046,7 +1343,11 @@ export class RegionWorld {
 
   /** Morreu na caverna: volta ao acampamento sem a câmera presa na sala. */
   onRespawn() {
+    this.teleporting = false;
     if (this.underground) this.leaveCave(true);
+    this.ensureTileChunksAround(WORLD.camp.x, WORLD.camp.y);
+    this.updateStreaming(true);
+    this.scene.world3d?.redrawGround?.(WORLD.camp.x, WORLD.camp.y);
   }
 
   populateRoom(room, cave) {
@@ -1367,8 +1668,8 @@ export class RegionWorld {
         const nc = col + dx;
         const nr = row + dy;
         if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
-        const ground = this.layout.ground[nr * cols + nc];
-        if (typeof ground === 'number' && ground >= VALLEY_PATH_START && ground < VALLEY_PATH_START + 12) return;
+        const gid = this.groundIds ? this.groundIds[nr * cols + nc] : null;
+        if (gid >= GRASS_GID + VALLEY_PATH_START && gid < GRASS_GID + VALLEY_PATH_START + 12) return;
       }
     }
     const x = col * TILE + TILE / 2 + (hash(col, row, 301) - 0.5) * 30;
@@ -1399,7 +1700,7 @@ export class RegionWorld {
 
   activateChunk(cx, cy) {
     const key = this.chunkKey(cx, cy);
-    const chunk = this.chunks.get(key) ?? { plan: this.planChunk(cx, cy), objects: [], bodies: [], resources: [] };
+    const chunk = this.chunks.get(key) ?? { cx, cy, plan: this.planChunk(cx, cy), objects: [], bodies: [], resources: [] };
     this.chunks.set(key, chunk);
     if (chunk.active) return;
     chunk.active = true;
@@ -1470,10 +1771,17 @@ export class RegionWorld {
 
   updateStreaming(force = false) {
     const view = this.scene.cameras.main.worldView;
-    const left = Math.floor((view.x - ACTIVE_MARGIN) / (CHUNK * TILE));
-    const right = Math.floor((view.right + ACTIVE_MARGIN) / (CHUNK * TILE));
-    const top = Math.floor((view.y - ACTIVE_MARGIN) / (CHUNK * TILE));
-    const bottom = Math.floor((view.bottom + ACTIVE_MARGIN) / (CHUNK * TILE));
+    const px = this.scene.player?.x ?? WORLD.camp.x;
+    const py = this.scene.player?.y ?? WORLD.camp.y;
+    const hasView = view && view.width > 0 && view.height > 0;
+    const vx0 = hasView ? view.x : px - 320;
+    const vx1 = hasView ? view.right : px + 320;
+    const vy0 = hasView ? view.y : py - 320;
+    const vy1 = hasView ? view.bottom : py + 320;
+    const left = Math.floor((vx0 - ACTIVE_MARGIN) / (CHUNK * TILE));
+    const right = Math.floor((vx1 + ACTIVE_MARGIN) / (CHUNK * TILE));
+    const top = Math.floor((vy0 - ACTIVE_MARGIN) / (CHUNK * TILE));
+    const bottom = Math.floor((vy1 + ACTIVE_MARGIN) / (CHUNK * TILE));
     const signature = `${left},${right},${top},${bottom}`;
     if (!force && signature === this.lastSignature) return;
     this.lastSignature = signature;
@@ -1605,6 +1913,8 @@ export class RegionWorld {
   }
 
   update(delta) {
+    const player = this.scene.player;
+    if (player) this.syncTileWindow(player.x, player.y);
     this.animTimer -= delta;
     if (this.animTimer <= 0) {
       this.animTimer = 230;
@@ -1630,7 +1940,11 @@ export class RegionWorld {
       if (!traveler.sprite?.active) continue;
       const prevX = traveler.sprite.x;
       const prevY = traveler.sprite.y;
-      traveler.t += traveler.dir * (traveler.speed * seconds) / 2400;
+      const quest = this.scene.frontier;
+      if (traveler === this.travelers[0] && ['fight','choice','captain','escort'].includes(quest?.phase)) {
+        traveler.t = quest.t;
+        traveler.dir = -1;
+      } else traveler.t += traveler.dir * (traveler.speed * seconds) / 2400;
       if (traveler.t >= 1) { traveler.t = 1; traveler.dir = -1; }
       if (traveler.t <= 0) { traveler.t = 0; traveler.dir = 1; }
       const point = pointOnRoad(traveler.road, traveler.t);

@@ -5,8 +5,8 @@ export const BOSS_CONFIG = Object.freeze({
   // O golem de lava do mapa é o Golem de Fogo das missões 96 e 97 (etiqueta "golem").
   name: 'Golem de Fogo',
   campaignTag: 'golem',
-  x: 360,
-  y: 330,
+  x: WORLD.valley.x + 360,
+  y: WORLD.valley.y + 330,
   maxHealth: 10000,
   // 70 por golpe, sem a redução de dano dos inimigos comuns (só a defesa reduz).
   damage: 70,

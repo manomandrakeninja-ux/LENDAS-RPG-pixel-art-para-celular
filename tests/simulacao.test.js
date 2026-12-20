@@ -471,7 +471,7 @@ test('simulação: 90 dias de clima — todos os tipos aparecem em alguma regiã
 
 test('simulação: baús de tesouro são distantes, em chão firme e longe de POIs', () => {
   assert.ok(TREASURE_SPOTS.length >= 10, 'esperava vários baús escondidos');
-  const camp = { x: 1440, y: 1080 };
+  const camp = CAMP_POINT;
   const pois = [
     ...CAVES.map((c) => c.entrance),
     ...Object.values(TOWERS).map((t) => t.entrance ?? { x: t.x, y: t.y }),
@@ -509,13 +509,13 @@ test('simulação: estradas têm nome e pelo menos 2 pontos dentro do mundo', ()
   }
 });
 
-test('simulação: invariantes de save compat — acampamento fixo em (1440,1080) e mundo 560x420', () => {
+test('simulação: invariantes de save compat — acampamento no centro e mundo 560x420', () => {
   // Mudar as coordenadas do acampamento quebra saves antigos: não podem mudar.
   assert.equal(WORLD_COLS, 560);
   assert.equal(OVERWORLD_ROWS, 420);
   assert.equal(TILE, 48);
-  assert.equal(CAMP_POINT.x, 1440);
-  assert.equal(CAMP_POINT.y, 1080);
+  assert.equal(CAMP_POINT.x, OVERWORLD.width / 2);
+  assert.equal(CAMP_POINT.y, OVERWORLD.height / 2);
 });
 
 test('simulação: mapa grande cabe na tela (canvas <= 1280x960) e escala é inteira', async () => {
@@ -1218,11 +1218,11 @@ test('simulação: cavernas — entrada válida, não bloqueante, dentro do mapa
 
 test('simulação: baús de tesouro — longe de acampamento/torres, em terreno firme, rewards válidos', () => {
   assert.ok(TREASURE_SPOTS.length >= 20, 'poucos baús');
-  const blockers = [...Object.values(TOWERS).map((t) => t.entrance ?? { x: t.x, y: t.y }), { x: 1440, y: 1080 }];
+  const blockers = [...Object.values(TOWERS).map((t) => t.entrance ?? { x: t.x, y: t.y }), CAMP_POINT];
   for (const spot of TREASURE_SPOTS) {
     assert.ok(spot.x > 0 && spot.x < WORLD_COLS * TILE && spot.y > 0 && spot.y < OVERWORLD_ROWS * TILE, 'baú fora do mapa');
     assert.ok(![T.SEA, T.LAVA, T.WALL, T.VOID].includes(terrainAt(spot.x, spot.y)), 'baú em terreno bloqueante');
-    const dCamp = Math.hypot(spot.x - 1440, spot.y - 1080);
+    const dCamp = Math.hypot(spot.x - CAMP_POINT.x, spot.y - CAMP_POINT.y);
     assert.ok(dCamp > 1200, `baú muito perto do acampamento (${Math.round(dCamp)})`);
     for (const b of blockers) {
       assert.ok(Math.hypot(spot.x - b.x, spot.y - b.y) > 400, 'baú colidindo com torre/acampamento');

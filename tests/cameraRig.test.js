@@ -18,11 +18,20 @@ import { OVERLAY_DEPTH } from '../src/game/depths.js';
 import * as THREE from 'three';
 import {
   classifyBiomeProp,
+  detectMobileDevice,
   heroAttachmentDepthBias,
   orbitCameraPosition,
+  resolveGraphicsQuality,
   resolveInitialRenderMode,
   resolveNpcRigId
 } from '../src/game/World3DRenderer.js';
+import {
+  TEXTURE_3D_NAMES,
+  buildBuildSite3D,
+  buildCampBuilding3D,
+  buildWallPerimeter3D,
+  load3DTextures
+} from '../src/game/World3DMeshes.js';
 import { loadActor3DTextures } from '../src/game/Actor3DTextures.js';
 import {
   animateHero3D,
@@ -544,6 +553,54 @@ test('world3d Wave 6: resolveNpcRigId e ciclo completo dos rigs 3D articulados (
     const mouthPos = new THREE.Vector3();
     dragon.userData.mouthNode.getWorldPosition(mouthPos);
     assert.ok(mouthPos.x > 1400 && Number.isFinite(mouthPos.y), `mouthNode posicionado à frente do dragão: ${mouthPos.x}, ${mouthPos.y}`);
+  } finally {
+    tex.dispose();
+  }
+});
+
+test('world3d Wave 7: iOS/mobile quality diet + Muralha 3D octogonal (Lv 1/4/8) + Torre 3D + 32 texturas', () => {
+  assert.equal(detectMobileDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)', 5, 390, 844), true);
+  assert.equal(detectMobileDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0, 1280, 800), false);
+
+  const mkStore = (val) => ({ getItem: () => val });
+  assert.deepEqual(resolveGraphicsQuality(mkStore(null), true, ''), { preset: 'auto', effective: 'low' });
+  assert.deepEqual(resolveGraphicsQuality(mkStore(null), false, ''), { preset: 'auto', effective: 'aaa' });
+  assert.deepEqual(resolveGraphicsQuality(mkStore('low'), false, ''), { preset: 'low', effective: 'low' });
+  assert.deepEqual(resolveGraphicsQuality(mkStore('low'), true, '?gfx=aaa'), { preset: 'aaa', effective: 'aaa' });
+
+  assert.equal(TEXTURE_3D_NAMES.length, 32);
+  for (const name of ['wall-palisade', 'wall-rampart', 'wall-castle', 'wall-gate', 'banner-royal', 'water-aaa', 'cobble-aaa', 'rune-ember']) {
+    assert.ok(TEXTURE_3D_NAMES.includes(name), `textura AAA registrada: ${name}`);
+  }
+
+  const tex = load3DTextures(THREE, 'test', { quality: 'aaa' });
+  try {
+    const site = buildBuildSite3D(THREE, tex);
+    assert.ok(site.children.length >= 4);
+
+    for (const stage of [1, 4, 8]) {
+      const wall = buildWallPerimeter3D(THREE, {
+        level: stage,
+        stage,
+        centerX: 1440,
+        centerY: 1080,
+        apothem: 360,
+        gate: { x: 1440, y: 1440, halfWidth: 88, hasDoors: stage >= 4, doorOpenRatio: 0 },
+        hasMoat: stage === 8,
+        hasSpikes: stage >= 4,
+        hasElectric: stage === 8
+      }, tex);
+      assert.equal(wall.userData.campBuildingKey, 'wall');
+      assert.ok(wall.children.length >= 16, `perímetro octogonal 3D completo estágio ${stage}`);
+      if (stage === 8) {
+        assert.ok(wall.userData.banners.length >= 10, 'bastiões + portão com bandeiras reais');
+        assert.ok(wall.userData.flames.length >= 10, 'tochas + braseiros acesos');
+        assert.ok(wall.userData.moatMats.length >= 1, 'fosso 3D com water-aaa');
+        assert.ok(wall.userData.doorLeft && wall.userData.doorRight, 'portas animadas do portão');
+      }
+      const tower = buildCampBuilding3D(THREE, 'tower', stage, tex);
+      assert.ok(tower.userData.cannonMesh, `torre estágio ${stage} suporta canhão 3D`);
+    }
   } finally {
     tex.dispose();
   }
