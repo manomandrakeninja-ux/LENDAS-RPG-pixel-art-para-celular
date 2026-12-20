@@ -10,6 +10,7 @@ export function loadThree() {
   });
   return loadingThree;
 }
+import { MobileInstances } from './MobileInstances.js';
 import * as Meshes from './World3DMeshes.js';
 import { loadActor3DTextures } from './Actor3DTextures.js';
 import {
@@ -545,6 +546,8 @@ export class World3DRenderer {
       : new THREE.MeshStandardMaterial({ map: this.groundTex, roughness: 0.94, metalness: 0.02 });
     this.groundMesh = new THREE.Mesh(geom, mat);
     this.groundMesh.receiveShadow = true;
+    // Desenha o chão depois dos objetos opacos, antes das transparências.
+    if (this.isMobile) this.groundMesh.renderOrder = 1;
     this.groundMesh.position.set(this.camTargetX, 0, this.camTargetZ);
     this.threeScene.add(this.groundMesh);
   }
@@ -2654,7 +2657,10 @@ export class World3DRenderer {
     this.animateProps(timeMs, dt, px, pz);
     this.syncDynamicEntities(yaw, px, pz, timeMs / 1000, dt);
 
-    this.renderer.render(this.threeScene, this.camera);
+    if (this.isMobile) {
+      this.instances ??= new MobileInstances(THREE, this.threeScene);
+      this.instances.draw(this.renderer, this.camera);
+    } else this.renderer.render(this.threeScene, this.camera);
   }
 
   /** Raycast de clique/toque na tela (em coords Phaser) para o plano do chão Y = 0. */
@@ -2721,6 +2727,7 @@ export class World3DRenderer {
       cam.setVisible(!enable3D && !mapOpen);
     }
     if (enable3D) {
+      this.scene.regionWorld?.clearTerrainCache?.();
       this.groundCx = NaN;
       this.lastSyncX = NaN;
       this.resize();
@@ -2808,6 +2815,7 @@ export class World3DRenderer {
       if (this.onContextLost) this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
       if (this.onContextRestored) this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
+    this.instances?.dispose();
     for (const material of this.foliageMaterials.values()) material.dispose();
     this.foliageMaterials.clear();
     this.biomePropMeshMap.clear();

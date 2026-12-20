@@ -1450,7 +1450,11 @@ export class GameScene extends Phaser.Scene {
     this.harvestStructures.setNight(state.isNight);
     // Nas cavernas é sempre escuro: só a luz do herói (e da tocha) ilumina.
     const lightState = this.regionWorld?.underground ? { ...state, lightLevel: Math.max(state.lightLevel, 0.72) } : state;
-    this.lighting.update(delta, lightState, this.player);
+    // O modo 3D usa luz própria e oculta a câmera com a máscara 2D.
+    if (!this.world3d?.active) {
+      this.lighting.update(this.wasLightingHidden ? Math.max(500, delta) : delta, lightState, this.player);
+    }
+    this.wasLightingHidden = this.world3d?.active;
     this.worldTexts?.update();
 
     if (state.rolledOver) {

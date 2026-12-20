@@ -1,3 +1,4 @@
+import { installCanvasTerrain } from './CanvasTerrain.js';
 import { paintTerrainWindow } from './TerrainWindow.js';
 import Phaser from 'phaser';
 import {
@@ -271,6 +272,7 @@ export class RegionWorld {
     this.winRow0 = -9999;
     // Popula a janela inicial 64×64 ancorada na praça do Vale antes do 1º quadro.
     this.syncTileWindow(WORLD.camp.x, WORLD.camp.y, true);
+    if (scene.game.renderer.type === Phaser.CANVAS) this.clearTerrainCache = installCanvasTerrain(this, TILE);
   }
 
   caveTintAt(col, row) {

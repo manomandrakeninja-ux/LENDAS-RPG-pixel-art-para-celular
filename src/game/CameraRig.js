@@ -541,6 +541,8 @@ export class CameraRig {
       if ((obj.cameraFilter & camId) !== 0) continue;
       if (obj.scrollFactorX === 0 && obj.scrollFactorY === 0) continue;
 
+      if (!obj.__camDioramaActive && (!obj.visible ||
+          Math.abs(obj.x - midX) > cullR || Math.abs(obj.y - midY) > cullR)) continue;
       const hasAnimProps = obj.__animTiltRad !== undefined ||
         obj.__animScaleX !== undefined ||
         obj.__animScaleY !== undefined;
