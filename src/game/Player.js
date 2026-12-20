@@ -394,8 +394,9 @@ export class Player extends Phaser.GameObjects.Container {
     this.staminaRegenDelayMs = 200;
     this.dodgeCooldown = Math.round(COMBAT_CONFIG.dodgeCooldownMs *
       (fleetfoot ? PERK_EFFECTS.fleetfootCooldownMultiplier : 1));
-    this.invulnerable = COMBAT_CONFIG.dodgeInvulnerabilityMs + (dodgeSkill?.dodgeIframeBonusMs?.() ?? 0);
-    this.dodgeInvulnUntil = now + this.invulnerable;
+    const dodgeWindow = COMBAT_CONFIG.dodgeInvulnerabilityMs + (dodgeSkill?.dodgeIframeBonusMs?.() ?? 0);
+    this.invulnerable = Math.max(this.invulnerable, dodgeWindow);
+    this.dodgeInvulnUntil = now + dodgeWindow;
     this.perfectDodgeTriggered = false;
     this.scene.grantSkillXp?.('dodge', 8);
     // A velocidade é mantida por dodgeDurationMs em update(); antes ela durava um único frame.

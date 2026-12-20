@@ -6,7 +6,7 @@ export function trainingList(scene) {
     [progress.map, 'Conheça as rotas', mobile ? 'Toque no minimapa e escolha uma região.' : 'Pressione M e escolha uma região.'],
     [progress.attack, 'Pratique o ataque', 'Segure Atacar para encadear três golpes. O terceiro é mais forte.'],
     [progress.dodge, 'Saia da linha de ataque', mobile ? 'Mova o joystick e toque em Esquiva.' : 'Mova-se e pressione Espaço.'],
-    [scene.realm.path, 'Escolha uma classe', 'Na aba Reino, escolha Guarda, Duelista ou Batedor. Você pode trocar depois.'],
+    [scene.realm.path, 'Escolha uma classe', 'Toque em Classe ou abra Diário → Classes. Você pode trocar depois.'],
     [progress.hunt, 'Defenda o Vale', 'Derrote um monstro fora da praça. Uma esquiva perfeita dá 1,4 s para contra-atacar.']
   ];
 }

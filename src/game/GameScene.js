@@ -363,10 +363,8 @@ export class GameScene extends Phaser.Scene {
       .setName('HUD')
       .setRoundPixels(true);
     const uiObjects = new Set(this.ui.fixed);
-    if (this.activeSkills?.container) uiObjects.add(this.activeSkills.container);
     this.cameras.main.ignore([...uiObjects]);
     this.hudCamera.ignore(this.children.list.filter((child) => !uiObjects.has(child)));
-    this.syncActiveSkillsHudVisibility();
     // Seta verde na borda da tela apontando para o waypoint (Shift+clique no mapa) quando ele está fora da tela.
     // Fica na câmera do HUD (sem zoom/rotação) para apontar sempre na borda real da tela.
     this.waypointArrow = this.add.graphics().setDepth(9999).setScrollFactor(0).setVisible(false);
@@ -488,8 +486,8 @@ export class GameScene extends Phaser.Scene {
       event?.preventDefault?.();
       if (!this.overlayBlocked()) this.cycleLock();
     });
-    // 6-9: skills ativas (Bola de Fogo, Muralha, Cura, Onda Devastadora).
-    const SKILL_KEYS = { SIX: 0, SEVEN: 1, EIGHT: 2, NINE: 3 };
+    // 6–9: poderes equipados. Menos: poder da classe (0 já controla a câmera).
+    const SKILL_KEYS = { SIX: 0, SEVEN: 1, EIGHT: 2, NINE: 3, MINUS: 4, NUMPAD_SUBTRACT: 4 };
     for (const [keyName, slot] of Object.entries(SKILL_KEYS)) {
       this.input.keyboard.on(`keydown-${keyName}`, () => {
         if (!this.overlayBlocked()) this.activeSkills?.castSlot(slot);
@@ -630,7 +628,6 @@ export class GameScene extends Phaser.Scene {
       this.lighting.resize();
       this.ui.resize();
       this.world3d?.resize();
-      this.syncActiveSkillsHudVisibility();
     };
     this.scale.on('resize', this.handleScaleResize);
 
@@ -726,13 +723,6 @@ export class GameScene extends Phaser.Scene {
     // Atrás da tela de início o mundo fica parado; ele volta quando o jogador começa.
     window.dispatchEvent(new CustomEvent('lendas:ready', { detail: this }));
     if (window.__lendasSplash?.active) this.scene.pause();
-  }
-
-  /** Oculta a barra fixa de teclas 6-9 no celular em pé para não colidir com a bússola de câmera. */
-  syncActiveSkillsHudVisibility() {
-    const container = this.activeSkills?.container;
-    if (!container) return;
-    container.setVisible(!this.touch?.enabled);
   }
 
   /** Expõe atalhos de câmera na cena e em window.__LENDAS__ para HUD, testes e console. */
@@ -1772,6 +1762,10 @@ export class GameScene extends Phaser.Scene {
         Phaser.Math.Distance.Between(right.x, right.y, this.player.x, this.player.y));
     const target = candidates[0];
     if (!target) return false;
+    return this.launchArrow(target);
+  }
+
+  launchArrow(target, skillDamage = null, delay = 0) {
     const arrow = this.add.rectangle(this.player.x, this.player.y - 8, 8, 2, 0xf3e3b0).setDepth(OVERLAY_DEPTH + 9000);
     arrow.skipBillboard = true;
     this.hudCamera?.ignore(arrow);
@@ -1779,6 +1773,7 @@ export class GameScene extends Phaser.Scene {
     const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, target.x, target.y);
     this.tweens.add({
       targets: arrow,
+      delay,
       x: target.x,
       y: target.y - 8,
       duration: Math.max(80, (distance / 520) * 1000),
@@ -1786,8 +1781,8 @@ export class GameScene extends Phaser.Scene {
         arrow.destroy();
         if (!target.active || target.dead) return;
         // Skill Arco: +2% de dano de flecha por nível treinado.
-        const damage = Math.max(1, Math.round(this.player.attack * 0.7 * (this.skills?.archeryDamageMultiplier?.() ?? 1)));
-        this.grantSkillXp('archery', 6);
+        const damage = Math.max(1, Math.round((skillDamage ?? this.player.attack * 0.7) * (this.skills?.archeryDamageMultiplier?.() ?? 1)));
+        if (skillDamage == null) this.grantSkillXp('archery', 6);
         this.damageEnemy(target, damage, { weapon: true });
       }
     });
@@ -2373,7 +2368,8 @@ export class GameScene extends Phaser.Scene {
         ['H', 'Convocar o cavalo e montar'],
         ['Z', 'GRITO FUS RO DAH! (barra de Fúria cheia)'],
         ['Tab', 'Travar alvo (lock-on; ataque mira nele)'],
-        ['6 … 9', 'Skills ativas (fogo, muralha, cura, onda)'],
+        ['6 … 9', 'Poderes equipados no Diário → Poderes'],
+        ['−', 'Escolher classe ou ativar o poder dela. Troque em Diário → Classes.'],
         ['X', 'Mascote: toque = agrupar · segurar = esperar aqui'],
         ['E (perto)', 'Farol apagado, pescaria no píer, incidente "!" no acampamento'],
         ['R', 'Loot rápido (pega tudo perto)'],

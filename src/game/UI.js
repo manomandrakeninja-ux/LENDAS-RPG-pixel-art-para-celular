@@ -6,11 +6,14 @@ import { INVENTORY_CONFIG, RESOURCE_TYPES, WORLD } from './config.js';
 import { drawIcon } from '../art/icons.js';
 import { MAP_SCALE, MapRenderer } from './MapRenderer.js';
 import { HOTKEY_ITEMS } from '../data/consumables.js';
-import { ACTIVE_SKILLS } from '../data/activeSkills.js';
 import { quantizePixels } from '../art/palette.js';
 import { OVERLAY_DEPTH } from './depths.js';
 import { REGION_INFO, ROAD_SIGNS, VILLAGES, WORLD_STRUCTURES, roadAt, compass8 } from '../data/worldRegions.js';
 import { WEATHER_ICONS } from '../data/weather.js';
+
+const SKILL_LABELS = { chain:'Raio', nova:'Gelo', fireball:'Fogo', ward:'Muralha', heal:'Cura', burst:'Onda' };
+const PICK_CLASS = { icon:'＋', name:'Classe' };
+const POWER_BOOK = { icon:'📖', name:'Poderes' };
 
 const TEXT_STYLE = {
   fontFamily: 'Press Start 2P',
@@ -286,22 +289,22 @@ export class GameUI {
     });
   }
 
-  /** Barra compacta de skills ativas (6–9) no celular com recarga visual e toque direto. */
+  // Uma só barra para o mouse, teclado e multitoque.
   setupMobileSkills() {
     this.mobileSkills = document.getElementById('mobile-skills');
-    this.mobileSkillEls = [];
-    this.lastMobileSkillsKey = '';
     if (!this.mobileSkills) return;
-    this.mobileSkills.innerHTML = ACTIVE_SKILLS.map((skill, index) => `
-      <button type="button" class="mobile-skills__btn" data-skill-slot="${index}" aria-label="${skill.name}" hidden>
-        <span class="mobile-skills__icon" aria-hidden="true">${skill.icon}</span>
+    this.mobileSkills.innerHTML = ['6','7','8','9','−',''].map((key, index) => `
+      <button type="button" class="mobile-skills__btn" data-skill-slot="${index}">
+        <kbd aria-hidden="true">${key}</kbd>
+        <span class="mobile-skills__icon" aria-hidden="true"></span>
+        <span class="mobile-skills__name"></span>
         <span class="mobile-skills__cd" aria-hidden="true"></span>
         <span class="mobile-skills__cdtext" aria-hidden="true"></span>
       </button>`).join('');
-    this.mobileSkillEls = [...this.mobileSkills.querySelectorAll('.mobile-skills__btn')].map((btn, index) => ({
-      index,
-      skill: ACTIVE_SKILLS[index],
-      btn,
+    this.mobileSkillEls = [...this.mobileSkills.children].map((btn, index) => ({
+      index, btn,
+      icon: btn.querySelector('.mobile-skills__icon'),
+      name: btn.querySelector('.mobile-skills__name'),
       cd: btn.querySelector('.mobile-skills__cd'),
       cdText: btn.querySelector('.mobile-skills__cdtext')
     }));
@@ -327,54 +330,36 @@ export class GameUI {
     });
   }
 
-  /** Atualiza visibilidade, desbloqueio por nível e recarga das skills ativas no celular. */
-  updateMobileSkills(player, progression, touchOn, modalOpen) {
-    if (!this.mobileSkills || !this.mobileSkillEls?.length) return;
-    const activeState = this.scene.activeSkills?.state;
-    if (!touchOn || modalOpen || !activeState) {
-      if (this.lastMobileSkillsKey !== 'hidden') {
-        this.mobileSkills.hidden = true;
-        this.lastMobileSkillsKey = 'hidden';
-      }
-      return;
-    }
+  updateMobileSkills(player, progression, modalOpen) {
+    const system = this.scene.activeSkills;
+    if (!this.mobileSkills || !system) return;
+    const hide = modalOpen || this.scene.photoMode || this.scene.gameOver;
+    if (this.mobileSkills.hidden !== !!hide) this.mobileSkills.hidden = !!hide;
+    if (hide) return;
     const level = progression?.level ?? 1;
-    const stamina = player?.stamina ?? 0;
-    const now = this.scene.time?.now ?? 0;
-    let unlockedAny = false;
-    const parts = [];
+    const now = this.scene.time.now;
     for (const entry of this.mobileSkillEls) {
-      const selected = activeState.skillAt(entry.index, level);
-      if (selected !== entry.skill) {
-        entry.skill = selected;
-        entry.btn.setAttribute('aria-label',selected.name);
-        entry.btn.querySelector('.mobile-skills__icon').textContent = selected.icon;
-      }
-      parts.push(selected.id);
-      const unlocked = activeState.unlocked(entry.skill.id, level);
-      if (unlocked) unlockedAny = true;
-      const rem = unlocked ? activeState.remainingMs(entry.skill.id, now) : 0;
-      const sec = rem > 0 ? Math.ceil(rem / 1000) : 0;
-      const pct = rem > 0 ? Math.min(100, Math.round((rem / entry.skill.cooldownMs) * 100)) : 0;
-      const lowStam = unlocked && rem <= 0 && stamina < entry.skill.stamina;
-      parts.push(`${unlocked ? 1 : 0}:${sec}:${Math.round(pct / 5)}:${lowStam ? 1 : 0}`);
-    }
-    const key = unlockedAny ? parts.join('|') : 'none';
-    if (key === this.lastMobileSkillsKey) return;
-    this.lastMobileSkillsKey = key;
-    this.mobileSkills.hidden = !unlockedAny;
-    if (!unlockedAny) return;
-    for (const entry of this.mobileSkillEls) {
-      const unlocked = activeState.unlocked(entry.skill.id, level);
-      entry.btn.hidden = !unlocked;
-      if (!unlocked) continue;
-      const rem = activeState.remainingMs(entry.skill.id, now);
-      const pct = rem > 0 ? Math.min(100, Math.round((rem / entry.skill.cooldownMs) * 100)) : 0;
-      const lowStam = rem <= 0 && stamina < entry.skill.stamina;
-      entry.btn.classList.toggle('is-cooldown', rem > 0);
-      entry.btn.classList.toggle('is-low-stamina', lowStam);
-      if (entry.cd) entry.cd.style.height = `${pct}%`;
-      if (entry.cdText) entry.cdText.textContent = rem > 0 ? `${Math.ceil(rem / 1000)}` : '';
+      const {index,btn} = entry;
+      const skill = index === 5 ? POWER_BOOK : index === 4 ? system.classPowers.skill ?? PICK_CLASS : system.state.skillAt(index,level);
+      const locked = level < (skill.unlockLevel ?? 1);
+      const rem = index < 4 ? system.state.remainingMs(skill.id,now)
+        : index === 4 ? Math.max(0,system.classPowers.readyAt-now) : 0;
+      const sec = Math.ceil(rem/1000);
+      const pct = rem ? Math.min(100,Math.ceil(rem/skill.cooldownMs*20)*5) : 0;
+      const low = !locked && !rem && player.stamina < (skill.stamina ?? 0);
+      if (entry.skill === skill && entry.locked === locked && entry.sec === sec && entry.pct === pct && entry.low === low) continue;
+      Object.assign(entry,{skill,locked,sec,pct,low});
+      const status = locked ? 'Nível ' + skill.unlockLevel : sec ? sec + ' s' : low ? 'Vigor insuficiente' : '';
+      const hint = [skill.name,status,skill.stamina ? skill.stamina + ' vigor' : '',skill.desc].filter(Boolean).join(' • ');
+      btn.setAttribute('aria-label',hint);
+      btn.title = hint;
+      entry.name.textContent = SKILL_LABELS[skill.id] ?? skill.name;
+      entry.icon.textContent = locked ? 'Nv ' + skill.unlockLevel : skill.icon;
+      btn.classList.toggle('is-locked',locked);
+      btn.classList.toggle('is-cooldown',rem > 0);
+      btn.classList.toggle('is-low-stamina',low);
+      entry.cd.style.height = pct + '%';
+      entry.cdText.textContent = sec ? sec + 's' : '';
     }
   }
 
@@ -607,7 +592,7 @@ export class GameUI {
 
   /** Posição vertical dos avisos (longe da barra rápida, bússola da câmera e menu rápido no celular). */
   messageY() {
-    if (this.metrics?.portraitPhone) return 290;
+    if (this.metrics?.portraitPhone) return Math.min(290,this.scene.scale.height-332);
     if (this.metrics?.phone) return 152;
     return 120;
   }
@@ -915,7 +900,7 @@ export class GameUI {
           : 'COLETAR / MINERAR';
     setDomProp('gatherText', this.gatherAction, 'textContent', this.metrics.portraitPhone ? gatherText.split(' ')[0].replace('RECUPERAR','PEGAR') : gatherText);
 
-    this.updateMobileSkills(player, progression, touchOn, modalOpen);
+    this.updateMobileSkills(player, progression, modalOpen);
     this.statusLabel.setText(this.statusText(time));
     this.updateCompass(player);
     this.updateShoutBar();

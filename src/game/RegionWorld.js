@@ -3,7 +3,7 @@ import { paintTerrainWindow } from './TerrainWindow.js';
 import Phaser from 'phaser';
 import {
   BLOCKING, BOAT_FARE, DUNGEONS, CAVES_BY_ID, CAVE_NODES, DOCKS, FAST_TRAVEL_COST, FULL_WORLD, NODE_REGROW_DAYS, OASES, OVERWORLD,
-  REGION_INFO, REGION_NODES, ROADS, ROOM_COLS, T, TERRAIN_NODES, TILE, TREASURE_SPOTS, VILLAGES, WORLD_STRUCTURES, buildTerrainGrid, compass8, dungeonLevelRange, dockPosition, pointOnRoad, regionAt, roadAt, roomAt
+  REGION_INFO, REGION_NODES, ROOM_COLS, T, TERRAIN_NODES, TILE, TREASURE_SPOTS, VILLAGES, WORLD_STRUCTURES, buildTerrainGrid, compass8, dungeonLevelRange, dockPosition, regionAt, roadAt, roomAt
 } from '../data/worldRegions.js';
 import { VILLAGERS } from '../data/villagers.js';
 import { drawVillager } from '../art/person.js';
@@ -13,7 +13,8 @@ import { hash } from '../art/pixel.js';
 import { ENEMY_TYPES } from '../data/enemies.js';
 import { levelInRange } from '../data/enemyScaling.js';
 import { rollGearDrop, GEAR_ITEMS, RARITIES } from '../data/gear.js';
-import { WORLD } from './config.js';
+import { RESOURCE_TYPES, WORLD } from './config.js';
+import { JOURNEYS, advanceJourney, startJourney } from './TownRoutines.js';
 import { drawNpc } from '../art/person.js';
 import { directionOf, ensureNpcAnims, ensureNpcPortrait, hasNpcSheet, npcOriginY, npcSheetKey, npcTop } from './npcArt.js';
 import { SPEAKERS } from '../data/story.js';
@@ -822,20 +823,13 @@ export class RegionWorld {
       this.addHint(runeSprite, runeX, runeY - Math.round(runeSprite.displayHeight * 0.9) - 10, 'Pedra Rúnica');
       this.features.push({ type: 'rune', village, x: runeX, y: runeY, sprite: runeSprite, label: `💠 TOCAR A PEDRA RÚNICA • ${village.name}` });
     });
-    // Viajantes que caminham pelas estradas (ida e volta) e conversam/trocam com E.
-    const travelerRoads = [ROADS[0], ROADS[2], ROADS[3], ROADS[4]].filter(Boolean);
-    const travelerLines = [
-      'Andei a estrada inteira esta semana. Se vir fumaça, é acampamento bom.',
-      'Dizem que tem baú escondido longe das estradas... procure nos cantos do mapa.',
-      'Cuidado à noite: as criaturas do brejo e do deserto ficam ousadas.',
-      'Compro peles e minério! Pago em moedas na hora.'
-    ];
-    this.travelers = travelerRoads.map((road, index) => {
-      const id = `viajante-${index}`;
-      const def = VILLAGERS[(index + 2) % VILLAGERS.length];
+    this.travelers = JOURNEYS.map((plan, index) => {
+      const traveler = startJourney(plan);
+      const {id} = traveler;
+      const def = VILLAGERS[[2,9,8,5,7,3,10,6,4,11,1,0][index]];
       const painted = hasNpcSheet(scene, def.id) && ensureNpcAnims(scene, def.id);
       const sheetKey = painted ? npcSheetKey(def.id) : null;
-      const start = pointOnRoad(road, 0.2 + index * 0.3);
+      const start = traveler;
       let sprite;
       if (painted) {
         sprite = scene.add.sprite(start.x, start.y, sheetKey)
@@ -863,9 +857,11 @@ export class RegionWorld {
       shadow.skipBillboard = true;
       scene.hudCamera?.ignore([sprite, shadow]);
       const hintOffset = painted ? npcTop(def.id) + 10 : 40;
-      const traveler = { id, road, t: 0.2 + index * 0.3, dir: index % 2 === 0 ? 1 : -1, speed: 24 + index * 4, sprite, shadow, lines: travelerLines, painted, sheetKey, facing: 'down', hintOffset };
-      this.features.push({ type: 'traveler', traveler, get x() { return traveler.sprite.x; }, get y() { return traveler.sprite.y; }, sprite, label: 'CONVERSAR • VIAJANTE' });
-      this.addHint(sprite, start.x, start.y - hintOffset, 'Viajante');
+      Object.assign(traveler,{sprite, shadow, painted, sheetKey, rigId:def.id, facing:'down', moving:true, hintOffset});
+      this.features.push({ type:'traveler', traveler, get x() { return traveler.x; }, get y() { return traveler.y; },
+        sprite, label:'CONVERSAR • ' + traveler.name });
+      this.addHint(sprite, start.x, start.y - hintOffset, traveler.name + ' · ' + traveler.role);
+      sprite.hintLabel.setScale(.5);
       return traveler;
     });
     // Baús de tesouro escondidos no overworld (longe do acampamento e dos POIs).
@@ -1075,31 +1071,37 @@ export class RegionWorld {
   }
 
   /** Viajante na estrada: 1 presente grátis por dia; depois abre a lojinha itinerante. */
-  talkToTraveler(traveler) {
-    const scene = this.scene;
-    const line = traveler.lines[Math.floor(Math.random() * traveler.lines.length)];
-    const day = scene.timeState?.dayCount ?? 1;
-    const giftKey = `${traveler.id}:${day}`;
-    if (!this.travelerGifts.has(giftKey)) {
-      this.travelerGifts.add(giftKey);
-      if (Math.random() < 0.5) {
-        const coins = Phaser.Math.Between(5, 12);
-        scene.economy?.addCoins?.(coins);
-        scene.ui.showMessage(`🧳 Viajante: "${line}" Toma ${coins} moedas pela conversa!`);
-        scene.audio?.playCoin?.();
-      } else {
-        const type = ['wood', 'stone', 'herb', 'fiber'][Math.floor(Math.random() * 4)];
-        const amount = Phaser.Math.Between(2, 4);
-        if (scene.inventory?.add(type, amount)) {
-          scene.ui.showMessage(`🧳 Viajante: "${line}" Toma ${amount} ${type}!`);
-          scene.audio?.playCollect?.();
-        } else scene.ui.showMessage(`🧳 Viajante: "${line}"`);
-      }
-      scene.save?.();
-      return;
-    }
-    // Lojinha itinerante (compartilhada com os vilarejos).
-    this.openShop('viajante', `🧳 Viajante: "${line}" — O que vai ser, forasteiro?`);
+  talkToTraveler(tr) {
+    const s=this.scene, {name,role,line,gift,id}=tr;
+    tr.stopMs=4800;
+    tr.activity='conversando';
+    const key=id+':'+s.timeState.dayCount;
+    const shop=()=>this.openShop('viajante',name+' • '+line);
+    if (this.travelerGifts.has(key)) return shop();
+    const amount={coins:8,stamina:40,fury:20,torch:1,food:1}[gift] ?? 2;
+    const reward={coins:'moedas',stamina:'de vigor',fury:'de fúria'}[gift] ?? RESOURCE_TYPES[gift].label;
+    const receive=()=>{
+      if (this.travelerGifts.has(key)) return;
+      let gain=amount;
+      if (gift==='coins') s.economy.addCoins(amount);
+      else if (gift==='stamina' || gift==='fury') {
+        const stat=gift==='stamina' ? 'stamina' : 'shoutCharge';
+        gain=Math.min(100-s.player[stat],amount);
+        if (gain<=0) return s.ui.showMessage('Barra cheia! Volte depois.');
+        s.player[stat]+=gain;
+        s.effects.spawnElementalBurst(s.player.x,s.player.y-8,'holy');
+        if (gift==='fury') [330,392,494,659].forEach((note,i)=>s.audio.playTone(note,.25,'triangle',.05,i*.14));
+      } else if (!s.inventory.add(gift,amount)) return s.ui.showMessage('Libere espaço e volte para receber.');
+      this.travelerGifts.add(key);
+      s.ui.showMessage(name+' • +'+Math.round(gain)+' '+reward);
+      s.audio.playCollect();
+      s.save();
+    };
+    const label=gift==='fury' ? (role==='Músico' ? 'Ouvir música':'Treinar') : gift==='stamina' ? 'Descansar' : 'Aceitar';
+    s.campaign.ui.dialogue(null,line,[
+      {label:label+' · +'+amount+' '+reward,primary:true,action:receive},
+      {label:'Ver mercadorias',action:shop},{label:'Até logo'}
+    ],{title:name+' · '+role});
   }
 
   /** Loja simples por moedas: poção, comida e tocha (viajantes e vilarejos). */
@@ -1122,8 +1124,9 @@ export class RegionWorld {
       primary: true,
       disabled: coins < offer.price,
       action: () => {
-        if (scene.economy?.spendCoins?.(offer.price) && scene.inventory?.add(offer.type, 1)) {
-          scene.ui.showMessage(`🛒 Comprou ${offer.type} na loja do ${speaker}!`);
+        if (scene.inventory.canAdd(offer.type,1) && scene.economy.spendCoins(offer.price)) {
+          scene.inventory.add(offer.type,1);
+          scene.ui.showMessage(`Comprou ${RESOURCE_TYPES[offer.type].label}!`);
           scene.audio?.playCoin?.();
           scene.save?.();
         } else {
@@ -1904,6 +1907,7 @@ export class RegionWorld {
     let closestDistance = HINT_RANGE;
     for (const feature of this.features) {
       if (!feature.sprite?.hintLabel) continue;
+      if (feature.traveler && (this.scene.vale?.action || Math.hypot(player.x-feature.x,player.y-feature.y)>85)) continue;
       const distance = Phaser.Math.Distance.Between(player.x, player.y, feature.x, feature.y);
       if (distance < closestDistance) { closest = feature; closestDistance = distance; }
     }
@@ -1967,37 +1971,43 @@ export class RegionWorld {
     this.updateBossFight(delta);
   }
 
-  /** Viajantes andam pelas estradas de ida e volta, mudando de direção nas pontas. */
   updateTravelers(delta) {
-    if (!this.travelers?.length) return;
-    const seconds = delta / 1000;
-    for (const traveler of this.travelers) {
-      if (!traveler.sprite?.active) continue;
-      const prevX = traveler.sprite.x;
-      const prevY = traveler.sprite.y;
-      const quest = this.scene.frontier;
-      if (traveler === this.travelers[1] && this.scene.life?.event === 'caravan' && !this.scene.life.done) {
-        traveler.t = 0.062;
-      } else if (traveler === this.travelers[0] && ['fight','choice','captain','escort'].includes(quest?.phase)) {
-        traveler.t = quest.t;
-        traveler.dir = -1;
-      } else traveler.t += traveler.dir * (traveler.speed * seconds) / 2400;
-      if (traveler.t >= 1) { traveler.t = 1; traveler.dir = -1; }
-      if (traveler.t <= 0) { traveler.t = 0; traveler.dir = 1; }
-      const point = pointOnRoad(traveler.road, traveler.t);
-      const dx = point.x - prevX;
-      const dy = point.y - prevY;
-      if (traveler.painted && (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05)) {
-        const dir = directionOf(dx, dy);
-        if (dir !== traveler.facing) {
-          traveler.facing = dir;
-          traveler.sprite.play(`${traveler.sheetKey}-walk-${dir}`, true);
+    const scene=this.scene;
+    for (const tr of this.travelers) {
+      const {sprite}=tr;
+      if (!sprite?.active) continue;
+      // Fora da câmera, atualize em intervalos, exceto durante as missões da caravana.
+      const distant=Math.abs(tr.x-scene.player.x)>1700 || Math.abs(tr.y-scene.player.y)>1300;
+      tr.elapsed=(tr.elapsed ?? 0)+delta;
+      if (distant && tr.elapsed<250 && tr.id!=='viajante-0' && tr.id!=='viajante-1') continue;
+      advanceJourney(tr,tr.elapsed,scene);
+      tr.elapsed=0;
+      const dx=tr.x-sprite.x, dy=tr.y-sprite.y;
+      const moving=Math.abs(dx)+Math.abs(dy)>.01;
+      const facing=moving ? directionOf(dx,dy) : tr.greeted ? directionOf(scene.player.x-tr.x,scene.player.y-tr.y) : 'down';
+      if (tr.moving!==moving || tr.facing!==facing) {
+        tr.moving=moving;
+        tr.facing=facing;
+        if (tr.painted) {
+          if (moving) sprite.play(tr.sheetKey+'-walk-'+facing,true);
+          else if (facing==='down') sprite.play(tr.sheetKey+'-idle',true);
+          else sprite.stop().setFrame(['down','left','right','up'].indexOf(facing)*4+1);
+        } else if (moving) sprite.play('villager-'+tr.id+'-walk',true);
+        else sprite.stop();
+      }
+      if (moving) {
+        sprite.setPosition(tr.x,tr.y).setDepth(tr.y);
+        tr.shadow.setPosition(tr.x,tr.y+2).setDepth(tr.y-1);
+        sprite.hintLabel.setPosition(tr.x,tr.y-tr.hintOffset);
+      }
+      if (!distant && tr.lastActivity!==tr.activity) {
+        tr.lastActivity=tr.activity;
+        const label=tr.activity==='cumprimentando' ? 'Olá!' : tr.activity || tr.role;
+        sprite.hintLabel.setText(tr.name+' · '+label);
+        if (tr.activity===tr.work && Math.hypot(scene.player.x-tr.x,scene.player.y-tr.y)<230) {
+          scene.effects.spawnDust(tr.x,tr.y,4,0xeac680);
         }
       }
-      traveler.sprite.setPosition(point.x, point.y).setDepth(point.y);
-      // Sombra de contato e rótulo acompanham o viajante.
-      traveler.shadow?.setPosition(point.x, point.y + 2).setDepth(point.y - 1);
-      traveler.sprite.hintLabel?.setPosition(point.x, point.y - (traveler.hintOffset ?? 40));
     }
   }
 

@@ -1932,7 +1932,7 @@ export class World3DRenderer {
       const s = tr?.sprite;
       if (!s?.active || !s.visible) continue;
       if (Math.hypot(s.x - px, s.y - pz) > propCull) continue;
-      const npcId = resolveNpcRigId(tr.id ?? tr.role ?? 'mercador', s.texture?.key);
+      const npcId = resolveNpcRigId(tr.rigId ?? tr.id ?? 'mercador', s.texture?.key);
       const rec = this.ensureNpcRig(tr, npcId, s.x, s.y);
       const vx = (s.x - rec.lastX) / stepDt;
       const vz = (s.y - rec.lastZ) / stepDt;
@@ -1948,14 +1948,15 @@ export class World3DRenderer {
         vz,
         speed,
         speedRatio: clamp(speed / 70, 0, 1.25),
-        facingX: rec.fx,
-        facingZ: rec.fz,
+        facingX: !moving && tr.greeted ? px-s.x : rec.fx,
+        facingZ: !moving && tr.greeted ? pz-s.y : rec.fz,
         moving,
-        talking: false,
+        talking: !moving && Boolean(tr.activity) && tr.activity!=='descansando',
         nearPlayer: Math.hypot(px - s.x, pz - s.y) < 160,
         hurt: false
       }, stepDt);
       this.placeShadowDisc(s.x, s.y, 13);
+      if (s.hintLabel?.visible) this.placeLabel(s.hintLabel,s.x,67,s.y,.62);
     }
 
     // 7. Todos os 65 Monstros e Chefes em 3D Articulado (Enemies + BiomeBoss)

@@ -1,3 +1,4 @@
+import { nextErrand } from './TownRoutines.js';
 import { BUILDING_DEFS } from '../data/buildings.js';
 import Phaser from 'phaser';
 import { drawVillager } from '../art/person.js';
@@ -108,6 +109,7 @@ export class VillagerManager {
       hpFill,
       health: VILLAGER_STATS.health,
       target: null,
+      turn: 0,
       idleMs: 500 + Math.random() * 2000,
       attackMs: 0,
       hurtMs: 0,
@@ -250,36 +252,46 @@ export class VillagerManager {
     const body = container.body;
     if (!villager.target) {
       body.setVelocity(0, 0);
-      this.face(villager, 'down', false);
+      const player=this.scene.player;
+      const dx=player.x-container.x, dy=player.y-container.y;
+      this.face(villager, Math.hypot(dx,dy)<90 ? directionOf(dx,dy) : 'down', false);
       villager.idleMs -= delta;
       if (villager.idleMs <= 0) {
-        const { hour, isNight } = this.scene.timeState;
-        const eating = hour === 12 || hour === 18;
-        const post = isNight && !eating && villager.def.building !== 'wall' ? 'house'
-          : eating ? 'campfire' : villager.def.building;
         const job = this.scene.life?.people[villager.def.id]?.job;
-        const working = job === this.scene.timeState.dayCount && !isNight && !eating;
-        const offset = BUILDING_DEFS[working && villager.def.building === 'house' ? 'farm' : post].position;
-        const angle = Math.random() * Math.PI;
+        const errand = nextErrand(villager.def,villager.turn++,this.scene.timeState,job);
+        const offset = BUILDING_DEFS[errand.post].position;
         villager.target = {
-          x: this.center.x + offset.x + Math.cos(angle) * (working ? 38 : 68),
-          y: this.center.y + Math.min(offset.y + 30 + Math.sin(angle) * 36, this.scene.camp.defense.radius - 30)
+          ...errand,
+          x: this.center.x + offset.x + Phaser.Math.Between(-45,45),
+          y: this.center.y + Math.min(offset.y + Phaser.Math.Between(35,62), this.scene.camp.defense.radius - 30)
         };
         villager.stuckMs = 0;
+        villager.bestDistance = Infinity;
       }
       return;
     }
-    const distance = Phaser.Math.Distance.Between(container.x, container.y, villager.target.x, villager.target.y);
-    villager.stuckMs += delta;
-    // Chegou, ou ficou preso num prédio: para um pouco e escolhe outro lugar.
-    if (distance < 6 || villager.stuckMs > 6000) {
+    const target=villager.target;
+    const distance = Math.hypot(container.x-target.x,container.y-target.y);
+    // Um trajeto longo não significa que o morador ficou preso.
+    if (distance < villager.bestDistance-2) {
+      villager.bestDistance=distance;
+      villager.stuckMs=0;
+    } else villager.stuckMs+=delta;
+    if (distance<6 || villager.stuckMs>1400) {
       villager.target = null;
-      villager.idleMs = 1200 + Math.random() * 3500;
-      body.setVelocity(0, 0);
-      this.face(villager, 'down', false);
+      villager.idleMs = distance<6 ? target.duration : 1100;
+      body.setVelocity(0,0);
+      this.face(villager,'down',false);
+      const p=this.scene.player;
+      if (distance<6 && Math.hypot(p.x-container.x,p.y-container.y)<200 && !villager.bubbleMs) {
+        this.say(villager,target.line,2300);
+        if (target.post==='forge' || target.post==='farm') {
+          this.scene.effects.spawnDust(container.x,container.y,4,target.post==='forge'?0xffa04a:0x9fcb66);
+        }
+      }
       return;
     }
-    this.moveTowards(villager, villager.target.x, villager.target.y, VILLAGER_STATS.speed);
+    this.moveTowards(villager,target.x,target.y,VILLAGER_STATS.speed);
   }
 
   fight(villager, { enemy, distance }, delta) {

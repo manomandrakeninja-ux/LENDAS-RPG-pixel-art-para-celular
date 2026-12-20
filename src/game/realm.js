@@ -1,3 +1,4 @@
+import { CLASS_POWERS } from './ClassPowers.js';
 import { MAX_DURABILITY } from '../data/buildings.js';
 import { CAMP_POINT, ROADS, VILLAGES } from '../data/worldRegions.js';
 import { VILLAGERS } from '../data/villagers.js';
@@ -6,7 +7,14 @@ const STAGES = [['Acampamento', 0], ['Povoado', 10], ['Vila', 18], ['Cidade', 30
 export const PATHS = [
   ['warden', 'Guarda', '+2 de defesa', 'Bastião', '+18 de vida', {defense:2}, {maxHealth:18}],
   ['blade', 'Duelista', '+3 de ataque', 'Espada real', '+8% de crítico', {attack:3}, {critChance:.08}],
-  ['scout', 'Batedor', '+8% de velocidade', 'Andarilho', '+15% de resistência ao fogo', {speedPercent:.08}, {fireResistance:.15}]
+  ['scout', 'Batedor', '+8% de velocidade', 'Andarilho', '+15% de resistência ao fogo', {speedPercent:.08}, {fireResistance:.15}],
+  ['mage', 'Arcanista', '+2 de ataque', 'Piromante', '+20% de resistência ao fogo', {attack:2}, {fireResistance:.2}],
+  ['archer', 'Arqueiro', '+7% de crítico', 'Olho de águia', '+2 de ataque', {critChance:.07}, {attack:2}],
+  ['druid', 'Druida', '+15 de vida', 'Guardião do bosque', '+2 de defesa', {maxHealth:15}, {defense:2}],
+  ['chrono', 'Cronomante', '+5% de velocidade', 'Vigia das eras', '+6% de crítico', {speedPercent:.05}, {critChance:.06}],
+  ['reaper', 'Ceifador', '+2 de ataque', 'Arauto do eclipse', '+16 de vida', {attack:2}, {maxHealth:16}],
+  ['smith', 'Ferreiro Rúnico', '+2 de defesa', 'Mestre da forja', '+2 de ataque', {defense:2}, {attack:2}],
+  ['bard', 'Bardo', '+10 de vida', 'Voz do vale', '+8% de velocidade', {maxHealth:10}, {speedPercent:.08}]
 ];
 const village = VILLAGES.find(v => v.id === 'vila-vale');
 const [eastX,eastY] = ROADS[2].points[1];
@@ -91,8 +99,22 @@ export function councilAction(scene, action) {
   return false;
 }
 
+export function renderClasses(scene) {
+  const {realm, progression} = scene;
+  return `<section class="realm-paths class-picker"><h3>Escolha sua classe</h3>
+    <p>Escolha entre 10 classes. Toque numa classe para equipar seu poder no 5º botão${scene.touch?.enabled ? '' : ' (tecla −)'}. Troque quando quiser. A recarga continua.</p>
+    <div>${[...PATHS].reverse().map(([id,label,base,advanced,extra]) => {
+      const power = CLASS_POWERS[id], current = realm.path === id;
+      return `<button type="button" data-council="${id}" aria-pressed="${current}">
+        <b>${current ? '✓ ' : ''}${label} · ${base}</b>
+        <strong>${power.icon} ${power.name}</strong> · ${power.stamina} vigor · ${(power.cooldownMs/1000).toLocaleString('pt-BR')} s
+        <small>${power.desc}</small>
+        <small>${progression.level>=10 && current?'Ativo':'Nv. 10'} · ${advanced} · ${extra}</small></button>`;
+    }).join('')}</div></section>`;
+}
+
 export function renderCouncil(scene) {
-  const { realm, progression } = scene;
+  const { realm } = scene;
   const town = settlement(scene.camp.levels, realm);
   const { name, score, next, residents } = town;
   const coins = dailyIncome(town,scene.frontier);
@@ -114,8 +136,6 @@ export function renderCouncil(scene) {
       <button data-council="aid">Entregar à aldeia · +12 de vida máxima</button>
       <button data-council="market">Financiar a caravana · +8 moedas/dia</button>`}
     </section>
-    <section class="realm-paths"><h3>Escolha sua classe</h3><p>Você pode trocar de classe aqui. A especialização se ativa no nível 10.</p>
-    <div>${PATHS.map(([id,label,base,advanced,extra]) => `<button data-council="${id}" aria-pressed="${realm.path===id}">
-    <b>${label}</b> ${base}<small>${progression.level>=10 && realm.path===id?'Ativo':'Nv. 10'} · ${advanced} · ${extra}</small></button>`).join('')}</div></section>
+    ${renderClasses(scene)}
   </div>`;
 }

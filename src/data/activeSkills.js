@@ -108,7 +108,18 @@ export class ActiveSkills {
     return { ok: true };
   }
 
-  /** Registra o lanzamiento: devolve true se aceito. */
+  // Afeta também as alternativas de cada espaço, sem reduzir a recarga de classe.
+  hasten(now, ms) {
+    let changed = false;
+    for (const {id} of POWERS) {
+      if (this.remainingMs(id,now) <= 0) continue;
+      this.cooldowns[id] = Math.max(now,this.cooldowns[id]-ms);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Registra o lançamento e a recarga compartilhada. */
   cast(id, now) {
     const skill = ACTIVE_SKILLS_BY_ID[id];
     if (!skill) return false;

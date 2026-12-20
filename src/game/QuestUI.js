@@ -3,7 +3,7 @@ import { POWERS } from '../data/activeSkills.js';
 import { lifeAction, renderLife } from './ValeLife.js';
 import { frontierAction, frontierPanel } from './Frontier.js';
 import { trainingList, trainingPanel, claimTraining } from './Training.js';
-import { councilAction, renderCouncil } from './realm.js';
+import { councilAction, renderClasses, renderCouncil } from './realm.js';
 import { keyLabel } from './Keybinds.js';
 import { BUILDING_DEFS } from '../data/buildings.js';
 import { FARM_CROPS, ANIMAL_PRODUCTS, FORGE_RECIPES } from '../data/buildingSystems.js';
@@ -304,7 +304,7 @@ export class QuestUI {
         <p>${power.desc} ${({chain:'Ativa mecanismos e reacende a praça.',nova:'Congela a água e rompe a armadura do Golem.',fireball:'Queima espinhos.',burst:'O vento remove escombros.',heal:'A natureza ergue pontes de raízes.',ward:'A sombra abre passagens pelo véu.'})[power.id] ?? ''}</p>
         <button data-power="${power.id}" ${!ready || current?'disabled':''}>${current?'Equipado':ready?'Equipar':'Nível '+power.unlockLevel}</button></div></li>`;
     }).join('');
-    return `<section class="training"><h3>Poderes</h3><p>Equipe um poder por botão. Os poderes do mesmo botão compartilham a recarga.</p><ol>${cards}</ol></section>`;
+    return `<section class="training"><h3>Poderes</h3><p>Toque no nome do poder na barra para usá-lo. A barra troca Raio por Fogo no nível 3 e Gelo por Muralha no nível 5. Você pode equipar os anteriores aqui. Raio e Gelo precisam de inimigos ou mecanismos por perto. Poderes do mesmo botão compartilham a recarga. O 5º botão usa o poder da sua classe.</p><ol>${cards}</ol></section>`;
   }
 
   renderJournal() {
@@ -314,11 +314,11 @@ export class QuestUI {
     const sideGroups = this.sideQuests.listByStatus(sideCtx);
     const villageBadge = sideGroups.ready.length > 0 ? ' ?' : sideGroups.available.length > 0 ? ' !' : '';
     const tabs = [
-      ['campaign', 'Campanha'], ['vale', 'Vale Vivo'],
+      ['campaign', 'Campanha'], ['powers', 'Poderes'], ['classes', 'Classes'], ['vale', 'Vale Vivo'],
       ['realm', 'Reino'],
       ['training', this.scene.training?.claimed ? 'Guia' : 'Guia ' + trainingList(this.scene).filter(([done])=>done).length + '/6'],
       ['frontier', 'Fronteira'],
-      ['life', 'Vale'], ['powers', 'Poderes'], ['workshop', 'Ofícios'],
+      ['life', 'Vale'], ['workshop', 'Ofícios'],
       ['village', `Vila${villageBadge}`],
       ['daily', 'Diárias'],
       ['discoveries', 'Descobertas'],
@@ -329,6 +329,7 @@ export class QuestUI {
     if (this.tab === 'campaign') body = this.renderCampaign(current);
     else if (this.tab === 'life' || this.tab === 'workshop') body = renderLife(this.scene, this.tab === 'workshop');
     else if (this.tab === 'vale') body = this.scene.vale.panel();
+    else if (this.tab === 'classes') body = `<div class="realm">${renderClasses(this.scene)}</div>`;
     else if (this.tab === 'powers') body = this.renderPowers();
     else if (this.tab === 'frontier') body = frontierPanel(this.scene);
     else if (this.tab === 'training') body = trainingPanel(this.scene);
@@ -594,6 +595,12 @@ export class QuestUI {
       const top = this.journal.querySelector('.quest-journal__body').scrollTop;
       this.renderJournal();
       this.journal.querySelector('.quest-journal__body').scrollTop = top;
+      return;
+    }
+    if (data.council && this.tab === 'classes') {
+      councilAction(this.scene,data.council);
+      this.toggleJournal(false);
+      this.scene.ui.showMessage(this.scene.activeSkills.classPowers.skill.name + ' no 5º botão!');
       return;
     }
     if (data.council || data.front || data.life) {

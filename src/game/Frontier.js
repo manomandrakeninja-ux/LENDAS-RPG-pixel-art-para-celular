@@ -1,10 +1,17 @@
 import { pointOnRoad, ROADS } from '../data/worldRegions.js';
-import { settlement } from './realm.js';
+import { PATHS, settlement } from './realm.js';
 
 const relics = [
   ['warden','Broche do abrigo','cura 4 de vida ao contra-atacar'],
   ['blade','Rubi do capitão','recupera 8 de vigor ao finalizar o combo'],
-  ['scout','Bússola âmbar','rende 2 moedas por inimigo derrotado']
+  ['scout','Bússola âmbar','rende 2 moedas por inimigo derrotado'],
+  ['mage','Cristal de cinzas','recupera 4 de vigor por inimigo derrotado'],
+  ['archer','Pena dourada','rende 3 moedas ao contra-atacar'],
+  ['druid','Semente do vale','cura 3 de vida ao finalizar o combo'],
+  ['chrono','Ampulheta de areia azul','recupera 10 de vigor ao contra-atacar'],
+  ['reaper','Lua de obsidiana','cura 2 de vida por inimigo derrotado'],
+  ['smith','Bigorna de bolso','gera 6 de fúria ao contra-atacar'],
+  ['bard','Corda de prata','gera 3 de fúria ao finalizar o combo']
 ];
 
 export const honors = [
@@ -27,6 +34,13 @@ export function equipEffect(scene, event) {
   const relic = scene.frontier?.relic;
   if (!relic) return;
   const power = scene.realm.path === relic && scene.progression.level >= 10 ? 2 : 1;
+  if (event === 'counter' && relic === 'chrono') scene.player.stamina = Math.min(100,scene.player.stamina+10*power);
+  if (event === 'kill' && relic === 'reaper') scene.player.heal(2*power);
+  if (event === 'counter' && relic === 'smith') scene.player.addShoutCharge(6*power);
+  if (event === 'combo' && relic === 'bard') scene.player.addShoutCharge(3*power);
+  if (event === 'kill' && relic === 'mage') scene.player.stamina = Math.min(100,scene.player.stamina+4*power);
+  if (event === 'counter' && relic === 'archer') scene.economy.addCoins(3*power);
+  if (event === 'combo' && relic === 'druid') scene.player.heal(3*power);
   if (event === 'kill' && relic === 'scout') scene.economy.addCoins(2*power);
   if (event === 'counter' && relic === 'warden') scene.player.heal(4*power);
   if (event === 'combo' && relic === 'blade') scene.player.stamina = Math.min(100,scene.player.stamina+8*power);
@@ -139,5 +153,5 @@ export function frontierPanel(scene) {
   return `<section class="training"><h3>A caravana do poente</h3><p>${text[f.phase]}</p>${choices}
   <h3>Ofícios • ${name}</h3>${stage?`<p>Prioridade dos moradores ao amanhecer</p>${btn('trade','Feira • +'+stage*2+' moedas',f.work==='trade')}${btn('repairs','Oficina • +'+stage*6+' de reparo',f.work==='repairs')}`:'A partir de Povoado, organize a feira ou a oficina.'}
   <h3>Relíquia equipada</h3>${f.relic ? `<p>Use uma por vez. O efeito dobra no nível 10 com a classe correspondente.</p>
-  <ol>${relics.map(([id,title,effect],i)=>`<li class="${id===f.relic?'done':''}"><div>${btn(id,title,id===f.relic)}<p>${['Guarda','Duelista','Batedor'][i]} • ${effect}.</p></div></li>`).join('')}</ol>` : 'Conclua a missão da caravana para abrir este espaço.'}</section>`;
+  <ol>${relics.map(([id,title,effect])=>`<li class="${id===f.relic?'done':''}"><div>${btn(id,title,id===f.relic)}<p>${PATHS.find(([key])=>key===id)[1]} • ${effect}.</p></div></li>`).join('')}</ol>` : 'Conclua a missão da caravana para abrir este espaço.'}</section>`;
 }

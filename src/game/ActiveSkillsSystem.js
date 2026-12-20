@@ -1,63 +1,27 @@
 import Phaser from 'phaser';
-import { ActiveSkills, ACTIVE_SKILLS, powerTargets } from '../data/activeSkills.js';
-
-// Skills ativas nos atalhos 6-9 (Bola de Fogo, Muralha, Cura, Onda) — HUD próprio à direita,
-// abaixo do minimapa, com cooldown visual. O Grito (Z) continua separado.
-
-const SLOT_SIZE = 40;
-const SLOT_GAP = 8;
+import { ActiveSkills, powerTargets } from '../data/activeSkills.js';
+import { ClassPowers } from './ClassPowers.js';
 
 export class ActiveSkillsSystem {
   constructor(scene, saved) {
     this.scene = scene;
     this.state = new ActiveSkills(saved);
-    this.slots = [];
+    this.classPowers = new ClassPowers(scene);
     this.projectiles = [];
-    this.lastWidth = 0;
-    this.buildHud();
   }
 
-  buildHud() {
-    const scene = this.scene;
-    this.container = scene.add.container(0, 0).setScrollFactor(0).setDepth(15000);
-    for (const skill of ACTIVE_SKILLS) {
-      const frame = scene.add.nineslice(0, 0, 'ui-slot', undefined, SLOT_SIZE, SLOT_SIZE, 6, 6, 6, 6)
-        .setOrigin(0);
-      const icon = scene.add.text(SLOT_SIZE / 2, SLOT_SIZE / 2 - 8, skill.icon, { fontSize: '16px' })
-        .setOrigin(0.5);
-      const key = scene.add.text(4, 2, skill.key, { fontSize: '8px', color: '#f4d88f', stroke: '#140f14', strokeThickness: 3 })
-        .setOrigin(0);
-      const cd = scene.add.graphics();
-      const cdText = scene.add.text(SLOT_SIZE / 2, SLOT_SIZE / 2 + 10, '', { fontSize: '8px', color: '#fff', stroke: '#140f14', strokeThickness: 3 })
-        .setOrigin(0.5);
-      this.container.add([frame, icon, key, cd, cdText]);
-      this.slots.push({ skill, frame, icon, key, cd, cdText });
-    }
-    this.layout();
-  }
-
-  layout() {
-    const width = this.scene.scale.width;
-    const mapSize = this.scene.ui?.metrics?.mapSize ?? 120;
-    const x = width - SLOT_SIZE - 10;
-    const y0 = Math.max(91 + mapSize + 16, Math.min(350, this.scene.scale.height - 272));
-    this.container.setPosition(0, 0);
-    this.slots.forEach((slot, i) => {
-      slot.frame.setPosition(x, y0 + i * (SLOT_SIZE + SLOT_GAP));
-      slot.icon.setPosition(x + SLOT_SIZE / 2, y0 + i * (SLOT_SIZE + SLOT_GAP) + SLOT_SIZE / 2 - 8);
-      slot.key.setPosition(x + 4, y0 + i * (SLOT_SIZE + SLOT_GAP) + 2);
-      slot.cd.setPosition(0, 0);
-      slot.cdText.setPosition(x + SLOT_SIZE / 2, y0 + i * (SLOT_SIZE + SLOT_GAP) + SLOT_SIZE / 2 + 10);
-    });
-    this.lastWidth = width;
-  }
-
-  /** Lançada pela tecla 6-9. */
   castSlot(slotIndex) {
     const scene = this.scene;
+    if (scene.overlayBlocked() || scene.isUiPaused() || scene.gameOver || scene.photoMode) return false;
+    if (slotIndex === 5 || (slotIndex === 4 && !this.classPowers.skill)) {
+      const journal = scene.campaign.ui;
+      journal.tab = slotIndex === 4 ? 'classes' : 'powers';
+      journal.toggleJournal(true);
+      return true;
+    }
+    if (slotIndex === 4) return this.classPowers.cast();
     const skill = this.state.skillAt(slotIndex, scene.progression?.level ?? 1);
     if (!skill) return false;
-    if (scene.overlayBlocked() || scene.isUiPaused() || scene.gameOver) return false;
     const level = scene.progression?.level ?? 1;
     const stamina = scene.player?.stamina ?? 0;
     const now = scene.time.now;
@@ -167,9 +131,6 @@ export class ActiveSkillsSystem {
 
   update(delta) {
     const scene = this.scene;
-    if (this.lastWidth !== scene.scale.width) this.layout();
-    const now = scene.time.now;
-    const level = scene.progression?.level ?? 1;
     // Projéteis da Bola de Fogo.
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const p = this.projectiles[i];
@@ -191,33 +152,6 @@ export class ActiveSkillsSystem {
         scene.effects?.spawnDust(p.sprite.x, p.sprite.y, 4, 0xff8a3c);
         p.sprite.destroy();
         this.projectiles.splice(i, 1);
-      }
-    }
-    // HUD: cadeado por nível + cooldown.
-    for (const slot of this.slots) {
-      const skill = this.state.skillAt(slot.skill.slot, level);
-      if (slot.skill !== skill) {
-        slot.skill = skill;
-        slot.icon.setText(skill.icon);
-      }
-      const unlocked = this.state.unlocked(skill.id, level);
-      if (slot.shown !== unlocked) {
-        slot.shown = unlocked;
-        for (const item of [slot.frame, slot.icon, slot.key, slot.cd, slot.cdText]) item.setVisible(unlocked);
-      }
-      const remaining = this.state.remainingMs(skill.id, now);
-      slot.icon.setAlpha(unlocked ? 1 : 0.25);
-      slot.frame.setTint(unlocked ? 0xffffff : 0x777777);
-      slot.cd.clear();
-      if (!unlocked) {
-        slot.cdText.setText(`Nv${skill.unlockLevel}`);
-      } else if (remaining > 0) {
-        const ratio = remaining / skill.cooldownMs;
-        slot.cd.fillStyle(0x000000, 0.62);
-        slot.cd.fillRect(slot.frame.x, slot.frame.y + SLOT_SIZE * (1 - ratio), SLOT_SIZE, SLOT_SIZE * ratio);
-        slot.cdText.setText(`${Math.ceil(remaining / 1000)}`);
-      } else {
-        slot.cdText.setText('');
       }
     }
   }
