@@ -444,7 +444,11 @@ export class CampaignSystem {
         }
       }
     }
+    const forge = this.scene.camp?.buildings?.forge?.sprite;
+    const needsSword = mission.number === 3 && state.objectiveValue(mission, 0, ctx) < 1;
+    if (needsSword && forge) candidates.push({name:'Forja • Espada Simples',x:forge.x,y:forge.y});
     mission.objectives.forEach((objective, index) => {
+      if (needsSword && forge) return;
       if (state.objectiveValue(mission, index, ctx) >= (objective.count ?? 1)) return;
       for (const id of this.sitesForObjective(mission, objective)) {
         const site = this.sites.get(id);

@@ -5,34 +5,34 @@ import { RESOURCE_TYPES } from '../src/game/config.js';
 
 const EMPTY_ITEMS = Object.fromEntries(Object.keys(RESOURCE_TYPES).map((type) => [type, 0]));
 
-test('the real backpack has twelve slots and legacy capacities are upgraded', () => {
+test('the real backpack has twenty-four slots and legacy capacities are upgraded', () => {
   const inventory = new Inventory();
   const legacy = new Inventory({ maxSlots: 6 });
 
-  assert.equal(inventory.maxSlots, 12);
+  assert.equal(inventory.maxSlots, 24);
   assert.equal(inventory.unitsPerSlot, 1000);
-  assert.equal(inventory.totalCapacity, 12000);
-  assert.equal(legacy.maxSlots, 12);
-  assert.equal(legacy.serialize().capacityVersion, 3);
+  assert.equal(inventory.totalCapacity, 24000);
+  assert.equal(legacy.maxSlots, 24);
+  assert.equal(legacy.serialize().capacityVersion, 4);
 });
 
-test('a twelfth resource type fills the backpack and rejects the thirteenth', () => {
+test('a 24th resource fills the backpack and rejects the 25th type', () => {
   const inventory = new Inventory();
   const types = Object.keys(RESOURCE_TYPES);
 
-  for (const type of types.slice(0, 12)) {
+  for (const type of types.slice(0, 24)) {
     assert.equal(inventory.add(type, 1), true, `deveria aceitar ${type}`);
   }
-  assert.equal(inventory.usedSlots, 12);
+  assert.equal(inventory.usedSlots, 24);
   assert.equal(inventory.isFull, false);
-  assert.equal(inventory.add(types[12], 1), false);
+  assert.equal(inventory.add(types[24], 1), false);
   assert.equal(inventory.add(types[0], 1), true);
-  assert.equal(inventory.items[types[12]], 0);
+  assert.equal(inventory.items[types[24]], 0);
 });
 
 test('malformed or legacy overflow is preserved for migration into storage', () => {
   const inventory = new Inventory({
-    capacityVersion: 3,
+    capacityVersion: 4,
     maxSlots: 12,
     items: Object.fromEntries(Object.keys(RESOURCE_TYPES).map((type) => [type, 1]))
   });
@@ -47,7 +47,7 @@ test('malformed or legacy overflow is preserved for migration into storage', () 
 });
 
 test('inventory respects slot and total carrying limits', () => {
-  const inventory = new Inventory({ capacityVersion: 3, maxSlots: 1 });
+  const inventory = new Inventory({ capacityVersion: 4, maxSlots: 1 });
 
   assert.equal(inventory.add('wood', 1000), true);
   assert.equal(inventory.add('wood'), false);
@@ -71,7 +71,7 @@ test('removing a cost is atomic when resources are insufficient', () => {
 });
 
 test('saved inventory preserves capacity and resource counts', () => {
-  const original = new Inventory({ capacityVersion: 3, maxSlots: 8 });
+  const original = new Inventory({ capacityVersion: 4, maxSlots: 8 });
   original.add('herbs', 5);
   original.add('moonherb', 2);
 
@@ -84,7 +84,7 @@ test('saved inventory preserves capacity and resource counts', () => {
 });
 
 test('bundle capacity checks are atomic before collecting chest loot', () => {
-  const inventory = new Inventory({ capacityVersion: 3, maxSlots: 1 });
+  const inventory = new Inventory({ capacityVersion: 4, maxSlots: 1 });
   assert.equal(inventory.canAddBundle({ wood: 2, stone: 3 }), false);
 
   inventory.add('wood', 1);
@@ -92,13 +92,13 @@ test('bundle capacity checks are atomic before collecting chest loot', () => {
   assert.equal(inventory.canAddBundle({ wood: 2, stone: 1 }), false);
   assert.equal(inventory.canAddBundle({ wood: 1000 }), false);
 
-  const full = new Inventory({ capacityVersion: 3, maxSlots: 1 });
+  const full = new Inventory({ capacityVersion: 4, maxSlots: 1 });
   full.add('wood', 1000);
   assert.equal(full.canAddBundle({ stone: 1 }), false);
 });
 
 test('bundle delivery keeps leftovers instead of silently losing resources', () => {
-  const inventory = new Inventory({ capacityVersion: 3, maxSlots: 1 });
+  const inventory = new Inventory({ capacityVersion: 4, maxSlots: 1 });
   const result = inventory.addBundle({ wood: 2, bone: 3 });
 
   assert.deepEqual(result.accepted, { wood: 2 });

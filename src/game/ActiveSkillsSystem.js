@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ActiveSkills, ACTIVE_SKILLS } from '../data/activeSkills.js';
+import { ActiveSkills, ACTIVE_SKILLS, powerTargets } from '../data/activeSkills.js';
 
 // Skills ativas nos atalhos 6-9 (Bola de Fogo, Muralha, Cura, Onda) — HUD próprio à direita,
 // abaixo do minimapa, com cooldown visual. O Grito (Z) continua separado.
@@ -55,7 +55,7 @@ export class ActiveSkillsSystem {
   /** Lançada pela tecla 6-9. */
   castSlot(slotIndex) {
     const scene = this.scene;
-    const skill = this.state.skillAt(slotIndex);
+    const skill = this.state.skillAt(slotIndex, scene.progression?.level ?? 1);
     if (!skill) return false;
     if (scene.overlayBlocked() || scene.isUiPaused() || scene.gameOver) return false;
     const level = scene.progression?.level ?? 1;
@@ -66,15 +66,38 @@ export class ActiveSkillsSystem {
       scene.ui?.showMessage(`${skill.icon} ${skill.name}: ${check.reason}`);
       return false;
     }
+    let targets;
+    if (skill.id === 'chain' || skill.id === 'nova') {
+      const enemies = [...scene.enemies, scene.boss].filter(e => e?.active && !e.dead && !scene.bossIsProtected(e));
+      targets = powerTargets(skill, scene.player, enemies);
+      if (!targets.length) {
+        scene.ui.showMessage('Aproxime-se de um inimigo para usar ' + skill.name + '.');
+        return false;
+      }
+    }
     this.state.cast(skill.id, now);
     scene.player.stamina = Math.max(0, stamina - skill.stamina);
     scene.audio?.playSpecial?.() ?? scene.audio?.playSwing?.();
 
-    if (skill.id === 'fireball') this.castFireball(skill);
+    if (targets) this.castElements(skill, targets);
+    else if (skill.id === 'fireball') this.castFireball(skill);
     else if (skill.id === 'ward') this.castWard(skill);
     else if (skill.id === 'heal') this.castHeal(skill);
     else if (skill.id === 'burst') this.castBurst(skill);
     return true;
+  }
+
+  castElements(skill, targets) {
+    const s = this.scene;
+    const frost = skill.id === 'nova';
+    if (frost) s.effects.spawnSpecial(s.player.x, s.player.y);
+    targets.forEach((e,i) => {
+      const damage = s.player.attack * skill.damageMultiplier * (frost ? 1 : Math.pow(0.8,i));
+      s.effects.spawnElementalBurst(e.x, e.y - 10, frost ? 'frost' : 'lightning', {strong:i===0});
+      if (frost && !e.isBoss && !e.isRegionBoss && !e.titanId) e.stun?.(1000);
+      s.damageEnemy(e, damage, {color:frost ? '#9edfff' : '#ffed83', slow:frost ? {ratio:0.55,ms:3000} : null});
+    });
+    s.ui.showMessage(skill.name + ' • ' + targets.length + (targets.length === 1 ? ' alvo' : ' alvos'));
   }
 
   castFireball(skill) {
@@ -167,7 +190,11 @@ export class ActiveSkillsSystem {
     }
     // HUD: cadeado por nível + cooldown.
     for (const slot of this.slots) {
-      const { skill } = slot;
+      const skill = this.state.skillAt(slot.skill.slot, level);
+      if (slot.skill !== skill) {
+        slot.skill = skill;
+        slot.icon.setText(skill.icon);
+      }
       const unlocked = this.state.unlocked(skill.id, level);
       if (slot.shown !== unlocked) {
         slot.shown = unlocked;

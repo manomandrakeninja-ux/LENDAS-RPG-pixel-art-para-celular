@@ -1,14 +1,8 @@
-import { INVENTORY_CONFIG, INVENTORY_MAX_LEVEL, RESOURCE_TYPES, inventorySlotsForLevel } from './config.js';
+import { INVENTORY_CONFIG, INVENTORY_MAX_LEVEL, RESOURCE_TYPES, restoredSlots, inventorySlotsForLevel } from './config.js';
 
 export class Inventory {
   constructor(saved = {}, options = {}) {
-    const savedCapacityVersion = Number(saved.capacityVersion) || 0;
-    const requestedSlots = options.maxSlots ?? (
-      savedCapacityVersion >= INVENTORY_CONFIG.capacityVersion
-        ? saved.maxSlots
-        : INVENTORY_CONFIG.maxSlots
-    );
-    // Limite máximo é o último nível de evolução (36 slots), não o valor base (12).
+    const requestedSlots = options.maxSlots ?? restoredSlots(saved);
     const maxAllowedSlots = inventorySlotsForLevel(INVENTORY_MAX_LEVEL);
     this.maxSlots = Math.min(
       maxAllowedSlots,

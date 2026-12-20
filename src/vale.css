@@ -1,0 +1,79 @@
+/* Os atalhos da HUD já cobrem essas três ações no tablet. */
+body.is-touch .touch-small:is([data-touch=bag],[data-touch=journal],[data-touch=map]) {display:none!important}
+@media (orientation:landscape) and (max-height:450px) {
+  body.is-touch .touch-fury {right:162px;bottom:84px;width:92px;height:44px}
+}
+.quest-journal .quest-journal__tabs button {font:700 13px/1.1 system-ui,sans-serif!important;min-height:36px}
+.quest-journal .training button[data-life] {min-height:38px;margin:3px 2px 3px 0}
+.quest-journal .training button[data-life]:disabled {opacity:.7}
+.vale-entry {display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px}
+.vale-room, .vale-entry button {font:600 14px/1.3 system-ui,sans-serif;color:#ffe8b1}
+.vale-room {width:min(96vw,560px,124dvh);max-width:98vw;max-height:98dvh;margin:auto;padding:7px;box-sizing:border-box;background:#231827;border:2px solid #d79950;border-radius:8px;box-shadow:inset 0 0 0 3px #452d30,0 12px 60px #0009}
+.vale-room::backdrop {background:#0e101ed9}
+.vale-room header,.vale-room footer {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;min-height:44px}
+.vale-room header b {color:#ffce68;font-size:18px}
+.vale-room small,.vale-room [role=status] {color:#ffebc6;font-size:13px}
+.vale-room button,.vale-entry button[data-action] {background:#563933;border:1px solid #bc8253;border-radius:5px;box-shadow:inset 0 -3px #361f27;padding:6px 10px;min-height:38px;font:700 13px/1.25 system-ui,sans-serif;color:#fff1c6;cursor:pointer;touch-action:manipulation}
+.vale-room button:focus-visible,.vale-entry button:focus-visible {outline:2px solid #ffea93;outline-offset:-2px}
+.vale-walls {display:flex;justify-content:space-evenly;align-items:end;gap:2%;border-bottom:5px solid #422531;background:repeating-linear-gradient(#542e2b 0 11px,#3a2226 12px 14px);padding:6px 3% 3px}
+.vale-room .vale-walls button {width:28%;font-size:clamp(11px,3vw,14px);padding:2px 1px;background:#241b25db}
+.vale-room .vale-walls button.near,.vale-room footer button {border-color:#ffce66;background:#25615a;box-shadow:inset 0 -3px #183b3b}
+.vale-walls img {display:block;margin:auto;height:clamp(24px,9dvh,58px);max-width:95%;object-fit:contain;image-rendering:pixelated}
+.vale-floor {display:grid;position:relative;grid-template-columns:repeat(7,1fr);grid-template-rows:repeat(5,1fr);height:min(65vw,49dvh,340px);background:repeating-linear-gradient(#98593d 0 4%,#a36342 4% 9%,#6f392c 9% 10%);box-shadow:inset 0 0 15px 5px #341c20ad}
+.vale-floor::before {content:"";position:absolute;inset:21% 15%;background:#833844;border:5px double #da9957;box-shadow:0 0 0 3px #4a2031, inset 0 0 0 4px #522332;pointer-events:none}
+.vale-floor.tavern::before {background:#2f564b}
+.vale-floor.market::before {background:#345071}
+.vale-room [data-tile] {position:relative;background:transparent;border:0;box-shadow:none;min-height:0;min-width:0;padding:0;border-radius:0}
+.vale-room [data-tile="3,4"] {background:#381f24;border:2px solid #b97f43;font-size:12px}
+.vale-room [data-tile]:hover {background:#ffdb701a}
+.vale-hero {pointer-events:none;position:absolute;height:26%;max-width:23%;object-fit:contain;image-rendering:pixelated;transform:translate(-50%,-65%);transition:top .18s,left .18s;filter:drop-shadow(0 3px 1px #160e21a8)}
+@media (max-height:400px) {
+  .vale-room header,.vale-room footer {min-height:38px;padding:1px}
+  .vale-floor {height:43dvh}
+}
+@media (prefers-reduced-motion:reduce) {.vale-hero {transition:none}}
+
+body.is-touch #store-all-action {z-index:15;bottom:calc(82px + env(safe-area-inset-bottom))}
+body.is-touch #mobile-skills {gap:4px}
+body.is-touch #mobile-skills .mobile-skills__btn {width:42px;height:42px}
+body.is-portrait-phone #mobile-skills {bottom:calc(200px + env(safe-area-inset-bottom))}
+body.is-portrait-phone #store-all-action {bottom:calc(260px + env(safe-area-inset-bottom));min-height:42px;height:44px}
+body.is-portrait-phone .touch-fury {bottom:calc(201px + env(safe-area-inset-bottom));min-width:84px;max-width:94px;padding:4px}
+body.is-portrait-phone .touch-controls:not([hidden]) ~ .quest-tracker {width:min(200px,calc(100vw - 180px));padding:4px 8px}
+body.is-portrait-phone .quest-short {white-space:normal;font-size:12px;line-height:15px;max-height:30px}
+@media (orientation:landscape) and (max-width:800px) {
+  body.is-touch #mobile-skills {left:calc(50% - 78px);gap:2px}
+  body.is-touch #mobile-skills .mobile-skills__btn {width:40px;height:40px}
+  body.is-touch #store-all-action {left:40%;min-height:42px;height:44px;width:114px}
+  body.is-touch .touch-fury {min-width:86px;padding-inline:4px}
+}
+@media (orientation:landscape) and (max-width:600px) {
+  body.is-touch #mobile-skills {left:42%;bottom:calc(73px + env(safe-area-inset-bottom));gap:1px}
+  body.is-touch #mobile-skills .mobile-skills__btn {width:36px;height:36px}
+  body.is-touch #store-all-action {left:37%;bottom:calc(12px + env(safe-area-inset-bottom));width:96px}
+  body.is-touch .touch-fury {right:130px;bottom:130px}
+}
+@media (orientation:portrait) and (max-height:600px) {
+  body.is-portrait-phone #store-all-action {bottom:calc(256px + env(safe-area-inset-bottom))}
+}
+
+/* O conteúdo determina a altura de cada item, inclusive o botão de usar. */
+.backpack-panel .backpack-panel__grid {grid-auto-rows:max-content;align-content:start;touch-action:pan-y}
+.backpack-panel .bag-slot {grid-template-rows:max-content max-content max-content;min-height:96px;align-content:center;gap:5px}
+.backpack-panel .bag-slot .bag-slot__look {min-height:58px;height:auto;align-content:center}
+.backpack-panel .bag-slot .bag-slot__pin {width:32px;height:28px;min-height:28px;top:2px;right:2px;z-index:2}
+.backpack-panel .bag-slot__name,.backpack-panel .bag-slot__info {font:600 12px/1.2 system-ui,sans-serif}
+.backpack-panel .bag-slot--usable {min-height:149px}
+.backpack-panel .bag-slot [data-bag=use] {color:#291815;text-shadow:none;width:96%;min-height:38px;font:700 13px/1 system-ui,sans-serif}
+body.is-touch .backpack-panel :is(.backpack-panel__summary,.backpack-upgrade__details,.backpack-upgrade__cost) {font:600 12px/1.2 system-ui,sans-serif}
+@media (max-height:680px) and (min-width:560px) {
+  body .backpack-panel:not([hidden]) {width:calc(100% - 28px);height:calc(100dvh - 28px);grid-template-columns:minmax(0,1fr) minmax(188px,32%);grid-template-rows:auto minmax(0,1fr);gap:7px;padding:9px}
+  .backpack-panel .backpack-panel__header {grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto}
+  .backpack-panel .backpack-panel__grid {grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
+  .backpack-panel .backpack-panel__footer {overflow-y:auto;min-height:0;touch-action:pan-y}
+  .backpack-panel .backpack-panel__icon {display:none}
+}
+@media (max-height:700px) and (max-width:559px) {
+  body .backpack-panel:not([hidden]) {grid-template-rows:auto minmax(160px,1fr) auto;overflow:auto;gap:6px;padding:10px;touch-action:pan-y}
+  .backpack-panel .backpack-panel__footer {max-height:25dvh;overflow:auto;touch-action:pan-y}
+}

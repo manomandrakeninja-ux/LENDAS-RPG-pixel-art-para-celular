@@ -1,3 +1,5 @@
+import { POWERS } from '../data/activeSkills.js';
+import { lifeAction, renderLife } from './ValeLife.js';
 import { frontierAction, frontierPanel } from './Frontier.js';
 import { trainingList, trainingPanel, claimTraining } from './Training.js';
 import { councilAction, renderCouncil } from './realm.js';
@@ -223,10 +225,15 @@ export class QuestUI {
         : `<p class="quest-tracker__kicker">${escapeHtml(CAMPAIGN_TITLE)}</p><h3>Campanha concluída</h3><p class="quest-tracker__hint">Diário e diárias</p>`;
       return;
     }
+    let currentStep = '';
     const lines = tracked.objectives.map((objective, index) => {
       const value = state.objectiveValue(tracked, index, ctx);
       const count = objective.count ?? 1;
       const done = value >= count;
+      if (!done && !currentStep) {
+        const label = tracked.number === 3 && index === 0 ? 'Forje a Espada Simples' : this.objectiveLabel(objective);
+        currentStep = label + (count > 1 ? ' ' + Math.floor(value) + '/' + count : '');
+      }
       return `<li class="${done ? 'is-done' : ''}">${done ? '✔' : '•'} ${escapeHtml(this.objectiveLabel(objective))} <b>${Math.floor(value)}/${count}</b></li>`;
     }).join('');
     const ready = state.isComplete(tracked, ctx);
@@ -238,7 +245,7 @@ export class QuestUI {
       <p class="quest-tracker__kicker">Capítulo ${tracked.chapter} • missão ${tracked.number}/${MISSIONS.length}</p>
       <h3>${escapeHtml(tracked.title)}</h3>
       ${first && !ready ? '<p class="quest-tracker__guide">Siga a bússola até um toco. ' + escapeHtml(interact) + ' para pegar a madeira.</p>' : ''}
-      <p class="quest-short">${ready ? 'Entregar • ' + escapeHtml(NPCS[tracked.npc]?.name ?? 'Diário') : first ? 'Madeira ' + Math.min(5, state.objectiveValue(tracked, 0, ctx)) + '/5 · ' + (target?.distance < 58 ? 'Coletar' : 'Siga a seta') : escapeHtml(tracked.title)}</p>
+      <p class="quest-short">${ready ? 'Entregar • ' + escapeHtml(NPCS[tracked.npc]?.name ?? 'Diário') : first ? 'Madeira ' + Math.min(5, state.objectiveValue(tracked, 0, ctx)) + '/5 · ' + (target?.distance < 58 ? 'Coletar' : 'Siga a seta') : escapeHtml(currentStep || tracked.title)}</p>
       <ul>${lines}</ul>
       ${route}
       ${ready ? `<p class="quest-tracker__ready">Pronta! Entregue a ${escapeHtml(NPCS[tracked.npc]?.name ?? 'pelo Diário')}</p>` : ''}`;
@@ -267,6 +274,21 @@ export class QuestUI {
     if (this.isOpen) this.renderJournal();
   }
 
+  renderPowers() {
+    const level = this.scene.progression.level;
+    const skills = this.scene.activeSkills.state;
+    const cards = POWERS.map(power => {
+      const ready = skills.unlocked(power.id,level);
+      const current = ready && skills.skillAt(power.slot,level) === power;
+      const key = this.scene.touch.enabled ? 'Botão ' + (power.slot+1) : 'Tecla ' + power.key;
+      return `<li class="${current?'done':''}"><div><strong>${power.icon} ${power.name}</strong>
+        <p>${key} • ${power.stamina} vigor • ${(power.cooldownMs/1000).toLocaleString('pt-BR')} s</p>
+        <p>${power.desc}</p>
+        <button data-power="${power.id}" ${!ready || current?'disabled':''}>${current?'Equipado':ready?'Equipar':'Nível '+power.unlockLevel}</button></div></li>`;
+    }).join('');
+    return `<section class="training"><h3>Poderes</h3><p>Equipe um poder por botão. Os poderes do mesmo botão compartilham a recarga.</p><ol>${cards}</ol></section>`;
+  }
+
   renderJournal() {
     const state = this.state;
     const current = state.currentChapter;
@@ -278,6 +300,7 @@ export class QuestUI {
       ['realm', 'Reino'],
       ['training', this.scene.training?.claimed ? 'Guia' : 'Guia ' + trainingList(this.scene).filter(([done])=>done).length + '/6'],
       ['frontier', 'Fronteira'],
+      ['life', 'Vale'], ['powers', 'Poderes'], ['workshop', 'Ofícios'],
       ['village', `Vila${villageBadge}`],
       ['daily', 'Diárias'],
       ['discoveries', 'Descobertas'],
@@ -286,6 +309,8 @@ export class QuestUI {
       .map(([id, label]) => `<button type="button" data-q-tab="${id}" aria-selected="${this.tab === id}">${label}</button>`).join('');
     let body = '';
     if (this.tab === 'campaign') body = this.renderCampaign(current);
+    else if (this.tab === 'life' || this.tab === 'workshop') body = renderLife(this.scene, this.tab === 'workshop');
+    else if (this.tab === 'powers') body = this.renderPowers();
     else if (this.tab === 'frontier') body = frontierPanel(this.scene);
     else if (this.tab === 'training') body = trainingPanel(this.scene);
     else if (this.tab === 'realm') body = renderCouncil(this.scene);
@@ -539,8 +564,15 @@ export class QuestUI {
       this.renderJournal();
       return;
     }
-    if (data.council || data.front) {
-      if (data.front ? frontierAction(this.scene,data.front) : councilAction(this.scene, data.council)) this.toggleJournal(false);
+    if (data.power) {
+      if (this.scene.activeSkills.state.equip(data.power, this.scene.progression.level)) this.scene.save();
+      const top = this.journal.querySelector('.quest-journal__body').scrollTop;
+      this.renderJournal();
+      this.journal.querySelector('.quest-journal__body').scrollTop = top;
+      return;
+    }
+    if (data.council || data.front || data.life) {
+      if (data.life ? lifeAction(this.scene, data.life) : data.front ? frontierAction(this.scene,data.front) : councilAction(this.scene, data.council)) this.toggleJournal(false);
       else {
         const top = this.journal.querySelector('.quest-journal__body').scrollTop;
         this.renderJournal();

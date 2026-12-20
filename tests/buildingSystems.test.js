@@ -346,7 +346,7 @@ test('market purchases are atomic and selling pays the economy.json price', () =
   assert.equal(inventory.items.seeds, 1);
 
   const full = new Inventory();
-  for (const type of Object.keys(full.items).filter((type) => type !== 'seeds').slice(0, 12)) full.add(type, 1);
+  for (const type of Object.keys(full.items).filter((type) => type !== 'seeds').slice(0, full.maxSlots)) full.add(type, 1);
   const rich = new EconomySystem({ coins: 10 });
   const blocked = market.buy('seeds', full, rich);
   assert.equal(blocked.ok, false);

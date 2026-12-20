@@ -93,8 +93,8 @@ test('save v2 remains canonical and adds missing optional collections', () => {
 
   assert.equal(migrated.time.cycleTime, 123.5);
   assert.equal(migrated.time.dayCount, 7);
-  assert.equal(migrated.inventory.maxSlots, 12);
-  assert.equal(migrated.inventory.capacityVersion, 3);
+  assert.equal(migrated.inventory.maxSlots, 24);
+  assert.equal(migrated.inventory.capacityVersion, 4);
   assert.deepEqual(migrated.deathBackpacks, []);
   assert.deepEqual(migrated.harvestStructures, []);
   assert.deepEqual(migrated.farm, { plots: [], animals: {} });

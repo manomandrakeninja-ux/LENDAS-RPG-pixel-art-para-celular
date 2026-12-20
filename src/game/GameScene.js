@@ -1,3 +1,6 @@
+import { lifeState, updateLife, lifeKill, practice, STYLES } from './ValeLife.js';
+import { installWorldFilter } from './viewportFilter.js';
+import { Interiors } from './Interiors.js';
 import { frontierState, updateFrontier, frontierKill, equipEffect } from './Frontier.js';
 import { realmState, collectTribute, progressInvestigation } from './realm.js';
 import { resolveStrike } from './strike.js';
@@ -195,11 +198,11 @@ export class GameScene extends Phaser.Scene {
     this.training = { ...saved?.training };
     this.realm = realmState(saved?.realm);
     this.frontier = frontierState(saved?.frontier);
+    this.life = lifeState(saved?.life);
+    this.aftercut = null;
+    this.lifeTimer = 0;
     this.camp = new Camp(this, saved?.camp);
-    // Garante que a mochila reflita o nível salvo no acampamento (ex: 24 ou 36 espaços).
-    if (this.camp.inventoryLevel > 1) {
-      this.inventory.maxSlots = this.camp.inventorySlots;
-    }
+    this.inventory.maxSlots = Math.max(this.inventory.maxSlots, this.camp.inventorySlots);
     // Equipamento vestido (elmo, peitoral, anel...): cobre a peça da Forja do mesmo espaço.
     this.gear = new GearSystem(saved?.gear);
     this.camp.equipment.overrides = () => this.gear.forgeOverrides();
@@ -216,6 +219,10 @@ export class GameScene extends Phaser.Scene {
     this.player = new Player(this, WORLD.camp.x, WORLD.camp.y + 85, saved?.player, this.progression);
     this.player.setGender(this.heroGender);
     this.player.recalculateEquipment(this.camp.equipment);
+    // O construtor conhece só a vida base. O limite definitivo inclui classe, itens e efeitos.
+    if (Number.isFinite(saved?.player?.health)) {
+      this.player.health = Phaser.Math.Clamp(saved.player.health, 0, this.player.maxHealth);
+    }
     this.obstacles.collide(this.player);
     this.regionWorld.collide(this.player);
     this.audio = new AudioManager();
@@ -365,6 +372,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.ignore(this.waypointArrow);
     // Rig de câmera 2D top-down rotacionável (rotação suave, billboard de sprites e profundidade projetada).
     this.cameraRig = new CameraRig(this);
+    if (this.game.renderer.type === Phaser.CANVAS) installWorldFilter(this);
     this.cameraRig.fitOverlayRects();
     this.bindCameraApi();
     this.world.updateCulling(this.cameras.main, true);
@@ -377,6 +385,7 @@ export class GameScene extends Phaser.Scene {
     // Moradores dos prédios (níveis 4 e 8): andam no acampamento, falam e ajudam nas invasões.
     this.villagers = new VillagerManager(this);
     // Renderizador 3D HD-2D real em Three.js (sincronizado ao vivo com CameraRig, sprites e iluminação).
+    this.interiors = new Interiors(this);
     this.world3d = new World3DRenderer(this);
 
     this.keys = this.input.keyboard.addKeys({
@@ -409,6 +418,8 @@ export class GameScene extends Phaser.Scene {
       if (this.campaign?.ui?.isOpen || !this.overlayBlocked()) this.toggleJournal();
     });
     this.input.keyboard.on('keydown-ESC', () => {
+      if (this.lan?.isOpen) return this.lan.closePanel();
+      if (this.touch?.layout?.panel) return this.touch.layout.close();
       if (this.worldMap.isOpen) this.worldMap.close();
       else if (this.achievements?.isOpen) this.achievements.close();
       else if (this.bestiaryPanel?.isOpen) this.bestiaryPanel.close();
@@ -963,7 +974,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Painéis que não podem ficar por baixo de outro (menu de prédio, mapa, nível, item, configurações, missão concluída). */
   overlayBlocked() {
-    return Boolean(
+    return Boolean(this.interiors?.isOpen || this.backpackPanel?.isOpen ||
       this.touch?.layout?.panel || this.lan?.isOpen ||
       this.gameOver ||
       this.progression?.hasPendingChoice ||
@@ -1030,7 +1041,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Algum painel que deve pausar o jogo está aberto? */
   isUiPaused() {
-    return Boolean(
+    return Boolean(this.interiors?.isOpen || this.backpackPanel?.isOpen ||
       this.touch?.layout?.panel || this.lan?.isOpen ||
       this.progression?.hasPendingChoice ||
       this.worldMap?.isOpen ||
@@ -1046,8 +1057,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   toggleBackpack() {
-    if (this.worldMap?.isOpen || this.buildingMenu?.isOpen || this.gameOver) return;
-    this.backpackPanel.toggle();
+    if (this.backpackPanel.isOpen) return this.backpackPanel.close();
+    if (!this.isUiPaused() && !this.overlayBlocked()) this.backpackPanel.open();
   }
 
   update(time, delta) {
@@ -1070,7 +1081,7 @@ export class GameScene extends Phaser.Scene {
     this.frameTimes.push(delta);
     if (this.frameTimes.length > 120) this.frameTimes.shift();
     // Regeneração leve fora de combate: após 6 s sem levar dano, +0.6% da vida máx por segundo.
-    if (!this.gameOver && this.player.health > 0 && this.player.health < this.player.maxHealth) {
+    if (!this.gameOver && !this.isUiPaused() && this.player.health > 0 && this.player.health < this.player.maxHealth) {
       const lastHit = this.lastPlayerDamageAt ?? -Infinity;
       if (time - lastHit > 6000) {
         const before = this.player.health;
@@ -1191,6 +1202,7 @@ export class GameScene extends Phaser.Scene {
       this.updateBuildingLabels();
       this.villagers?.update(delta);
       updateFrontier(this, delta);
+      updateLife(this, delta);
       this.regionWorld.update(delta);
       if (this.realm.step >= 0) progressInvestigation(this);
       this.envDragon?.update(delta);
@@ -1280,10 +1292,14 @@ export class GameScene extends Phaser.Scene {
     const isNearCamp = this.camp.isNear(this.player.x, this.player.y);
     this.updateCampEntry(isNearCamp);
     this.touch.update({
-      hidden: this.worldMap.isOpen || this.buildingMenu?.isOpen || this.progression.hasPendingChoice,
+      hidden: paused || this.worldMap.isOpen || this.buildingMenu?.isOpen || this.progression.hasPendingChoice,
       nearCamp: isNearCamp,
       campOpen: this.ui.campOpen
     });
+    // A HUD do toque pode atualizar a 30 Hz sem limitar movimento nem combate.
+    if (this.touch.enabled && paused === this.lastHudPaused && time - this.lastHudAt < 32) return;
+    this.lastHudPaused = paused;
+    this.lastHudAt = time;
     this.ui.update(this.player, this.inventory, this.progression, this.economy, this.camp, {
       isNight: this.timeState.isNight,
       label: this.timeState.clock,
@@ -1635,7 +1651,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const counter = now < this.player.counterUntil;
-    const strike = resolveStrike(target, attack, { counter, finisher, element:this.camp.equipment.activeEnchant });
+    const strike = resolveStrike(target, counter && this.life.trophies.east ? Math.round(attack * 1.2) : attack, { counter, finisher, element:this.camp.equipment.activeEnchant });
     if (counter) {
       this.player.counterUntil = -Infinity;
       if (!target.isBoss) {
@@ -1651,7 +1667,10 @@ export class GameScene extends Phaser.Scene {
     if (strike.execute) this.effects.spawnSlash(target.x, target.y - 10, angle + Math.PI / 2, 2);
     const killed = target.hit(hitAmount, angle);
     if (counter) equipEffect(this,'counter');
-    if (finisher) equipEffect(this,'combo');
+    if (finisher) {
+      equipEffect(this,'combo');
+      if (this.life.trophies.north) this.player.stamina = Math.min(100, this.player.stamina + 5);
+    }
     this.player.addShoutCharge(finisher ? COMBAT_CONFIG.shout.chargePerFinisher : COMBAT_CONFIG.shout.chargePerHit);
     this.grantSkillXp('blade', finisher ? 9 : 6);
     if (thrown) {
@@ -1782,12 +1801,18 @@ export class GameScene extends Phaser.Scene {
     this.player.addShoutCharge(COMBAT_CONFIG.shout.chargePerSpecial);
     this.player.showAttack();
     this.effects.spawnSpecial(this.player.x, this.player.y - 4);
+    const style = this.life.style;
+    const reach = COMBAT_CONFIG.specialAttackRange * (style === 'ice' ? 1.25 : 1);
     const targets = this.enemies.filter((enemy) => enemy.active &&
-      Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y) < COMBAT_CONFIG.specialAttackRange);
+      Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y) < reach);
     if (this.boss && !this.boss.dead &&
-        Phaser.Math.Distance.Between(this.boss.x, this.boss.y, this.player.x, this.player.y) < COMBAT_CONFIG.specialAttackRange &&
+        Phaser.Math.Distance.Between(this.boss.x, this.boss.y, this.player.x, this.player.y) < reach &&
         !this.bossIsProtected(this.boss)) {
       targets.push(this.boss);
+    }
+    if (targets.length && style === 'guard') this.player.stamina = Math.min(100, this.player.stamina + 10);
+    if (targets.length && style === 'blade') {
+      this.aftercut = { ms:280, targets, x:this.player.x, y:this.player.y, damage:Math.round(this.player.attack * 0.55) };
     }
     const specialMultiplier = this.progression.hasPerk('brute')
       ? PERK_EFFECTS.bruteSpecialMultiplier
@@ -1796,6 +1821,9 @@ export class GameScene extends Phaser.Scene {
       const angle = Phaser.Math.Angle.Between(this.player.x, this.player.y, enemy.x, enemy.y);
       const damage = Math.min(enemy.health, this.player.attack * specialMultiplier);
       this.effects.spawnSlash(enemy.x, enemy.y - 10, angle, 1);
+      if (style === 'guard' && !enemy.isBoss && !enemy.isRegionBoss && !enemy.titanId) enemy.stun?.(1100);
+      if (style === 'ice') enemy.applySlow?.(0.45, 2600);
+      if (style !== 'blade') this.effects.spawnElementalBurst(enemy.x, enemy.y - 10, style === 'ice' ? 'frost' : 'steel', {strong:true,angle});
       const killed = enemy.hit(this.player.attack * specialMultiplier, angle);
       this.effects.spawnDamage(enemy.x, enemy.y - 18, damage, '#ffe28a');
       if (killed) this.defeatEnemy(enemy);
@@ -1805,7 +1833,7 @@ export class GameScene extends Phaser.Scene {
       COMBAT_CONFIG.screenShake.enemyHit.intensity * 1.5,
       true
     );
-    this.ui.showMessage(targets.length ? 'Golpe especial!' : 'Golpe especial — sem alvo por perto.');
+    this.ui.showMessage(targets.length ? STYLES[style][0] + '!' : 'Golpe especial — sem alvo por perto.');
   }
 
   /** Grito (Z): consome a Fúria cheia (100) e causa dano em área + empurrão forte. */
@@ -2906,6 +2934,7 @@ export class GameScene extends Phaser.Scene {
     enemy.dead = true;
     this.training.hunt = true;
     frontierKill(this, enemy);
+    lifeKill(this, enemy);
     this.travelers.recordKill(enemy.kind);
     this.achievements?.note('kills', 1);
     const deathColor = enemy.isElite ? 0xffd56b : enemy.kind === 'wolf' ? 0xb9a984 : 0x9fd477;
@@ -3039,7 +3068,7 @@ export class GameScene extends Phaser.Scene {
     this.isRespawning = false;
   }
 
-  interact() {
+  interact(allowRest = true) {
     if (this.mining || this.overlayBlocked() || this.campaign?.ui?.isOpen) return;
     const resource = this.world.nearbyResource(this.player.x, this.player.y);
     const structure = this.harvestStructures.nearest(this.player.x, this.player.y);
@@ -3086,6 +3115,7 @@ export class GameScene extends Phaser.Scene {
         this.campaign?.onGathered({ [resource.type]: amount });
         this.emitSideQuest({ type: 'gather', target: resource.type, amount });
         this.world.harvest(resource);
+        if (resource.definition?.requiresPickaxe) practice(this, 'mining');
         if (resource.type === 'herbs') this.audio.playHerb?.();
         else if (resource.type === 'wood') this.audio.playWoodChop?.();
         else this.audio.playCollect();
@@ -3133,7 +3163,8 @@ export class GameScene extends Phaser.Scene {
       this.save();
       return;
     }
-    if (this.camp.isNear(this.player.x, this.player.y)) this.restAtCamp();
+    if (allowRest && this.camp.isNear(this.player.x, this.player.y)) this.restAtCamp();
+    else this.ui.showMessage('Aproxime-se de um recurso ou de um ponto de interação.');
   }
 
   collectHarvestStructure(structure) {
@@ -3185,6 +3216,7 @@ export class GameScene extends Phaser.Scene {
           return;
         }
         gained = `+${reward.amount} ${RESOURCE_TYPES[reward.type]?.label.toLowerCase() ?? reward.type}`;
+        if (definition.requiresPickaxe) practice(this, 'mining');
         this.campaign?.onGathered({ [reward.type]: reward.amount });
         this.emitSideQuest({ type: 'gather', target: reward.type, amount: reward.amount });
       }
@@ -3367,6 +3399,7 @@ export class GameScene extends Phaser.Scene {
    * acampamento nem uns aos outros. "Sempre" mostra todos.
    */
   updateBuildingLabels() {
+    const radius = this.touch?.enabled ? 86 : 120;
     const mode = this.settingsPanel?.labels ?? 'auto';
     const labels = [
       ...Object.values(this.camp.buildings).map((building) => building.label),
@@ -3379,7 +3412,7 @@ export class GameScene extends Phaser.Scene {
         const ax = label.__camAnchorX ?? label.x;
         const ay = label.__camAnchorY ?? (label.y + 30);
         const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, ax, ay);
-        alpha = distance <= 120 ? 1 : distance >= 180 ? 0 : 1 - (distance - 120) / 60;
+        alpha = Phaser.Math.Clamp(1 - (distance - radius) / 60, 0, 1);
       }
       if (Math.abs(label.alpha - alpha) > 0.02) label.setAlpha(alpha);
     }
@@ -3541,6 +3574,7 @@ export class GameScene extends Phaser.Scene {
       const harvested = this.farm.harvestPlot(Number(arg), Date.now(), (bundle) => this.inventory.canAddBundle(bundle));
       if (harvested.ok) {
         this.inventory.addBundle(harvested.bundle);
+        practice(this, 'farming');
         this.campaign?.onGathered(harvested.bundle);
         this.campaign?.emit({ type: 'harvest', target: harvestedCrop });
         result = { ok: true, message: `Colheita: ${formatGain(harvested.bundle)}.` };
@@ -3587,6 +3621,7 @@ export class GameScene extends Phaser.Scene {
         result = { ok: false, message: 'Faltam materiais para esta receita.' };
       } else {
         if (Object.keys(items).length > 0) this.inventory.addBundle(items);
+        if (items.potion || items.potionStrong || items.potionGreat) practice(this, 'alchemy');
         const extras = [];
         if (recipe.yield.coins) {
           this.economy.addCoins(recipe.yield.coins);
@@ -3744,16 +3779,7 @@ export class GameScene extends Phaser.Scene {
 
   performContextAction() {
     if (this.overlayBlocked()) return;
-    if (this.campaign?.nearestInteraction() ||
-        this.camp?.nearestPlazaNpc?.(this.player.x, this.player.y) ||
-        this.regionWorld?.nearestFeature(this.player.x, this.player.y)) {
-      this.interact();
-      return;
-    }
-    if (this.world.nearbyResource(this.player.x, this.player.y) ||
-        this.harvestStructures.nearest(this.player.x, this.player.y) ||
-        this.deathBackpacks.nearest(this.player.x, this.player.y)) this.interact();
-    else this.ui.showMessage('Aproxime-se de um recurso para coletar ou minerar.');
+    this.interact(false);
   }
 
   restAtHouse() {
@@ -4021,6 +4047,7 @@ export class GameScene extends Phaser.Scene {
       mapRevision: MAP_REVISION,
       realm: this.realm,
       frontier: this.frontier,
+      life: this.life,
       training: this.training,
       inventory: this.inventory.serialize(),
       player: {

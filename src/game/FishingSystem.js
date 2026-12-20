@@ -1,3 +1,4 @@
+import { practice } from './ValeLife.js';
 import Phaser from 'phaser';
 import { DOCKS, dockPosition, TILE } from '../data/worldRegions.js';
 import { FISH_STATES, nextWaitMs, rollCatch, FISH_BITE_WINDOW_MS } from '../data/fishing.js';
@@ -54,6 +55,7 @@ export class FishingSystem {
         scene.effects?.spawnHarvest(spot.x, spot.y - 20, 0x9fd0ff);
         scene.audio?.playCollect?.();
         scene.campaign?.onGathered?.({ fish: catchResult.fish });
+        practice(scene, 'fishing');
         scene.save?.();
       } else {
         scene.ui?.showMessage('Mochila cheia! O peixe escapou...');
@@ -95,13 +97,13 @@ export class FishingSystem {
       if (spot.state === FISH_STATES[0]) {
         spot.buoy.setVisible(false);
         spot.label.setVisible(Boolean(near));
-        if (near) spot.label.setText('🎣 PESCAR (E)');
+        if (near) spot.label.setText(this.scene.touch?.enabled ? '🎣 TOQUE EM PESCAR' : '🎣 PESCAR (E)');
       } else if (spot.state === FISH_STATES[1]) {
         spot.label.setVisible(Boolean(near));
         if (near) spot.label.setText('...');
       } else {
         spot.label.setVisible(Boolean(near));
-        if (near) spot.label.setText('❗ APERTE E!');
+        if (near) spot.label.setText(this.scene.touch?.enabled ? '❗ FISGAR!' : '❗ APERTE E!');
       }
     }
   }

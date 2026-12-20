@@ -87,7 +87,7 @@ export class Camp {
     this.lastAutoReviveDay = Number(saved.lastAutoReviveDay) || 0;
     this.lastLocalReviveNight = Number(saved.lastLocalReviveNight) || 0;
     this.dailyBuffDay = Number(saved.dailyBuffDay) || 0;
-    // Nível de evolução da mochila: 1 = 12 espaços, 2 = 24 espaços, 3 = 36 espaços.
+    // O nível comprado permanece igual nas migrações de capacidade.
     this.inventoryLevel = Math.min(INVENTORY_MAX_LEVEL, Math.max(1, Number(saved.inventoryLevel) || 1));
     this.equipment = new EquipmentSystem({
       saved: saved.crafted ?? {},
@@ -867,7 +867,7 @@ export class Camp {
     return inventoryUpgradeCost(next);
   }
 
-  /** Evolui a mochila para o próximo nível (12 → 24 → 36), pagando do inventário/armazém/moedas. */
+  /** Evolui a mochila para o próximo nível (24 → 36 → 48), pagando do inventário/armazém/moedas. */
   upgradeInventory() {
     const nextLevel = this.inventoryLevel + 1;
     if (nextLevel > INVENTORY_MAX_LEVEL) {
@@ -878,7 +878,7 @@ export class Camp {
     this.inventoryLevel = nextLevel;
     // Aplica imediatamente ao inventário do jogador.
     if (this.scene?.inventory) {
-      this.scene.inventory.maxSlots = inventorySlotsForLevel(nextLevel);
+      this.scene.inventory.maxSlots = Math.max(this.scene.inventory.maxSlots, inventorySlotsForLevel(nextLevel));
     }
     this.refreshVisuals();
     return { ok: true, message: `Mochila evoluída para ${this.inventorySlots} espaços!`, level: this.inventoryLevel, slots: this.inventorySlots };

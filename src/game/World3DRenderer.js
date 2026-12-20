@@ -1963,6 +1963,10 @@ export class World3DRenderer {
       const isBoss = Boolean(isBossActor || actor.isBoss);
       const isElite = Boolean(actor.isElite);
       const rec = this.ensureMonsterRig(actor, rawKind, isElite, isBoss);
+      if (actor.titanId && !rec.enlarged) {
+        rec.rig.scale.multiplyScalar(1.55);
+        rec.enlarged = true;
+      }
 
       const vx = actor.body?.velocity?.x ?? ((actor.x - rec.lastX) / stepDt);
       const vz = actor.body?.velocity?.y ?? ((actor.y - rec.lastZ) / stepDt);
@@ -2057,6 +2061,11 @@ export class World3DRenderer {
       }
     };
 
+    for (const mark of scene.regionWorld?.bossFight?.telegraphs ?? []) {
+      this.placeVolumetricRing(mark.x, mark.y, mark.radius, {
+        color:mark.color, opacity:0.45 + 0.5 * (1 - mark.ms / mark.total)
+      });
+    }
     for (const enemy of scene.enemies ?? []) syncMonsterActor(enemy, false);
     if (scene.boss) syncMonsterActor(scene.boss, true);
 
@@ -2577,8 +2586,11 @@ export class World3DRenderer {
     if (!this.ready || !this.active || this.disposed) return;
     if (this.scene.worldMap?.isOpen) return;
 
+    const paused = this.scene.isUiPaused();
+    if (paused && timeMs > 0 && timeMs - this.lastMenuRender < 125) return;
+    this.lastMenuRender = paused ? timeMs : -Infinity;
     this.frameCount += 1;
-    if (this.qualityPreset === 'auto' && !document.hidden && !this.scene.isUiPaused() &&
+    if (this.qualityPreset === 'auto' && !document.hidden && !paused &&
         sampleFrameTime(this.performanceSample, delta)) this.resize();
     this.billboardLightTint ??= new THREE.Color(0xffffff);
     const player = this.scene.player;

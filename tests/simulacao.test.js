@@ -1184,11 +1184,13 @@ test('simulação: inventário — add respeita limite de slots e serialize faz 
   assert.ok(inv.add('wood', 500), 'add dentro do limite');
   assert.equal(inv.items.wood, 500, 'quantidade acumulada');
   assert.ok(inv.add('wood', 600), 'segundo add no mesmo slot');
-  assert.equal(inv.items.wood, 1100, 'acumula no slot (12×1000)');
-  assert.ok(!inv.add('stone', 12 * 1000 + 1), 'não cabe além da capacidade total');
+  assert.equal(inv.items.wood, 1100, 'acumula em duas pilhas');
+  assert.ok(!inv.add('stone', inv.totalCapacity + 1), 'não cabe além da capacidade total');
   const full = new Inventory();
-  for (const r of Object.keys(RESOURCE_TYPES).slice(0, 12)) full.add(r, 10);
-  assert.ok(!full.add('zzz-new-resource', 1) || full.usedSlots < 12, 'slot extra bloqueado quando cheio');
+  const types = Object.keys(RESOURCE_TYPES);
+  for (const r of types.slice(0, full.maxSlots)) full.add(r, 10);
+  assert.equal(full.usedSlots, full.maxSlots);
+  assert.equal(full.add(types[full.maxSlots], 1), false, 'slot extra bloqueado quando cheio');
   const data = inv.serialize();
   const inv2 = new Inventory();
   inv2.deserialize?.(data) ?? Object.assign(inv2.items, data.items ?? data);

@@ -76,11 +76,15 @@ export class CampIncidentSystem {
   }
 
   /** E perto do marcador: resolve o incidente. Devolve true se havia incidente por perto. */
+  nearby(player) {
+    const pos = this.state.active && this.markerPos();
+    return Boolean(pos && Math.hypot(pos.x-player.x, pos.y+50-player.y) <= RESOLVE_RANGE);
+  }
+
   interact(player) {
+    if (!this.nearby(player)) return false;
     const active = this.state.active;
-    if (!active) return false;
     const pos = this.markerPos();
-    if (!pos || Math.hypot(pos.x - player.x, (pos.y + 50) - player.y) > RESOLVE_RANGE) return false;
     const scene = this.scene;
     const def = CAMP_INCIDENTS_BY_ID[active.id];
     if (def.needsFood && (scene.inventory?.items?.food ?? 0) <= 0) {

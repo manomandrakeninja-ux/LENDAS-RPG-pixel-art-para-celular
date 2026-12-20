@@ -37,6 +37,13 @@ export class GameUI {
       this.scene.actionHeld = true;
       gather();
     };
+    this.releaseGather = () => {
+      this.scene.actionHeld = false;
+      this.gatherPointer = null;
+    };
+    const cancelGather = () => { if (document.hidden) this.releaseGather(); };
+    window.addEventListener('blur',this.releaseGather);
+    document.addEventListener('visibilitychange',cancelGather);
     const gatherRelease = event => {
       if (event.pointerId === this.gatherPointer) {
         this.scene.actionHeld = false;
@@ -49,6 +56,8 @@ export class GameUI {
     this.gatherAction.addEventListener('click', gatherClick);
     this.gatherAction.addEventListener('pointerleave', gatherRelease);
     this.scene.events.once('shutdown', () => {
+      window.removeEventListener('blur',this.releaseGather);
+      document.removeEventListener('visibilitychange',cancelGather);
       this.gatherAction.removeEventListener('pointerdown', gatherDown);
       this.gatherAction.removeEventListener('click', gatherClick);
       this.gatherAction.removeEventListener('pointerleave', gatherRelease);
@@ -334,6 +343,13 @@ export class GameUI {
     let unlockedAny = false;
     const parts = [];
     for (const entry of this.mobileSkillEls) {
+      const selected = activeState.skillAt(entry.index, level);
+      if (selected !== entry.skill) {
+        entry.skill = selected;
+        entry.btn.setAttribute('aria-label',selected.name);
+        entry.btn.querySelector('.mobile-skills__icon').textContent = selected.icon;
+      }
+      parts.push(selected.id);
       const unlocked = activeState.unlocked(entry.skill.id, level);
       if (unlocked) unlockedAny = true;
       const rem = unlocked ? activeState.remainingMs(entry.skill.id, now) : 0;
@@ -812,7 +828,7 @@ export class GameUI {
 
     this.warning.setVisible(Boolean(time.warningActive));
     if (time.warningActive) {
-      this.warning.setText(`A NOITE CHEGA EM ${time.secondsUntilNight ?? 0}s  •  N no acampamento para dormir`);
+      this.warning.setText(`A NOITE CHEGA EM ${time.secondsUntilNight ?? 0}s  •  ${this.scene.touch?.enabled ? "Casa • Dormir" : "N no acampamento para dormir"}`);
     }
 
     // Missões primeiro; depois cavernas, escadas, portos e baús do mundo grande.
@@ -822,8 +838,14 @@ export class GameUI {
       this.fighting = fighting;
       document.body.classList.toggle('in-battle', fighting);
     }
+    const free = hero && !nearestStructure && !nearestResource && !nearestBackpack;
+    const spot = free && this.scene.fishing?.nearest(hero);
+    const contextLabel = !free ? '' : this.scene.incidents?.nearby(hero) ? 'Socorrer'
+      : this.scene.waylights?.nearestUnlit(hero.x, hero.y) ? 'Acender farol'
+      : spot ? (spot.state === 'bite' ? 'Fisgar!' : spot.state === 'waiting' ? 'Aguarde' : 'Pescar') : '';
     const questTarget = this.scene.campaign?.nearestInteraction() ??
       (hero && this.scene.camp?.nearestPlazaNpc?.(hero.x, hero.y) ? { label: 'Conversar' } : null) ??
+      (contextLabel ? {label:contextLabel} : null) ??
       (hero ? this.scene.regionWorld?.nearestFeature(hero.x, hero.y) : null) ?? null;
     const mines = (resource) => Boolean(resource?.definition?.requiresPickaxe) || resource?.type === 'stone';
     let hint = 'WASD mover   •   M mapa   •   Clique / J atacar   •   Espaço esquivar   •   Q especial';
@@ -861,7 +883,7 @@ export class GameUI {
       setDomProp('compassHidden', this.cameraCompass, 'hidden', hideCompass);
     }
     const touchOn = Boolean(this.scene.touch?.enabled);
-    const modalOpen = this.buildingMenuOpen || Boolean(this.scene.worldMap?.isOpen);
+    const modalOpen = this.buildingMenuOpen || this.scene.isUiPaused();
     if (this.touchFury) {
       const furyReady = touchOn && !modalOpen && (player.shoutCharge ?? 0) >= 100 && (player.shoutCooldown ?? 0) <= 0;
       setDomProp('touchFuryHidden', this.touchFury, 'hidden', !furyReady);
@@ -875,7 +897,7 @@ export class GameUI {
       }
     }
     this.storeAllAvailable = storeAllAvailable;
-    const hideStoreAll = !storeAllAvailable || this.buildingMenuOpen ||
+    const hideStoreAll = !storeAllAvailable || modalOpen ||
       (Boolean(this.scene.touch?.enabled) && inventory.total === 0);
     setDomProp('storeHidden', this.storeAllAction, 'hidden', hideStoreAll);
     setDomProp('storeDisabled', this.storeAllAction, 'disabled', inventory.total === 0);

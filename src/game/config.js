@@ -1,18 +1,16 @@
 import { OVERWORLD, CAMP_POINT, VALLEY } from '../data/worldRegions.js';
 
 export const INVENTORY_CONFIG = Object.freeze({
-  maxSlots: 12,
+  maxSlots: 24,
   unitsPerSlot: 1000,
-  capacityVersion: 3,
+  capacityVersion: 4,
   fullMessage: 'Mochila cheia! Volte ao acampamento'
 });
 
-// Níveis de evolução da mochila: 12 → 24 → 36 espaços.
-// O nível 1 (12 slots) é o base e não custa nada.
 export const INVENTORY_LEVELS = Object.freeze([
-  { level: 1, slots: 12 },
-  { level: 2, slots: 24 },
-  { level: 3, slots: 36 }
+  { level: 1, slots: INVENTORY_CONFIG.maxSlots },
+  { level: 2, slots: 36 },
+  { level: 3, slots: 48 }
 ]);
 export const INVENTORY_MAX_LEVEL = INVENTORY_LEVELS.length;
 
@@ -20,6 +18,16 @@ export const INVENTORY_MAX_LEVEL = INVENTORY_LEVELS.length;
 export function inventorySlotsForLevel(level) {
   const entry = INVENTORY_LEVELS.find((l) => l.level === level);
   return entry ? entry.slots : INVENTORY_CONFIG.maxSlots;
+}
+
+// Saves v3 tinham 12, 24 ou 36 espaços. Converte antes de distribuir os itens.
+export function restoredSlots(saved = {}, level = 1) {
+  const version = Number(saved.capacityVersion) || 0;
+  const slots = Math.floor(Number(saved.maxSlots)) || INVENTORY_CONFIG.maxSlots;
+  const max = inventorySlotsForLevel(INVENTORY_MAX_LEVEL);
+  if (version >= INVENTORY_CONFIG.capacityVersion) return Math.min(max, Math.max(1, slots));
+  const previous = version === 3 && Number(saved.maxSlots) > 0 ? slots + 12 : 0;
+  return Math.min(max, Math.max(inventorySlotsForLevel(Number(level)), previous));
 }
 
 /** Custo para evoluir a mochila para o nível alvo (pago na Casa/armazém). */
@@ -33,8 +41,8 @@ export function inventoryUpgradeCost(targetLevel) {
 
 /** Descrição curta de cada nível, para mostrar na interface. */
 export function inventoryLevelDescription(level) {
-  const byLevel = { 1: 'Simples (12 espaços)', 2: 'Grande (24 espaços)', 3: 'Enorme (36 espaços)' };
-  return byLevel[level] ?? '';
+  const name = {1:'Simples', 2:'Grande', 3:'Enorme'}[level];
+  return name ? name + ' (' + inventorySlotsForLevel(level) + ' espaços)' : '';
 }
 
 // As dimensões do mapa excluem o subterrâneo.

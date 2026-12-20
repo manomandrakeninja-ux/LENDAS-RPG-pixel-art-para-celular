@@ -804,6 +804,13 @@ export class RegionWorld {
       const bedX = village.x + bedDx;
       const bedY = village.y + bedDy + 18;
       this.features.push({ type: 'bed', village, x: bedX, y: bedY, label: `DORMIR ATÉ AMANHECER • ${village.name}` });
+      const theme = VILLAGE_THEME_HOUSE[village.theme ?? village.region] ?? VILLAGE_THEME_HOUSE.vale;
+      village.houses.slice(1).forEach(([dx, dy], index) => {
+        const frame = theme[(index + 1) % theme.length];
+        const room = frame === 'tavern' ? 'tavern' : ['oasis-bazaar', 'bakery-herbalist'].includes(frame) ? 'market' : 'house';
+        const title = {house:'CASA', market:'LOJA', tavern:'TAVERNA'}[room];
+        this.features.push({type:'interior', room, x:village.x + dx, y:village.y + dy + 36, label:'ENTRAR • ' + title});
+      });
       // Pedra rúnica na praça do vilarejo: abençoa com +50% XP até o fim do dia (1x por dia).
       const runeX = village.x + 56;
       const runeY = village.y + 52;
@@ -947,6 +954,7 @@ export class RegionWorld {
     else if (feature.type === 'sign') this.readSign(feature.sign);
     else if (feature.type === 'villager') this.talkToVillager(feature.village);
     else if (feature.type === 'traveler') this.talkToTraveler(feature.traveler);
+    else if (feature.type === 'interior') this.scene.interiors.open(feature.room);
     else if (feature.type === 'bed') this.scene.sleepAtBed(feature.village);
     else if (feature.type === 'rune') this.scene.touchRuneStone(feature.village);
     else if (feature.type === 'structure') this.inspectStructure(feature.structure);
@@ -1446,11 +1454,23 @@ export class RegionWorld {
     if (fight.timer <= 0 && distance < 520) {
       const enraged = boss.health < boss.maxHealth * 0.5;
       fight.timer = enraged ? 2600 : 3800;
-      const count = boss.kind === 'dragon' || boss.kind === 'hydra' || boss.kind === 'abyssLord' ? 3 : enraged ? 2 : 1;
-      for (let index = 0; index < count; index += 1) {
-        const spread = index === 0 ? 0 : 70;
-        const angle = Math.random() * Math.PI * 2;
-        this.addTelegraph(player.x + Math.cos(angle) * spread, player.y + Math.sin(angle) * spread, boss);
+      if (boss.titanId === 'north') {
+        const width = enraged ? 2 : 1;
+        for (let i = -width; i <= width; i++) this.addTelegraph(player.x + 114 * i, player.y, boss);
+      } else if (boss.titanId === 'east') {
+        this.addTelegraph(player.x, player.y, boss);
+        const count = enraged ? 6 : 4;
+        for (let i = 0; i < count; i++) {
+          const angle = i * Math.PI * 2 / count;
+          this.addTelegraph(player.x + 168 * Math.cos(angle), player.y + 168 * Math.sin(angle), boss);
+        }
+      } else {
+        const count = ['dragon','hydra','abyssLord'].includes(boss.kind) ? 3 : enraged ? 2 : 1;
+        for (let index = 0; index < count; index++) {
+          const spread = index === 0 ? 0 : 70;
+          const angle = Math.random() * Math.PI * 2;
+          this.addTelegraph(player.x + Math.cos(angle) * spread, player.y + Math.sin(angle) * spread, boss);
+        }
       }
     }
     for (const mark of [...fight.telegraphs]) {
@@ -1468,7 +1488,7 @@ export class RegionWorld {
   }
 
   addTelegraph(x, y, boss) {
-    const colors = { dragon: 0xff6a1a, abyssLord: 0xc82a4a, frostGiant: 0x8ad8ff, hydra: 0x7ad84a, pharaoh: 0xe8c040, ghostCaptain: 0x8affe0, orcChief: 0xd8483a };
+    const colors = { yeti: 0x72deff, sandGolem: 0xffa437, dragon: 0xff6a1a, abyssLord: 0xc82a4a, frostGiant: 0x8ad8ff, hydra: 0x7ad84a, pharaoh: 0xe8c040, ghostCaptain: 0x8affe0, orcChief: 0xd8483a };
     const color = colors[boss.kind] ?? 0xff4a3a;
     const radius = 66;
     const ring = this.scene.add.circle(x, y, radius, color, 0.18).setStrokeStyle(2, color, 0.9).setDepth(y - 40);
@@ -1941,7 +1961,9 @@ export class RegionWorld {
       const prevX = traveler.sprite.x;
       const prevY = traveler.sprite.y;
       const quest = this.scene.frontier;
-      if (traveler === this.travelers[0] && ['fight','choice','captain','escort'].includes(quest?.phase)) {
+      if (traveler === this.travelers[1] && this.scene.life?.event === 'caravan' && !this.scene.life.done) {
+        traveler.t = 0.062;
+      } else if (traveler === this.travelers[0] && ['fight','choice','captain','escort'].includes(quest?.phase)) {
         traveler.t = quest.t;
         traveler.dir = -1;
       } else traveler.t += traveler.dir * (traveler.speed * seconds) / 2400;

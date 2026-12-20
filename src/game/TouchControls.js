@@ -222,6 +222,7 @@ export class TouchControls {
       button.style.transform = '';
     }
     this.scene.attackPointer = null;
+    this.scene.ui?.releaseGather?.();
     this.pressedPointers.clear();
     this.scene.player?.inputBuffer?.clear?.();
   }

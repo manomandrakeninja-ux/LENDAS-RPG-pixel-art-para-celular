@@ -25,7 +25,7 @@ function describe(type) {
 }
 
 /**
- * Painel lateral da mochila (tecla B ou botão no HUD). Mostra os 12 espaços,
+ * Painel lateral da mochila (tecla B ou botão no HUD). Mostra os espaços disponíveis,
  * deixa usar comida e poções com um clique e guardar tudo no acampamento.
  * O jogo continua rodando com o painel aberto.
  */
@@ -91,6 +91,7 @@ export class BackpackPanel {
       if (button.dataset.bag === 'store-all') this.scene.storeAllAtCamp();
       if (button.dataset.bag === 'upgrade') {
         const result = this.scene.camp?.upgradeInventory();
+        if (result?.ok) this.scene.save();
         this.scene.ui?.showMessage(result?.message ?? '');
       }
       this.lastKey = '';
@@ -191,7 +192,7 @@ export class BackpackPanel {
         </button>
       </div>`;
     } else if (camp) {
-      upgradeButton = '<div class="backpack-upgrade backpack-upgrade--max"><div class="backpack-upgrade__heading">MOCHILA NO MÁXIMO</div><div class="backpack-upgrade__details">36 espaços disponíveis</div></div>';
+      upgradeButton = '<div class="backpack-upgrade backpack-upgrade--max"><div class="backpack-upgrade__heading">MOCHILA NO MÁXIMO</div><div class="backpack-upgrade__details">' + inventory.maxSlots + ' espaços disponíveis</div></div>';
     }
     const gearButton = '<div class="backpack-panel__gear"><button type="button" data-bag="equipment">EQUIPAMENTO</button><small>Tecla V</small></div>';
     this.footer.innerHTML = (storeAll

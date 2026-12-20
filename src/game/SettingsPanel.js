@@ -263,11 +263,8 @@ export class SettingsPanel {
       }
     };
     this.stopDown = (event) => event.stopPropagation();
-    // pointerdown abre na hora (toque e mouse); o clique do teclado (Enter) também.
-    this.button.addEventListener('pointerdown', this.handleOpen);
-    this.button.addEventListener('click', (event) => {
-      if (event.detail === 0) this.handleOpen(event);
-    });
+    // O clique completa o gesto antes de exibir o fundo que fecha o painel.
+    this.button.addEventListener('click', this.handleOpen);
     for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
       this.button.addEventListener(type, this.stopDown);
       this.root.addEventListener(type, this.stopDown);

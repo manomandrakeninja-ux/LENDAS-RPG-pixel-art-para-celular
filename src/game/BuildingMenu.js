@@ -105,6 +105,11 @@ export class BuildingMenu {
       }
       const button = event.target.closest('button[data-action]');
       if (!button || button.disabled) return;
+      if (button.dataset.action === 'enter-room') {
+        this.close();
+        this.scene.interiors.open(button.dataset.arg);
+        return;
+      }
       if (this.handleMarketAction(button)) return;
       if (button.dataset.action === 'open') {
         this.open(button.dataset.arg);
@@ -277,7 +282,7 @@ export class BuildingMenu {
     `).join('');
     // Só troca o conteúdo quando algo mudou: redesenhar a cada meio segundo
     // trocava os botões no meio de um clique e o clique se perdia.
-    const html = this.renderContent();
+    const html = (this.scene.interiors?.entry(this.building) ?? '') + this.renderContent();
     if (html !== this.lastContentHtml || !this.content.firstChild) {
       const scrollTop = this.content.scrollTop;
       this.lastContentHtml = html;

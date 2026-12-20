@@ -24,7 +24,35 @@ export const ACTIVE_SKILLS = Object.freeze([
   })
 ]);
 
-export const ACTIVE_SKILLS_BY_ID = Object.freeze(Object.fromEntries(ACTIVE_SKILLS.map((s) => [s.id, s])));
+export const POWERS = Object.freeze([
+  {id:'chain', slot:0, key:'6', name:'Raio em Cadeia', icon:'⚡', unlockLevel:1, cooldownMs:5500,
+    stamina:18, damageMultiplier:1.35, radius:240, desc:'Salta entre até três inimigos próximos. Cada salto causa 20% menos dano.'},
+  {id:'nova', slot:1, key:'7', name:'Nova de Gelo', icon:'❄️', unlockLevel:2, cooldownMs:9000,
+    stamina:24, damageMultiplier:1.1, radius:145, desc:'Congela inimigos comuns por 1 s e reduz a velocidade em 55% por 3 s.'},
+  ...ACTIVE_SKILLS
+]);
+export const ACTIVE_SKILLS_BY_ID = Object.freeze(Object.fromEntries(POWERS.map(s => [s.id, s])));
+
+export function powerTargets(skill, player, enemies) {
+  const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+  const possible = enemies.filter(e => e?.active && !e.dead);
+  if (skill.id === 'nova') return possible.filter(e => distance(e,player)<=skill.radius);
+  const chain = [];
+  let from = player;
+  while (chain.length < 3) {
+    let best = null;
+    let reach = chain.length ? 155 : skill.radius;
+    for (const e of possible) {
+      if (chain.includes(e)) continue;
+      const d = distance(from,e);
+      if (d <= reach) { best=e; reach=d; }
+    }
+    if (!best) break;
+    chain.push(best);
+    from=best;
+  }
+  return chain;
+}
 
 /** Índice do slot (0-3) para o dígito '6'..'9', ou -1. */
 export function slotForDigit(digit) {
@@ -34,13 +62,28 @@ export function slotForDigit(digit) {
 }
 
 export class ActiveSkills {
-  constructor() {
+  constructor(saved) {
+    this.choices = ACTIVE_SKILLS.map(({slot}) => {
+      const id = saved?.choices?.[slot];
+      return ACTIVE_SKILLS_BY_ID[id]?.slot === slot ? id : null;
+    });
     // Cooldowns são transitórios: não persistem no save (sempre begin ready após carregar).
     this.cooldowns = {}; // id -> timestamp (ms do relógio do jogo) em que termina
   }
 
-  skillAt(slot) {
-    return ACTIVE_SKILLS[slot] ?? null;
+  skillAt(slot, level = Infinity) {
+    const chosen = ACTIVE_SKILLS_BY_ID[this.choices[slot]];
+    if (chosen && level >= chosen.unlockLevel) return chosen;
+    const base = ACTIVE_SKILLS[slot];
+    if (!base || level >= base.unlockLevel) return base ?? null;
+    return POWERS.find(skill => skill.slot === slot) ?? base;
+  }
+
+  equip(id, level) {
+    const skill = ACTIVE_SKILLS_BY_ID[id];
+    if (!skill || !this.unlocked(id,level)) return false;
+    this.choices[skill.slot] = id;
+    return true;
   }
 
   unlocked(id, level) {
@@ -69,9 +112,11 @@ export class ActiveSkills {
   cast(id, now) {
     const skill = ACTIVE_SKILLS_BY_ID[id];
     if (!skill) return false;
-    this.cooldowns[id] = now + skill.cooldownMs;
+    for (const power of POWERS) {
+      if (power.slot === skill.slot) this.cooldowns[power.id] = now + skill.cooldownMs;
+    }
     return true;
   }
 
-  serialize() { return {}; }
+  serialize() { return {choices:this.choices.slice()}; }
 }

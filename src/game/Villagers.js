@@ -232,7 +232,12 @@ export class VillagerManager {
           villager.talkMs = 12000 + Math.random() * 16000;
           if (near) {
             const news = {home:'Os mercadores do poente voltaram à feira!',watch:'Com os vigias aqui, os muros vão durar mais.',choice:'A família aguarda sua decisão na estrada oeste.'};
-            const line = news[this.scene.frontier?.phase];
+            const friend = this.scene.life?.people[villager.def.id];
+            if (friend?.job) {
+              this.say(villager, friend.job < this.scene.timeState.dayCount ? 'Tudo pronto! Pode buscar em Ofícios.' : 'Seu pedido fica pronto amanhã.');
+              continue;
+            }
+            const line = friend?.bond >= 3 ? 'É bom rever um amigo por aqui!' : news[this.scene.frontier?.phase];
             this.say(villager, line && Math.random()<0.4 ? line : Phaser.Utils.Array.GetRandom(villager.def.lines));
           }
         }
@@ -252,10 +257,12 @@ export class VillagerManager {
         const eating = hour === 12 || hour === 18;
         const post = isNight && !eating && villager.def.building !== 'wall' ? 'house'
           : eating ? 'campfire' : villager.def.building;
-        const offset = BUILDING_DEFS[post].position;
+        const job = this.scene.life?.people[villager.def.id]?.job;
+        const working = job === this.scene.timeState.dayCount && !isNight && !eating;
+        const offset = BUILDING_DEFS[working && villager.def.building === 'house' ? 'farm' : post].position;
         const angle = Math.random() * Math.PI;
         villager.target = {
-          x: this.center.x + offset.x + Math.cos(angle) * 68,
+          x: this.center.x + offset.x + Math.cos(angle) * (working ? 38 : 68),
           y: this.center.y + Math.min(offset.y + 30 + Math.sin(angle) * 36, this.scene.camp.defense.radius - 30)
         };
         villager.stuckMs = 0;
