@@ -877,7 +877,7 @@ export class GameUI {
       const definition = HARVEST_STRUCTURE_TYPES[nearestStructure.type];
       hint = `E  •  ${definition.requiresPickaxe ? 'Minerar' : 'Coletar'} ${definition.label}`;
     } else if (nearestResource) hint = `E  •  ${mines(nearestResource) ? 'Minerar' : 'Coletar'} ${RESOURCE_TYPES[nearestResource.type].label}`;
-    else if (nearestBackpack) hint = nearestBackpack.kind === 'chest' ? 'E  •  Abrir baú do monstro' : 'E  •  Recuperar mochila de morte';
+    else if (nearestBackpack) hint = nearestBackpack.kind === 'chest' ? 'E  •  Abrir baú' : 'E  •  Recuperar mochila de morte';
     else if (isNearCamp) {
       hint = time.isNight
         ? 'C  •  Abrir acampamento   |   F  •  Dormir / pular a noite   |   M  •  Mapa'

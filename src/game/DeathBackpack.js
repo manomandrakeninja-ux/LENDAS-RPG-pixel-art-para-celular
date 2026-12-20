@@ -1,5 +1,3 @@
-import Phaser from 'phaser';
-
 export class DeathBackpackManager {
   constructor(scene, savedBackpacks = []) {
     this.scene = scene;
@@ -10,16 +8,19 @@ export class DeathBackpackManager {
     }
   }
 
-  /** kind: 'backpack' (itens que não couberam) ou 'chest' (baú deixado por monstro especial). */
+  /** kind: 'backpack' (itens no chão) ou 'chest' (baú de monstro ou da estrada). */
   create(x, y, items, id = null, { kind = 'backpack', coins = 0, name = '' } = {}) {
-    const chest = kind === 'chest';
+    // Até a v1.15.1, baús da estrada eram salvos como mochilas com items.coins.
+    // Moedas vão para o saldo, mesmo quando não há espaços para materiais.
+    const { coins: legacyCoins, ...resources } = items;
+    const chest = kind === 'chest' || legacyCoins > 0;
     const backpack = {
       id: id ?? `death-bag-${this.nextId++}`,
       x: Math.round(x),
       y: Math.round(y),
-      items: { ...items },
+      items: resources,
       kind: chest ? 'chest' : 'backpack',
-      coins: Math.max(0, Math.floor(Number(coins) || 0)),
+      coins: Math.max(0, Math.floor(Number(coins) || Number(legacyCoins) || 0)),
       name: String(name || '')
     };
     if (id) {
@@ -28,7 +29,7 @@ export class DeathBackpackManager {
     }
 
     backpack.glow = this.scene.add.image(backpack.x, backpack.y - 8, 'vfx', 'spark-0')
-      .setBlendMode(Phaser.BlendModes.ADD)
+      .setBlendMode('ADD')
       .setAlpha(chest ? 0.5 : 0.26)
       .setDepth(backpack.y - 2);
     if (chest) {
@@ -51,7 +52,7 @@ export class DeathBackpackManager {
     let closest = null;
     let distance = range;
     for (const backpack of this.backpacks) {
-      const current = Phaser.Math.Distance.Between(x, y, backpack.x, backpack.y);
+      const current = Math.hypot(x - backpack.x, y - backpack.y);
       if (current < distance) {
         closest = backpack;
         distance = current;

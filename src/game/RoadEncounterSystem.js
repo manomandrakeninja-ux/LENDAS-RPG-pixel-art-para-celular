@@ -100,7 +100,9 @@ export class RoadEncounterSystem {
       }
       scene.effects?.spawnDamage(point.x, point.y - 30, '🤕', '#ffd0d0');
     } else if (def.id === 'guardedChest') {
-      scene.deathBackpacks?.create(point.x, point.y, { coins: reward.coins });
+      scene.deathBackpacks.create(point.x, point.y, {}, null, {
+        kind: 'chest', coins: reward.coins, name: 'Baú da estrada'
+      });
       const kinds = roadEnemyPool(region);
       for (let i = 0; i < reward.guardians; i += 1) {
         const kind = kinds[Math.floor(Math.random() * kinds.length)];

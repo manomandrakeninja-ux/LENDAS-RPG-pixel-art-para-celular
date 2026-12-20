@@ -3242,7 +3242,7 @@ export class GameScene extends Phaser.Scene {
         this.audio.playLootSparkle?.();
       }
       this.ui.showMessage(result.complete
-        ? `${isChest ? 'Baú do monstro aberto' : 'Recuperou a mochila de morte'} • ${gained}`
+        ? `${isChest ? 'Baú aberto' : 'Recuperou a mochila de morte'} • ${gained}`
         : `${INVENTORY_CONFIG.fullMessage}${gained ? ` • ${gained}` : ''}`);
       this.save();
       return;
