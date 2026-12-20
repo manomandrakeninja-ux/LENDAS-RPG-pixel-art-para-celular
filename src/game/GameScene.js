@@ -1,3 +1,4 @@
+import { strikeBonus, empoweredShot } from './Mastery.js';
 import { ValeWorld } from './ValeWorld.js';
 import { lifeState, updateLife, lifeKill, practice, STYLES } from './ValeLife.js';
 import { installWorldFilter } from './viewportFilter.js';
@@ -170,6 +171,7 @@ export class GameScene extends Phaser.Scene {
     VfxBurst.ensureVfxBurstAnims?.(this);
     const saveResult = loadSaveDetailed();
     const saved = migrateWorld(saveResult.data);
+    this.hasAdventure = Boolean(saved);
     // Avisa quando o save foi gravado pela última vez (só se havia save).
     if (saved?.savedAt) {
       const when = new Date(saved.savedAt);
@@ -270,7 +272,7 @@ export class GameScene extends Phaser.Scene {
       if (!arr.length) return null;
       const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
       const sorted = [...arr].sort((a, b) => a - b);
-      return { frames: arr.length, avgMs: +avg.toFixed(2), fps: +(1000 / avg).toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(2) };
+      return { slowFrames:arr.filter(ms=>ms>17).length, errors:this.updateErrorCount??0, frames: arr.length, avgMs: +avg.toFixed(2), fps: +(1000 / avg).toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(2) };
     };
     // Auto-save periódico (a cada 3 min) com aviso discreto no canto.
     this.autoSaveMs = 180000;
@@ -1061,10 +1063,12 @@ export class GameScene extends Phaser.Scene {
     try {
       this.updateFrame(time, delta);
     } catch (error) {
+      this.updateErrorCount=(this.updateErrorCount??0)+1;
       this.reportedUpdateErrors ??= new Set();
       const key = String(error?.stack ?? error);
       if (!this.reportedUpdateErrors.has(key)) {
-        this.reportedUpdateErrors.add(key);
+        if (this.reportedUpdateErrors.size<20) this.reportedUpdateErrors.add(key);
+        if(import.meta.env.DEV) this.ui?.showMessage('Falha de atualização • missão '+this.campaign?.state.currentMission?.number);
         console.error('[LENDAS] erro no update do jogo:', error);
       }
     }
@@ -1230,8 +1234,7 @@ export class GameScene extends Phaser.Scene {
     this.musicClock = (this.musicClock ?? 0) + delta;
     if (this.musicClock > 1500) {
       this.musicClock = 0;
-      const activeBoss = this.campaign?.nearestBoss?.() ?? (this.boss && !this.boss.dead &&
-        Phaser.Math.Distance.Between(this.boss.x, this.boss.y, this.player.x, this.player.y) < 420 ? this.boss : null);
+      const activeBoss = this.activeCombatBoss();
       const musicState = activeBoss || this.raid?.active || this.arena?.active
         ? 'boss'
         : this.nearestEnemy(240)
@@ -1240,11 +1243,15 @@ export class GameScene extends Phaser.Scene {
             ? 'village'
             : null;
       this.audio.setMusicState?.(musicState);
-      this.audio.playMusic(this.regionWorld?.regionOf?.(this.player.x, this.player.y) ?? 'vale');
+      const region=this.regionWorld?.regionOf?.(this.player.x,this.player.y)??'vale';
+      this.audio.playMusic(region);
+      const foe=activeBoss;
+      if(!paused) this.audio.score?.(musicState,region,this.timeState.isNight,!!foe && foe.health<foe.maxHealth*.5,
+        this.campaign?.state.currentMission?.number===159,this.time.now);
     }
     this.companions?.update(delta, paused);
     this.achievements?.update();
-    this.arena?.update(delta);
+    if (!paused) this.arena?.update(delta);
     // Sincroniza rotação suave da câmera, billboard 2D, profundidade 2.5D, cena 3D e culling espacial.
     this.cameraRig?.update(delta);
     this.world3d?.update(time, delta);
@@ -1259,18 +1266,21 @@ export class GameScene extends Phaser.Scene {
       this.lastUndergroundKey = null;
     }
 
-    const resource = this.world.nearbyResource(this.player.x, this.player.y);
-    const structureCandidate = this.harvestStructures.nearest(this.player.x, this.player.y);
-    const resourceDistance = resource
-      ? Phaser.Math.Distance.Between(this.player.x, this.player.y, resource.x, resource.y)
-      : Infinity;
-    const structureDistance = structureCandidate
-      ? Phaser.Math.Distance.Between(this.player.x, this.player.y, structureCandidate.x, structureCandidate.y)
-      : Infinity;
-    const nearestStructure = structureDistance <= resourceDistance ? structureCandidate : null;
+    // Só as indicações visuais usam esta amostra. O botão interagir sempre consulta o mundo atual.
+    const {x:px,y:py}=this.player;
+    const sample=this.hintSample;
+    if (!sample || time-sample.time>=85 || Math.abs(px-sample.x)+Math.abs(py-sample.y)>14 ||
+        sample.resource?.node?.active===false || sample.structure?.collected || sample.paused!==paused) {
+      const resource=this.world.nearbyResource(px,py);
+      const structure=this.harvestStructures.nearest(px,py);
+      const closer=structure && (!resource || Math.hypot(px-structure.x,py-structure.y)<=Math.hypot(px-resource.x,py-resource.y));
+      this.hintSample={x:px,y:py,time,paused,resource,structure:closer?structure:null,backpack:this.deathBackpacks.nearest(px,py)};
+      this.harvestStructures.updateHints(this.hintSample.structure);
+      this.deathBackpacks.updateHints(this.hintSample.backpack);
+      if (!paused && this.harvestStructures.discoverNear(px,py)) this.save();
+    }
+    const {resource,structure:nearestStructure,backpack}=this.hintSample;
     this.world.updateHint(nearestStructure || this.touch?.enabled ? null : resource, this.cameras.main.rotation || 0);
-    this.harvestStructures.updateHints(nearestStructure);
-    if (this.harvestStructures.discoverNear(this.player.x, this.player.y)) this.save();
     if (this.worldMap.isOpen) {
       this.touch.update({ hidden: true, nearCamp: false, campOpen: this.ui.campOpen });
       this.worldMapRefreshTimer = (this.worldMapRefreshTimer ?? 0) + delta;
@@ -1280,9 +1290,6 @@ export class GameScene extends Phaser.Scene {
       }
       return;
     }
-    const backpack = this.deathBackpacks.nearest(this.player.x, this.player.y);
-    this.deathBackpacks.updateHints(backpack);
-    const enemy = this.nearestEnemy(68);
     this.effects.updateAmbient(delta, {
       isNight: this.timeState.isNight,
       camera: this.cameras.main,
@@ -1297,6 +1304,7 @@ export class GameScene extends Phaser.Scene {
     });
     // A HUD do toque pode atualizar a 30 Hz sem limitar movimento nem combate.
     if (this.touch.enabled && paused === this.lastHudPaused && time - this.lastHudAt < 32) return;
+    const enemy = this.nearestEnemy(68);
     this.lastHudPaused = paused;
     this.lastHudAt = time;
     this.ui.update(this.player, this.inventory, this.progression, this.economy, this.camp, {
@@ -1315,7 +1323,8 @@ export class GameScene extends Phaser.Scene {
   /** Chefe ativo em combate mais próximo (caverna, campanha, arena ou Golem de Fogo destravado). */
   activeCombatBoss() {
     const rwBoss = this.regionWorld?.bossFight?.boss;
-    if (rwBoss?.active && !rwBoss.dead && rwBoss.health > 0) return rwBoss;
+    if (rwBoss?.active && !rwBoss.dead && rwBoss.health > 0 &&
+        Math.hypot(this.player.x-rwBoss.x,this.player.y-rwBoss.y)<=560) return rwBoss;
     const questBoss = this.campaign?.nearestBoss?.();
     if (questBoss?.active && !questBoss.dead && questBoss.health > 0) return questBoss;
     const arenaBoss = this.arena?.bosses?.find((b) => b?.active && !b.dead && b.health > 0);
@@ -1668,9 +1677,9 @@ export class GameScene extends Phaser.Scene {
       this.effects.spawnSlash(target.x, target.y - 12, -angle + 0.8, 2);
       this.audio.playTone?.(98, 0.18, 'triangle', 0.08);
       if (!target.isBoss && !target.isQuestBoss && !target.isRegionBoss) target.stun?.(240);
-      this.hitstop(45);
     }
     if (this.vale?.legendHit(target, charged, counter)) attack = Math.round(attack * 1.25);
+    attack = strikeBonus(this,target,attack,{charged,counter,finisher});
     const strike = resolveStrike(target, counter && this.life.trophies.east ? Math.round(attack * 1.2) : attack, { counter, finisher, element:this.camp.equipment.activeEnchant });
     if (counter) {
       this.player.counterUntil = -Infinity;
@@ -1691,6 +1700,11 @@ export class GameScene extends Phaser.Scene {
       this.audio.playTone?.(430, 0.12, 'sine', 0.06);
     }
     const killed = target.hit(hitAmount, angle);
+    if ((charged || counter) && !jewelCrit) {
+      this.hitstop(counter ? 55 : 36);
+      this.cameraRig?.punch?.(angle,counter ? 5 : 3,95);
+      this.audio.playTone(counter ? 660 : 134,.1,'triangle',.06);
+    }
     if (counter) equipEffect(this,'counter');
     if (finisher) {
       equipEffect(this,'combo');
@@ -1766,6 +1780,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   launchArrow(target, skillDamage = null, delay = 0) {
+    const arrowPower = empoweredShot(this,skillDamage ?? this.player.attack * .7);
     const arrow = this.add.rectangle(this.player.x, this.player.y - 8, 8, 2, 0xf3e3b0).setDepth(OVERLAY_DEPTH + 9000);
     arrow.skipBillboard = true;
     this.hudCamera?.ignore(arrow);
@@ -1781,7 +1796,7 @@ export class GameScene extends Phaser.Scene {
         arrow.destroy();
         if (!target.active || target.dead) return;
         // Skill Arco: +2% de dano de flecha por nível treinado.
-        const damage = Math.max(1, Math.round((skillDamage ?? this.player.attack * 0.7) * (this.skills?.archeryDamageMultiplier?.() ?? 1)));
+        const damage = Math.max(1, Math.round(arrowPower * (this.skills?.archeryDamageMultiplier?.() ?? 1)));
         if (skillDamage == null) this.grantSkillXp('archery', 6);
         this.damageEnemy(target, damage, { weapon: true });
       }
@@ -2965,6 +2980,7 @@ export class GameScene extends Phaser.Scene {
     if (!enemy || enemy.dead) return;
     enemy.dead = true;
     this.vale?.kill(enemy);
+    if (this.realm.path==='reaper') this.souls=Math.min(3,(this.souls||0)+1);
     this.training.hunt = true;
     frontierKill(this, enemy);
     lifeKill(this, enemy);
@@ -4081,7 +4097,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   save() {
-    if (!this.inventory || !this.player || !this.camp || this.skipSave) return;
+    if (!this.inventory || !this.player || !this.camp || this.skipSave || this.heroChoice?.isOpen) return;
     const saved = saveGame({
       mapRevision: MAP_REVISION,
       realm: this.realm,

@@ -4,6 +4,8 @@ import { ensureNpcAnims, npcSheetKey, npcIdleFrame, npcOriginY } from './npcArt.
 const inks = { k:'#251f30', b:'#694038', t:'#a55535', o:'#da8946', g:'#ffc05d', w:'#fff1c9',
   l:'#c4eb75', m:'#50985c', f:'#26625a', c:'#80edff', a:'#348acc', i:'#365387', r:'#b33947', p:'#be94ec' };
 const plates = {
+  beetle:['   k   k   ','  kkkkkkk  ','  kiic iik ',' kkaccaaakk',' kkaikciakk','k kacikak k',' kkackaikk ','k kkiaikk k','   kkkkk   '],
+  flask:['  kkkk  ','  kggk  ','  kwwk  ',' kkcckk ','kwccaack','kcaaaack','kaaiiack',' kiiiik ','  kkkk  '],
   doe:[
     '             kk   kk','             kbk ktkk','              kokotk','              kgggkk','             ktogkotkk','             kogggggwk','            ktogwwkkk',' k         ktoowwk',' kwkkkkkkkktoowwk',
     ' kwgogooogooowwk',' ktoooooooooowk',' kttttottttwwk',' kbttkwwwwktbk','  ktkkkkkkktk','  ktkkb  kbkk','  bk  b   b t','  tk  k   k tk','  kk  kk  k kk'],
@@ -30,7 +32,9 @@ const plates = {
 
 export function makeValeSprite(scene, id, x, y, size) {
   let obj;
-  if (plates[id]) {
+  if (id==='cart' && scene.textures.exists('site-cart')) {
+    obj=scene.add.image(x,y,'site-cart').setOrigin(.5,.86);
+  } else if (plates[id]) {
     const key = 'vale-'+id;
     if (!scene.textures.exists(key)) {
       const grid = plates[id];

@@ -656,7 +656,28 @@ export class AudioManager {
 
   // ---------- Low-Level Warm Web Audio Tone Helper (Preserved Public API) ----------
 
-  playTone(frequency, duration = 0.12, type = 'triangle', volume = 0.05, delay = 0) {
+  playMotif(notes,tempo=.23,volume=.032) {
+    if(!this.musicOn || this.muted || !this.bgmVolume || !this.context) return;
+    notes.forEach((note,i)=>this.playTone(note,tempo*1.9,'triangle',volume,i*tempo,true));
+  }
+
+  score(state,region,night,danger,homecoming,now) {
+    const motif=state==='boss'?(danger?'rage':'boss'):state==='combat'?'chase':
+      homecoming?'return':night?'night':state==='village'?'hearth':
+      ['brasa','canion','areia'].includes(region)?'south':['gelo','cristal','brumas'].includes(region)?'wind':'forest';
+    if((now<this.nextAccent && motif===this.lastAccent) || now<this.accentEnd) return;
+    const notes={
+      boss:[110,165,110,146.8],rage:[110,110,165,220,165,110],chase:[146.8,196,220],
+      return:[294,440,523,494,440,587],night:[294,440,523,494],hearth:[392,494,587,494],
+      wind:[587,880,784,587],forest:[294,392,440,392],south:[220,330,294,247]
+    };
+    this.playMotif(notes[motif],danger ? .15 : night ? .42 : .27,danger ? .044 : .024);
+    this.lastAccent=motif;
+    this.accentEnd=now+3200;
+    this.nextAccent=now+(danger?5300:state?13000:24000);
+  }
+
+  playTone(frequency, duration = 0.12, type = 'triangle', volume = 0.05, delay = 0, musical = false) {
     if (this.muted || this.volume <= 0 || !this.unlock()) return;
     const ctx = this.context;
     const start = ctx.currentTime + Math.max(0, delay);
@@ -672,7 +693,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + Math.max(0.02, duration));
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.sfxGain);
+    gain.connect(musical?this.bgmGain:this.sfxGain);
     osc.start(start);
     osc.stop(start + Math.max(0.03, duration) + 0.02);
   }

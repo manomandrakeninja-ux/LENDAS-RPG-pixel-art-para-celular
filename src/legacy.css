@@ -1,0 +1,84 @@
+/* Abertura e retratos */
+#splash .splash__shade {background:linear-gradient(#0f1726aa,transparent 43%,#100e120a 55%,#0d101ad9 92%,#0d101a)}
+#splash .crest {position:absolute;inset:max(6vh,env(safe-area-inset-top)) 0 auto;text-align:center;color:#ffecbb;text-shadow:0 2px 3px #150d05,0 3px 18px #1a1015;pointer-events:none;animation:crest 1.35s ease-out}
+.crest strong {display:block;font:900 clamp(44px,11vw,115px)/1.08 Georgia,serif;letter-spacing:.055em;color:#ffe4a3;text-shadow:0 3px #855024,0 5px #291914,0 6px 20px #261315}
+.crest small,.crest span {font:700 clamp(13px,2.2vw,19px)/1.55 Georgia,serif;letter-spacing:.1em}
+.crest span {font:700 11px/1.5 system-ui;letter-spacing:.28em}
+@keyframes crest {from {opacity:0;transform:translateY(-14px)}}
+#splash .splash__bottom {display:flex;flex-direction:column;align-items:center;gap:8px;bottom:max(4vh,env(safe-area-inset-bottom));pointer-events:auto}
+#splash .splash__bar {width:min(350px,90%)}
+#splash.splash--ready .splash__bar {display:none}
+#splash .splash__status {animation:none;padding:15px 24px;min-height:50px;color:#ffe8ad;background:linear-gradient(#9e442b,#6c2022);border:2px solid #efbf74;border-radius:5px;box-shadow:inset 0 0 0 3px #461d19,0 4px #301614,0 4px 18px #13080b80;cursor:pointer}
+#splash .splash__tip {background:none;border:0;padding:5px;font:600 15px/1.35 system-ui;text-shadow:0 1px 4px black;max-width:370px}
+.title-options {display:flex;gap:12px}
+#splash:not(.splash--ready) .title-options {visibility:hidden}
+.title-options button {min-height:40px;color:#ffe3b6;background:#141421ce;border:1px solid #bc9357;border-radius:5px;padding:6px 14px;font:600 14px system-ui;cursor:pointer}
+#splash button:hover {filter:brightness(1.2)}
+@media (orientation:portrait){ #splash .splash__art {object-position:27% center} }
+@media (max-height:490px){#splash .crest {top:4%}.crest strong{font-size:44px}.crest span,#splash .splash__version{display:none}#splash .splash__bottom {bottom:4%;gap:3px}#splash .splash__tip {font-size:13px}}
+#hero-choice .item-info__card {display:block;overflow:auto;max-height:94dvh;width:min(580px,95vw);padding:16px;background:linear-gradient(140deg,#30211c,#17161f);border:2px solid #ba8755;border-radius:10px}
+#hero-choice .item-info__header {padding:0 0 8px}
+#hero-choice .identity {font:600 15px/1.38 system-ui;color:#ffdfaa}
+.identity label {display:inline-grid;gap:4px;width:48%;margin-right:1%}
+#hero-choice :is(input,select) {width:100%;min-width:0;box-sizing:border-box;background:#16151c;color:#fff2d0;padding:8px;border:1px solid #97693d;border-radius:5px;font:500 16px/1.2 system-ui;min-height:44px;user-select:text;touch-action:auto}
+#hero-choice [role=status] {color:#c0e7d6;min-height:42px;margin:8px 0;font:500 14px/1.4 system-ui}
+#hero-choice .hero-choice__body {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px 0}
+#hero-choice .hero-choice__card {background:linear-gradient(#272733,#17242c);align-content:center;padding:6px 2px;min-width:0;border:1px solid #bb8c54;border-radius:5px;color:#ffebbf;font:700 12px/1.25 system-ui;cursor:pointer}
+#hero-choice .hero-choice__card:hover {background:#28503e}
+#hero-choice .hero-choice__card img {width:60px;height:68px;object-fit:contain}
+#hero-choice small {font:500 13px/1.4 system-ui;color:#d3baa2}
+@media(max-width:450px){#hero-choice .hero-choice__body{grid-template-columns:repeat(3,minmax(0,1fr))}#hero-choice .hero-choice__card{font-size:11px}}
+@media(max-height:490px){#hero-choice .item-info__card{padding:10px;width:min(730px,96vw)}#hero-choice .hero-choice__body{grid-template-columns:repeat(7,minmax(0,1fr))}#hero-choice .hero-choice__card img{height:44px;width:42px}#hero-choice .hero-choice__card{font-size:10px}#hero-choice [role=status]{min-height:20px}}
+@media(prefers-reduced-motion:reduce){#splash .crest,#splash .splash__art{animation:none}}
+
+#hero-choice .hero-choice__card {font-family:system-ui,sans-serif!important;border-width:6px!important;overflow-wrap:anywhere}
+#hero-choice .hero-choice__card span {font:700 11px/1.2 system-ui,sans-serif!important}
+#hero-choice .hero-choice__card img {width:min(58px,100%)}
+@media(max-height:490px){#hero-choice .hero-choice__card span{font-size:9px!important}}
+@media(max-width:360px){#hero-choice .hero-choice__card span{font-size:10px!important}}
+#mobile-skills.teach-lightning button:first-child {background:linear-gradient(#7a4b19,#42200e);box-shadow:inset 0 0 0 2px #ffcf67,0 0 14px #ffcc54}
+#mobile-skills.teach-lightning button:first-child .mobile-skills__icon {animation:flash-hint 1.4s infinite alternate}
+@keyframes flash-hint {to{transform:translateY(-2px) scale(1.25);filter:drop-shadow(0 0 3px gold)}}
+body.in-battle.is-touch .quest-toasts > :not(:last-child) {display:none}
+body.in-battle.is-touch .quest-tracker {opacity:.82}
+body.in-battle #mobile-skills .is-locked {opacity:.62}
+body.in-battle.is-touch #mobile-drawer:not(:has([aria-expanded=true])) {opacity:.62}
+#mobile-skills button.is-low-stamina .mobile-skills__name {color:#ffc271}
+.quest-journal .realm button:disabled {opacity:.68;cursor:default}
+.quest-journal .realm [role=status] {color:#ffb282}
+.quest-chapter:not([hidden]) .quest-chapter__art img {animation:chapter-reveal 8s ease-out both;transform-origin:50% 48%}
+.quest-chapter__art {overflow:hidden}
+@keyframes chapter-reveal {from{transform:scale(1.09);filter:brightness(.7)}to{transform:scale(1);filter:brightness(1)}}
+@media(prefers-reduced-motion:reduce){#mobile-skills .mobile-skills__icon,.quest-chapter .quest-chapter__art img{animation:none!important}}
+
+#splash .splash__tip {white-space:pre-line}
+@media(max-width:450px) {
+  #splash .title-options {gap:6px}
+  #splash .title-options button {padding:5px 8px;font-size:13px}
+  #hero-choice .identity label {display:flex;align-items:center;width:100%;margin:4px 0}
+  #hero-choice .identity :is(input,select) {width:calc(100% - 58px);margin-left:auto}
+  #hero-choice .hero-choice__card span {font-size:10px!important}
+}
+@media(max-width:359px) {
+  #splash .title-options button {font-size:12px;padding:4px 6px}
+  #hero-choice .hero-choice__body {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-height:490px) and (max-width:685px) {
+  #hero-choice .hero-choice__body {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-height:365px){
+  #splash .crest {top:2%}
+  #splash .crest strong {font-size:34px}
+  #splash .splash__tip {margin:0}
+  #splash .splash__status {min-height:44px;padding:9px 18px}
+}
+
+@media(max-width:430px) {
+  .quest-journal .quest-journal__header {grid-template-columns:1fr auto;gap:5px;padding:8px}
+  .quest-journal__header .pixel-icon,.quest-journal__header .quest-journal__kicker {display:none}
+  .quest-journal .quest-journal__header h2 {font-size:11px;letter-spacing:0}
+  .quest-journal .quest-journal__header .panel-close {min-width:78px;padding-inline:6px;font-size:10px}
+}
+@media (prefers-reduced-motion:reduce) {
+  #mobile-skills.teach-lightning button:first-child .mobile-skills__icon {animation:none}
+}

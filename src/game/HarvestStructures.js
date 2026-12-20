@@ -301,7 +301,8 @@ export class HarvestStructures {
     let changed = false;
     for (const structure of this.state.structures) {
       if (structure.discovered) continue;
-      if (Math.hypot(x - structure.x, y - structure.y) > radius) continue;
+      const dx=x-structure.x, dy=y-structure.y;
+      if (dx*dx+dy*dy>radius*radius) continue;
       structure.discovered = true;
       changed = true;
     }
@@ -328,7 +329,7 @@ export class HarvestStructures {
   updateHints(nearest) {
     for (const structure of this.state.structures) {
       if (!structure.hint) continue;
-      structure.hint.setVisible(structure === nearest && structure.node?.visible === true);
+      structure.hint.setVisible(!this.scene.touch?.enabled && structure === nearest && structure.node?.visible === true);
     }
   }
 
@@ -350,7 +351,7 @@ export class HarvestStructures {
     structure.collecting = false;
     structure.node?.clearTint();
     structure.node?.setAlpha(1);
-    structure.hint?.setVisible(true);
+    structure.hint?.setVisible(!this.scene.touch?.enabled);
   }
 
   collect(structure, onComplete = () => {}) {

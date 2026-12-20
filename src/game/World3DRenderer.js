@@ -1595,7 +1595,7 @@ export class World3DRenderer {
       const relic = scene.vale?.flags.blade;
       const weaponLook = relic && !tool ? 'sword' : stance?.handLook ?? anim?.weaponLook ?? null;
       const shieldLook = anim?.shieldLook ?? null;
-      const element = relic && !tool ? (relic===1?'fire':'frost') : anim?.weaponElement ?? null;
+      const element = relic && !tool ? (relic===1 || relic===3?'fire':relic===4?'lightning':'frost') : anim?.weaponElement ?? null;
       const inHand = Boolean(weaponLook && armed && !tool);
       const onBack = Boolean((anim?.weaponLook || relic) && !inHand);
 

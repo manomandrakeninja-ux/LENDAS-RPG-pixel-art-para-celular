@@ -1,3 +1,4 @@
+import { finale } from './Chronicle.js';
 import Phaser from 'phaser';
 import { BUILDING_ORDER } from '../data/buildings.js';
 import {
@@ -401,15 +402,21 @@ export class CampaignSystem {
     const result = this.state.turnIn(id, this.ctx);
     if (!result) return null;
     if (hasCost) this.scene.camp.pay(cost);
+    if (mission.number===155) this.state.flags.zenoFlask=true;
     this.applyRewards(result.rewards);
     const lore = mission.lore ? LORE[mission.lore] : null;
-    this.ui.showReward(this.scene.vale?.reward(mission) ?? mission, result.rewards, lore);
+    if ([96,97,98].includes(mission.number)) {
+      this.ui.toast(({96:'O cristal se partiu. Use gelo na Fúria!',97:'O Golem caiu. Proteja o núcleo!',98:'Núcleo estável. Conclua o ritual.'})[mission.number]+' +'+result.rewards.xp+' XP','gold');
+    } else if (mission.number!==99) {
+      this.ui.showReward(this.scene.vale?.reward(mission) ?? mission, result.rewards, lore);
+      if (mission.number===160) this.ui.afterReward=()=>finale(this.scene);
+    }
     const next = this.state.availableMissions()[0];
     // Etapas seguidas de uma mesma luta (fases do Golem) começam na hora.
     if (next?.autoAccept) this.state.accept(next.id);
-    else if (next) this.offerMission(next);
+    else if (next && mission.number!==99 && mission.chapter===next.chapter) this.offerMission(next);
     if (mission.chapter !== next?.chapter && next) {
-      const open = () => this.ui.showChapter(next.chapter);
+      const open = () => this.ui.showChapter(next.chapter,{onClose:()=>this.offerMission(next)});
       if (this.ui.reward?.hidden === false) this.ui.afterReward = open;
       else open();
     }
@@ -417,7 +424,7 @@ export class CampaignSystem {
     for (const [npcId, bond] of Object.entries(BONDS)) {
       if (bond.afterMission === id) this.ui.toast(`${NPCS[npcId].name} quer conversar com você.`, 'gold');
     }
-    if (mission.number === 99) this.showEnding();
+    if (mission.number === 99) this.showEnding(next);
     this.syncWorld();
     this.ui.refresh();
     this.scene.save();
@@ -517,13 +524,13 @@ export class CampaignSystem {
   }
 
   /** Final conforme a escolha da missão 95 (fica salvo nos Registros). */
-  showEnding() {
+  showEnding(next) {
     const key = ['destroy', 'free'].includes(this.state.choice) ? this.state.choice : 'restore';
     const ending = ENDINGS[key];
     this.state.addLore(ending.lore);
     this.ui.showChapter(10, {
-      title: ending.title, kicker: key === 'free' ? 'Final secreto' : 'Fim da campanha', text: LORE[ending.lore].text, image: ending.image ?? 'final',
-      onClose: () => this.ui.dialogue('aurelian', AURELIAN_FINAL_WORDS[key], [{ label: 'CONTINUAR', action: () => {} }])
+      title: ending.title, kicker: key === 'free' ? 'Fim do primeiro arco • Segredo' : 'Fim do primeiro arco', text: LORE[ending.lore].text, image: ending.image ?? 'final',
+      onClose: () => this.ui.dialogue('aurelian', AURELIAN_FINAL_WORDS[key], [{ label: 'VOLTAR À VILA', action: () => { if (next) this.offerMission(next); } }])
     });
   }
 

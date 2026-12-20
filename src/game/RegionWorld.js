@@ -1072,13 +1072,21 @@ export class RegionWorld {
 
   /** Viajante na estrada: 1 presente grátis por dia; depois abre a lojinha itinerante. */
   talkToTraveler(tr) {
-    const s=this.scene, {name,role,line,gift,id}=tr;
+    const s=this.scene, {name,role,gift,id}=tr;
+    const f=s.campaign.state.flags, bond=f['friend_'+id]||0;
+    const bakery=name==='Mel' && f.bread==='family';
+    const song=name==='Tomé' && (f.ending || f.spared);
+    const line=bakery?'Meus irmãos acordaram antes do sol. O segundo pão é deles.':
+      song==='watch'?'Uma marcha para quem fica de vigia.':song==='village'?'Esta é a dança das cem janelas.':
+      song?'Escute. É assim que a matilha responde ao sino.':
+      (bond>=3?'Guardei o melhor para você. ':bond?'Que bom te ver de novo! ':'')+tr.line;
     tr.stopMs=4800;
     tr.activity='conversando';
     const key=id+':'+s.timeState.dayCount;
     const shop=()=>this.openShop('viajante',name+' • '+line);
     if (this.travelerGifts.has(key)) return shop();
-    const amount={coins:8,stamina:40,fury:20,torch:1,food:1}[gift] ?? 2;
+    const amount=({coins:8,stamina:40,fury:20,torch:1,food:1}[gift] ?? 2)+(bakery?1:0)+
+      (bond>=2?({coins:5,stamina:15,fury:10}[gift]??1):0);
     const reward={coins:'moedas',stamina:'de vigor',fury:'de fúria'}[gift] ?? RESOURCE_TYPES[gift].label;
     const receive=()=>{
       if (this.travelerGifts.has(key)) return;
@@ -1090,10 +1098,11 @@ export class RegionWorld {
         if (gain<=0) return s.ui.showMessage('Barra cheia! Volte depois.');
         s.player[stat]+=gain;
         s.effects.spawnElementalBurst(s.player.x,s.player.y-8,'holy');
-        if (gift==='fury') [330,392,494,659].forEach((note,i)=>s.audio.playTone(note,.25,'triangle',.05,i*.14));
+        if (gift==='fury') (song==='watch'?[220,330,440,330,440]:song==='village'?[392,494,587,784,587]:song?[294,440,392,294]:[330,392,494,659]).forEach((note,i)=>s.audio.playTone(note,.25,'triangle',.05,i*.14));
       } else if (!s.inventory.add(gift,amount)) return s.ui.showMessage('Libere espaço e volte para receber.');
       this.travelerGifts.add(key);
-      s.ui.showMessage(name+' • +'+Math.round(gain)+' '+reward);
+      f['friend_'+id]=Math.min(3,bond+1);
+      s.ui.showMessage(name+' • +'+Math.round(gain)+' '+reward+' · amizade '+f['friend_'+id]+'/3');
       s.audio.playCollect();
       s.save();
     };
@@ -1458,9 +1467,16 @@ export class RegionWorld {
       this.endBossFight();
       return;
     }
-    if (bar) bar.querySelector('[data-boss-fill]').style.width = `${Math.max(0, (boss.health / boss.maxHealth) * 100)}%`;
     const player = this.scene.player;
     const distance = Phaser.Math.Distance.Between(player.x, player.y, boss.x, boss.y);
+    if (bar) {
+      const hidden=distance>560;
+      if (bar.hidden!==hidden) bar.hidden=hidden;
+      if (!hidden && fight.lastHealth!==boss.health) {
+        bar.querySelector('[data-boss-fill]').style.width = Math.max(0,boss.health/boss.maxHealth*100)+'%';
+        fight.lastHealth=boss.health;
+      }
+    }
     fight.timer -= delta;
     // Golpe especial: marca círculos no chão; quem estiver dentro quando explodirem leva dano.
     if (fight.timer <= 0 && distance < 520) {

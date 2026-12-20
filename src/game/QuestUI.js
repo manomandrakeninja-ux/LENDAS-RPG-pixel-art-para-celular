@@ -1,3 +1,4 @@
+import { legacyPanel, useLegacy } from './Mastery.js';
 import { ROUTES } from '../data/valeRoutes.js';
 import { POWERS } from '../data/activeSkills.js';
 import { lifeAction, renderLife } from './ValeLife.js';
@@ -230,10 +231,16 @@ export class QuestUI {
     if (vale && (alternate || vale.secrets.track())) {
       const target = this.campaign.trackedTarget();
       const secret = vale.secrets.track();
-      const action = secret ? secret.name : vale.trials.running ? target?.name || alt.hint : alt.hint;
-      const route = target && target.distance>70 ? target.direction+' • '+target.steps+' passos' : touch ? 'Toque no botão de ação' : interact;
-      this.tracker.innerHTML = '<p class="quest-tracker__kicker">'+(secret?'Mapa da Lua':'Capítulo '+tracked.chapter)+'</p>'+
-        '<h3>'+escapeHtml(secret?'Véu da Lua':alt.title)+'</h3><p class="quest-short">'+escapeHtml(target?.distance>75 ? route+' · '+action : action)+'</p>'+
+      const cave=this.scene.regionWorld?.underground;
+      const inAbyss=cave?.cave==='abismo-brasa';
+      const stairs=alt?.floor!=null && (!inAbyss || cave.floor!==alt.floor);
+      const defending=!secret && vale.trials.running && alt.kind==='protect';
+      const action = defending ? (vale.trials.cart?'Defenda a carroça':alt.number===156?'Defenda o altar':'Defenda a bandeira') : secret ? secret.name : first && !touch ? 'Acenda a fogueira com Raio' : stairs ? (target?.name||'Abismo')+' → andar '+(alt.floor+1)
+        : vale.trials.running ? target?.name || alt.hint : alt.hint;
+      const route = defending ? 'Inimigos restantes • '+vale.trials.guards.filter(e=>e.active && !e.dead).length :
+        target && target.distance>70 ? target.direction+' • '+target.steps+' passos' : touch ? 'Toque no botão de ação' : interact;
+      this.tracker.innerHTML = '<p class="quest-tracker__kicker">'+(secret?'Mapa da Lua':inAbyss?'Abismo • andar '+(cave.floor+1)+'/4':'Capítulo '+tracked.chapter)+'</p>'+
+        '<h3>'+escapeHtml(secret?'Véu da Lua':alt.title)+'</h3><p class="quest-short">'+escapeHtml(defending ? route : target?.distance>75 ? route+' · '+action : action)+'</p>'+
         '<p class="quest-tracker__route">'+escapeHtml(action+' · '+route)+'</p>';
       return;
     }
@@ -314,11 +321,11 @@ export class QuestUI {
     const sideGroups = this.sideQuests.listByStatus(sideCtx);
     const villageBadge = sideGroups.ready.length > 0 ? ' ?' : sideGroups.available.length > 0 ? ' !' : '';
     const tabs = [
-      ['campaign', 'Campanha'], ['powers', 'Poderes'], ['classes', 'Classes'], ['vale', 'Vale Vivo'],
+      ['campaign', 'Campanha'], ['powers', 'Poderes'], ['classes', 'Classes'], ['legacy','Legado'], ['vale', 'Vale Vivo'],
       ['realm', 'Reino'],
       ['training', this.scene.training?.claimed ? 'Guia' : 'Guia ' + trainingList(this.scene).filter(([done])=>done).length + '/6'],
       ['frontier', 'Fronteira'],
-      ['life', 'Vale'], ['workshop', 'Ofícios'],
+      ['life', 'Eventos'], ['workshop', 'Ofícios'],
       ['village', `Vila${villageBadge}`],
       ['daily', 'Diárias'],
       ['discoveries', 'Descobertas'],
@@ -328,6 +335,7 @@ export class QuestUI {
     let body = '';
     if (this.tab === 'campaign') body = this.renderCampaign(current);
     else if (this.tab === 'life' || this.tab === 'workshop') body = renderLife(this.scene, this.tab === 'workshop');
+    else if (this.tab === 'legacy') body = legacyPanel(this.scene);
     else if (this.tab === 'vale') body = this.scene.vale.panel();
     else if (this.tab === 'classes') body = `<div class="realm">${renderClasses(this.scene)}</div>`;
     else if (this.tab === 'powers') body = this.renderPowers();
@@ -580,6 +588,7 @@ export class QuestUI {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
     const data = button.dataset;
+    if (data.legacy) return useLegacy(this,data.legacy);
     if (data.vale) {
       this.scene.vale.command(data.vale);
       this.renderJournal();

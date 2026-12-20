@@ -410,6 +410,7 @@ export class Player extends Phaser.GameObjects.Container {
       this.shieldBlocker.openParryWindow(now + COMBAT_CONFIG.dodgeDurationMs, SHIELD_BLOCK.parryWindowMs);
     }
     // Rastro visual da esquiva (2 fantasmas defasados + risco de vento) + compressão elástica breve.
+    if (this.scene.realm?.path==='archer') this.scene.aimUntil=now+2000;
     const dodgeAngle = Math.atan2(this.dodgeY, this.dodgeX);
     impactRecoil(this.scene, this.sprite, { scaleX: 1.12, scaleY: 0.9, durationMs: 110 });
     this.scene.effects?.spawnDodgeGhost?.(this.x, this.y, dodgeAngle);

@@ -6,6 +6,7 @@ import { makeValeSprite } from './ValeArt.js';
 import { ValeTrials } from './ValeTrials.js';
 import { ValeBoss } from './ValeBoss.js';
 import { ValeSecrets, LEGENDS } from './ValeSecrets.js';
+import { WildTrails } from './WildTrails.js';
 import { ValeVillage } from './ValeVillage.js';
 
 const actionFor = Object.fromEntries(Object.entries(ELEMENTS).map(([name, [,id]])=>[id,name]));
@@ -13,6 +14,7 @@ export class ValeWorld {
   constructor(scene) {
     this.s=scene;
     this.flags=scene.campaign.state.flags;
+    if (scene.campaign.state.stateOf?.('m097')==='done') this.flags.trophy_golem=true;
     this.sprites=new Map();
     this.t=0;
     this.frame=0;
@@ -20,6 +22,7 @@ export class ValeWorld {
     this.boss=new ValeBoss(this);
     this.secrets=new ValeSecrets(this);
     this.village=new ValeVillage(this);
+    this.trails=new WildTrails(this);
     this.sync();
   }
 
@@ -115,9 +118,16 @@ export class ValeWorld {
     this.sync();
     if (this.dark) this.draw('logs','embers',this.s.camp.x,this.s.camp.y+21,20);
     this.trials.tick(delta);
+    const found=this.discovery;
+    if (found && found.until>this.t) {
+      this.draw('evidence',found.number===4?'flask':'briar',found.x+22,found.y,24);
+      this.draw('witness',found.number===4?'vigia':'pipo',found.x+45,found.y+19,48);
+    }
     this.secrets.tick();
     this.boss.tick(delta);
+    this.boss.heat(delta);
     this.village.tick(delta);
+    this.trails.tick(delta);
     const s=this.s;
     if (s.boss && !s.boss.dead && !s.boss.locked && this.dist(s.boss)<220) {
       if (s.boss.brittleUntil>s.time.now) this.draw('broken','shard',s.boss.x,s.boss.y-82,28);
@@ -194,6 +204,10 @@ export class ValeWorld {
   }
 
   offerText(m) {
+    if (m.number===30 && this.flags.bread) return this.flags.bread==='patrol'?'A patrulha tomou posição. Os arqueiros vão ferir os seis saqueadores. Cubra o portão!':'Mel traz a fornada dos irmãos para socorrer os feridos. Derrote os seis saqueadores!';
+    if (m.number===74 && this.flags.betray) return this.flags.betray==='truth' ? 'Lia testemunhará por você diante do Norte. Leve a carta e peça uma aliança.' : 'Bram cruzou as montanhas em segredo. Encontre os chefes do Norte e peça uma aliança.';
+    if (m.number===11) return 'Mel prometeu pão às famílias. Melhore a Fazenda para o nível 2 e prepare a terra antes que os saqueadores cheguem.';
+    if (m.number===12) return 'Plante cinco sementes de trigo. Se ouvir asas no celeiro, fique de olho nos sacos de grãos.';
     if (m.number===10 && this.flags.pup==='free') return 'O filhote correu para o covil. Enfrente o Lobo Cinzento. Quando ele uivar, aproxime-se e use LIBERTAR para soltar o ferro que o fere.';
     const r=ROUTES[m.number];
     return r && !this.flags['classic'+m.number] ? r.title+' — '+r.hint+' Você também pode seguir o pedido original no Diário.' : m.title+' — '+m.description+(m.intro ? ' '+m.intro : '');
@@ -201,10 +215,15 @@ export class ValeWorld {
 
   reward(m) {
     const f=this.flags, r=ROUTES[m.number];
+    if (m.number===155 && !f.valeRoute155) return {...m,outro:'Zeno reservou o melhor frasco da caravana. Se a sua vida cair abaixo de 45% diante do Senhor do Abismo, ele recuperará 35%.'};
+    if (m.number===100) return {...m,outro:'Tobias prega a última tábua. Na madeira, um mapa de sal desenha o caminho para o brejo. Uma canoa vazia espera no cais.'};
     if (m.number===10 && f.spared) return {...m,title:'A trégua da matilha',outro:'Bram baixou a lança. “Você viu a ferida antes de ver a fera.” Uma trilha ao sul do portão leva direto ao covil.'};
+    if (m.number===157 && f.heroName) return {...m,outro:'“'+f.heroName+'.” Por trás do véu, o Senhor do Abismo pronuncia seu nome com a voz de Bram.'};
+    if (m.number===159) return {...m,outro:f.betray==='truth'?'Bram tira o avental de Lia, limpa as mãos e abraça você. “Faltava só você.”':f.betray==='silence'?'Bram deixa o portão pela primeira vez em semanas. “Hoje ninguém vai jantar sozinho.”':'Bram separou um lugar para você junto à fogueira.'};
     if (m.number===158) return {...m,outro:'O trono desaba. Onde antes se ouviam gritos, ouve-se a voz de Bram chamando você para jantar.'};
     if (!f['valeRoute'+m.number] || !r) return m;
     let outro=r.text;
+    if (r.kind==='bread') outro=f.bread==='family'?'Os irmãos agora assam pão com Mel. Encontre-a na praça para dividir a fornada.':'O vigia divide o pão com a patrulha. O portão terá reforços e uma reserva de fúria.';
     if (r.kind==='riddle') outro='A fechadura gira. A resposta era '+r.answers[r.correct].toLowerCase()+'.';
     if (r.kind==='pup') outro=f.pup==='free'?'O filhote corre para a mata. Quando o lobo uivar, aproxime-se para soltar a armadilha.':'A guarda tomou posição. A muralha recebe 25% menos dano e o vigia protege a praça.';
     if (r.kind==='betray') outro=f.betray==='truth'?'Bram perdeu o posto. Lia abriu a enfermaria para todos.':'Bram guardará seu segredo e fará a vigília no portão.';

@@ -1,3 +1,4 @@
+import { relics } from './Mastery.js';
 import { CAMP_POINT as C } from '../data/worldRegions.js';
 
 const spot=(dx,dy)=>({x:C.x+dx,y:C.y+dy});
@@ -91,9 +92,16 @@ export class ValeVillage {
 
   tick(dt) {
     const v=this.v, s=v.s, f=v.flags, t=v.t;
+    if (f.zenoFlask && s.regionWorld.underground?.cave==='abismo-brasa') {
+      v.draw('flask','flask',s.player.x+17,s.player.y-11+Math.sin(t*4)*3,19);
+    }
     if (f.blade) {
-      const p=s.player, look=f.blade===1?'blade':'shard';
+      const p=s.player, relic=relics[f.blade-3], look=relic?.[4] ?? (f.blade===1?'blade':'shard');
       const blade=v.draw('legend',look,p.x-14,p.y-8+Math.sin(t*4)*2,29);
+      if (relic && blade) {
+        blade.setTint(relic[5]);
+        blade.setRotation(.18*Math.sin(t*3));
+      }
       blade?.setDepth(Math.round(p.y)+20);
     }
     if (this.pack.length && (!s.timeState.isNight || s.regionWorld.underground || f.spared || v.dist(meadow)>820)) {
@@ -102,6 +110,31 @@ export class ValeVillage {
     }
     if (s.regionWorld.underground || v.dist(C)>1660) return;
     this.wildlife(dt);
+    if (f.bread && s.campaign.state.tracked==='m030' && t>=(this.aidAt||0)) {
+      this.aidAt=t+1;
+      const foes=s.enemies.filter(e=>e.active && !e.dead && e.questTag==='saqueador');
+      if (f.bread==='patrol') {
+        for(const e of foes) if(!e.supportHit) {
+          e.supportHit=true;
+          e.health=Math.max(1,e.health-Math.round(e.maxHealth*.2));
+          s.effects.spawnDamage(e.x,e.y-24,'PATRULHA','#ffd685');
+        }
+      } else if(foes.length && s.player.health>0 && s.player.health<s.player.maxHealth*.6 && !f.bakersAid) {
+        f.bakersAid=true;
+        s.player.heal(Math.round(s.player.maxHealth*.35));
+        s.ui.showMessage('A fornada dos irmãos recuperou 35% da sua vida.');
+        s.save();
+      }
+    }
+    if (f.pup==='free' && !f.spared && !f.trophy_loboCinzento) {
+      const at=spot(250,390);
+      const k=Math.min(1,(t-(this.freedAt??=t))/4);
+      v.draw('loose','wolfpup',at.x+(den.x-at.x)*k,at.y+(den.y-at.y)*k+Math.sin(12*t)*2,32);
+    }
+    if(f.spared) {
+      v.draw('wolfFamily','wolfpup',den.x+52,den.y-21,51);
+      v.draw('wolfYoung','wolfpup',den.x+74+Math.sin(t*2)*18,den.y+Math.sin(t*6)*3,26);
+    }
     const day=s.timeState.dayCount;
     if (f.spared) {
       const dest=v.dist(gate)<v.dist(den)?den:gate;
@@ -113,12 +146,18 @@ export class ValeVillage {
       },35);
     }
     if (v.dist(C)>950) return;
-    if (f.pup==='gate' || f.betray==='silence' || f.ending==='watch') {
+    if (f.pup==='gate' || f.bread==='patrol' || f.betray==='silence' || f.ending==='watch') {
       v.draw('watcher','capitao',gate.x-37,gate.y,58);
       v.draw('brace','bars',gate.x-80,gate.y,45);
       v.draw('brace2','bars',gate.x+80,gate.y,45);
       v.offer(gate,83,'Vigia',()=>{
         s.player.stamina=100;
+        if (f.bread==='patrol' && f.watchDay!==day && s.player.shoutCharge<100) {
+          f.watchDay=day;
+          s.player.addShoutCharge(25);
+          s.save();
+          return s.ui.showMessage('Pão da patrulha • vigor restaurado e até +25 de fúria.');
+        }
         s.ui.showMessage('Vigia • vigor restaurado para a patrulha.');
       });
     }
@@ -130,6 +169,13 @@ export class ValeVillage {
         s.player.heal(s.player.maxHealth);
         s.save();
       });
+    }
+    if (f.bread==='family' && !s.timeState.isNight) {
+      v.draw('bakers','pipo',C.x-123+Math.sin(t*.7)*42,C.y+87+Math.sin(t*5)*2,40);
+    }
+    if (f.ending==='watch') {
+      v.draw('patrol','vigia',gate.x+Math.sin(t*.48)*134,gate.y+32,54);
+      v.draw('beacon','sigil',gate.x+77,gate.y-36+Math.sin(t*3)*3,27);
     }
     const fest=f.ending==='village' || (day%3===0 && s.timeState.isNight);
     if (fest) {

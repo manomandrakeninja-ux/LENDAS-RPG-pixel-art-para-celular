@@ -16,6 +16,35 @@ export function lordSafe(radius, phase) {
 export class ValeBoss {
   constructor(world) { this.world = world; }
 
+  heat(delta) {
+    const v=this.world, s=v.s, b=s.boss, p=s.player;
+    if(!b?.enraged || b.dead || b.locked || b.brittleUntil>s.time.now || v.dist(b)>325) {
+      this.vent=null;
+      this.heatDelay=2400;
+      return;
+    }
+    this.heatDelay=(this.heatDelay??2400)-Math.min(delta,100);
+    if(this.heatDelay>0) return;
+    if(!this.vent) {
+      this.vent={x:p.x,y:p.y,ms:1800};
+      s.audio.playTone(130,.5,'triangle',.08);
+      s.ui.showMessage('Erupção! Saia das marcas ou resfrie o Golem.');
+    }
+    const spot=this.vent;
+    spot.ms-=Math.min(delta,100);
+    for(let i=0;i<8;i++) {
+      const a=i*Math.PI/4;
+      v.draw('vent'+i,'warning',spot.x+62*Math.cos(a),spot.y+62*Math.sin(a),18);
+    }
+    v.draw('heat','embers',spot.x,spot.y+Math.sin(v.t*12)*4,24);
+    if(spot.ms>0) return;
+    s.effects.spawnElementalBurst(spot.x,spot.y,'fire',{strong:true});
+    if(v.dist(spot)<62) p.damage(b.damage,b);
+    else s.effects.spawnDamage(p.x,p.y-30,'A SALVO','#aaffe9');
+    this.vent=null;
+    this.heatDelay=6200;
+  }
+
   tick(delta) {
     const v = this.world, s = v.s, p = s.player;
     const b = s.regionWorld.bossFight?.boss ?? s.campaign.nearestBoss() ?? s.arena?.bosses?.find(e=>e.active && !e.dead);
@@ -34,6 +63,12 @@ export class ValeBoss {
     }
     const center = this.center;
     const low = b.health <= b.maxHealth * 0.5;
+    if (kind==='abyssLord' && !b.isArenaBoss && v.flags?.zenoFlask && p.health<p.maxHealth*.45 && p.health>0) {
+      v.flags.zenoFlask=false;
+      p.heal(Math.round(p.maxHealth*.35));
+      s.ui.showMessage('O frasco de Zeno recuperou 35% da vida máxima.');
+      s.save();
+    }
     this.timer -= delta;
     if (kind === 'wolf') {
       if (!this.pack && low) {
@@ -97,6 +132,8 @@ export class ValeBoss {
         v.draw('ring'+i+'-'+radius,'shard',center.x+radius*Math.cos(angle),center.y+radius*Math.sin(angle),17);
       }
       danger = !lordSafe(v.dist(center),c.phase);
+      const a=Math.atan2(p.y-center.y,p.x-center.x), safe=[30,151,110][c.phase];
+      v.draw('refuge','sigil',center.x+safe*Math.cos(a),center.y+safe*Math.sin(a),25);
     } else if (kind === 'banditBoss') {
       for (let i=-1;i<=1;i++) {
         const mark = {x:c.x+(this.round%2?0:i*52), y:c.y+(this.round%2?i*52:0)};
@@ -117,7 +154,10 @@ export class ValeBoss {
       }
     }
     if (hit) {
-      if (danger) p.damage(b.damage*1.25,b);
+      if (danger) {
+        p.damage(b.damage*1.25,b);
+        if(kind==='abyssLord') s.ui.showMessage(['Proteja-se no centro do círculo.','Corra para fora do círculo.','A faixa entre os anéis é segura.'][c.phase]);
+      }
       else if (kind !== 'banditBoss') s.effects.spawnDamage(p.x,p.y-27,'A SALVO','#aaffe9');
       this.timer = low ? 2250 : 3250;
       this.cast = null;

@@ -11,14 +11,19 @@ const areas = {
 
 // Cada linha contém uma pista que leva a uma ação física no mundo.
 const paths = [
-  [1,'vila',0,16,'spark','A noite do Lobo Cinzento','A fogueira apagou. Lance Raio na praça.','O clarão revela pegadas de sangue. Uma delas é pequena demais para ser do lobo.'],
+  [1,'vila',0,16,'spark','A noite do Lobo Cinzento','Toque em Raio junto à fogueira.','O clarão revela pegadas de sangue. Uma delas é pequena demais para ser do lobo.'],
   [2,'vila',250,390,'pup','O laço de ferro','Siga o rastro até o filhote.','Só resta uma tábua da carroça. Solte o filhote com uma alavanca ou escore o portão antes da matilha chegar.'],
   [3,'vila',370,425,'protect','O último carro','Proteja a carroça dos lobos.','Debaixo do carro, uma caixa com o brasão da guarda. Quem mandou montar as armadilhas?'],
-  [4,'vila',395,370,'chase','Um vulto entre as árvores','Siga o mensageiro.','O mensageiro largou um cantil. Ainda está quente.'],
+  [4,'vila',395,370,'chase','Um vulto entre as árvores','Siga a gralha que roubou o selo do mensageiro.','O mensageiro largou um cantil. Ainda está quente.'],
   [5,'vila',570,390,'ice','Água sob a cinza','Congele o vazamento da cisterna.','Do fundo da cisterna vem o som de um sino. Alguém pede socorro.'],
   [6,'vila',505,530,'riddle','O cadeado do cocheiro','Abra o baú do cocheiro.','A senha está nos riscos da madeira. Lua, pata, lua, pata. Qual desenho vem depois?','Lua|Pata|Sol',0],
-  [7,'vila',365,575,'rescue','O sino enterrado','Siga o som e resgate Lia.','A curandeira abre os olhos. “O lobo não me atacou. Estava tentando arrancar uma corrente.”'],
+  [7,'vila',365,575,'rescue','O sino enterrado','Siga o sino e resgate Lia.','A curandeira abre os olhos. “O lobo não me atacou. Estava tentando arrancar uma corrente.”'],
   [8,'vila',250,250,'escort','A maca de Bram','Escolte o curandeiro até a praça.','Bram aperta sua mão. “Eu conheço aquele ferro. Foi a minha patrulha que o levou para a mata.”'],
+  [13,'vila',-307,246,'chase','Penas no celeiro','Siga a gralha que roubou as sementes.','Sob os sacos vazios, dois irmãos dividem o último pão. Foi o medo que os trouxe até aqui.'],
+  [15,'vila',-163,276,'bread','A última fornada','Decida a quem Mel entrega o pão.','Há uma única cesta. Os irmãos não comem desde ontem. A patrulha parte sem provisões. Quem recebe a fornada?'],
+  [18,'vila',-310,430,'escort','Mesa para mais dois','Leve a família até a fogueira.','Mel serve a sopa. A menina reconhece o sinete no cantil e desenha uma torre na mesa.'],
+  [23,'vila',-342,-221,'riddle','A chave de Doran','Abra o cofre na velha oficina.','Três martelos dão dois golpes cada. O eco repete cada golpe uma vez. Quantos sons Doran ouviu?','Seis|Doze|Nove',1],
+  [27,'vila',415,175,'protect','A carroça sem escolta','Proteja os mantimentos de Zeno.','Entre as caixas, uma planta das muralhas. Os saqueadores já sabem onde fica o portão.'],
   [17,'vila',-250,490,'rescue','Janelas fechadas','Encontre a família que faltou à chamada.','Uma mãe ainda segurava a chave da primeira casa do vale.'],
   [25,'vila',-540,310,'chase','A caça roubada','Recupere o couro do ladrão.','A sacola estava inteira. Dentro dela, uma ordem assinada pela guarda.'],
   [28,'vila',120,485,'wind','No caminho da muralha','Remova os escombros com vento.','Tobias encaixou os blocos antigos no portão.'],
@@ -67,6 +72,7 @@ const paths = [
   [152,3,0,0,'spark','Almas na corrente','Quebre os grilhões no quarto andar.','As almas deixam a corrente como faíscas.'],
   [153,3,0,0,'sneak','Os cães adormecidos','Atravesse o canil do quarto andar.','O portão fecha atrás de você.'],
   [154,'vila',-115,-150,'riddle','Uma lâmina para quê?','Leia o juramento na bigorna.','O ferreiro gravou três palavras. Fio para cortar. Guarda para proteger. Cabo para…','Ferir|Segurar|Cegar',1],
+  [155,'vila',395,-60,'protect','A última entrega','Defenda a carga ou escolha o pedido original no Diário → Vale Vivo.','Zeno entrega um frasco lacrado. Diante do Senhor do Abismo, abaixo de 45% de vida, ele restaura 35% automaticamente.'],
   [156,3,0,0,'protect','A última vigília','Defenda o altar do quarto andar.','Os últimos guardas baixam suas lanças.'],
   [157,3,0,0,'shadow','O outro lado do trono','Atravesse o último véu.','O Senhor do Abismo se lembra do seu primeiro nome.'],
   [160,'vila',0,55,'ending','A fogueira que ficou','Celebre na praça com os moradores.','Foi você quem guardou uma centelha de Eldoria dentro do fragmento. Agora ela pode voltar para casa.']

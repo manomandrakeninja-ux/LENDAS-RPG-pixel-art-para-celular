@@ -1,17 +1,19 @@
 import { migrateLegacyDayTime } from './DayNightCycle.js';
 import { INVENTORY_CONFIG, restoredSlots } from './config.js';
 
+// A primeira partida conserva todas as chaves anteriores, inclusive migração e backups.
+const suffix = new URLSearchParams(globalThis.location?.search).get('partida') === '2' ? '-partida2' : '';
 export const SAVE_VERSION = 2;
-export const SAVE_KEY_V1 = 'brumavale-save-v1';
-export const SAVE_KEY_V2 = 'lendas-save-v2';
-export const SYNC_COPY = 'lendas-sync-copy';
-export const SYNC_PREVIOUS = 'lendas-sync-previous';
-export const SAVE_KEY_BEFORE_CENTER = 'lendas-antes-do-vale-central';
-export const SAVE_KEY_CORRUPT = 'lendas-save-v2-corrupt';
+export const SAVE_KEY_V1 = 'brumavale-save-v1' + suffix;
+export const SAVE_KEY_V2 = 'lendas-save-v2' + suffix;
+export const SYNC_COPY = 'lendas-sync-copy' + suffix;
+export const SYNC_PREVIOUS = 'lendas-sync-previous' + suffix;
+export const SAVE_KEY_BEFORE_CENTER = 'lendas-antes-do-vale-central' + suffix;
+export const SAVE_KEY_CORRUPT = 'lendas-save-v2-corrupt' + suffix;
 // Cópia do save feita no início de um ataque ao acampamento; usada no "recomeçar" após a derrota.
-export const SAVE_KEY_PRE_RAID = 'lendas-save-v2-pre-raid';
+export const SAVE_KEY_PRE_RAID = 'lendas-save-v2-pre-raid' + suffix;
 // Chave usada quando o jogo ainda se chamava Brumavale; lida só se a nova não existir.
-export const LEGACY_SAVE_KEY_V2 = 'brumavale-save-v2';
+export const LEGACY_SAVE_KEY_V2 = 'brumavale-save-v2' + suffix;
 
 const storageAvailable = () => typeof localStorage !== 'undefined';
 

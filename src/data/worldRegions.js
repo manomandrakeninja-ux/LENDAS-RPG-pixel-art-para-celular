@@ -37,17 +37,17 @@ export const REGION_INFO = Object.freeze({
   esmeralda: { name: 'Ilha Esmeralda', levels: '35-55', levelRange: [35, 55], color: '#5aa04a', banner: 'Praias brancas, coqueiros e piratas que não descansam.' },
   gelo: {
     name: 'Picos Gelados', levels: '50-75', levelRange: [50, 75], color: '#d8e6f0', banner: 'O vento corta como lâmina.',
-    hazard: { flag: 'warmClothes', damage: 3, message: 'Frio intenso! Roupas quentes protegem você (missão 51).' }
+    hazard: { flag: 'warmClothes', damage: 3, message: 'Frio intenso! Procure roupas quentes antes da subida.' }
   },
   canion: { name: 'Cânion Carmesim', levels: '55-80', levelRange: [55, 80], color: '#a84a36', banner: 'Desfiladeiros de arenito vermelho, fortalezas em ruínas e ventos áridos.' },
   areia: {
     name: 'Grande Deserto', levels: '70-95', levelRange: [70, 95], color: '#d8b56a', banner: 'Areia sem fim e tumbas de reis esquecidos.',
-    hazard: { flag: 'desertSupplies', damage: 3, message: 'O sol do deserto drena suas forças! Suprimentos ajudam (missão 61).' }
+    hazard: { flag: 'desertSupplies', damage: 3, message: 'O sol do deserto drena suas forças! Prepare suprimentos antes da travessia.' }
   },
   cristal: { name: 'Bosque Cristalino', levels: '80-110', levelRange: [80, 110], color: '#58a6c8', banner: 'Clareiras arcanas onde torres de cristal guardam ecos do Primeiro Mundo.' },
   brasa: {
     name: 'Ilha de Brasa', levels: '90-120', levelRange: [90, 120], color: '#5a2a22', banner: 'O vulcão respira. Demônios guardam o fogo antigo.',
-    hazard: { flag: 'ashMasks', damage: 4, message: 'Cinzas queimam seus pulmões! Máscaras protegem você (missão 82).' }
+    hazard: { flag: 'ashMasks', damage: 4, message: 'Cinzas queimam seus pulmões! Use uma máscara para atravessar as cinzas.' }
   },
   brumas: { name: 'Arquipélago das Brumas', levels: '115-155', levelRange: [115, 155], color: '#566878', banner: 'Terras altas envoltas em neblina eterna, observatórios arcanos e sentinelas do abismo.' },
   mar: { name: 'Mar de Eldoria', levels: '-', color: '#2a5a8a', banner: '' },

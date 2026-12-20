@@ -1,3 +1,4 @@
+import { advanceEcho } from './Chronicle.js';
 import { Enemy } from './Enemies.js';
 import { Arena } from '../data/rebirth.js';
 import { ENEMY_TYPES } from '../data/enemies.js';
@@ -80,6 +81,7 @@ export class ArenaSystem {
 
   update(delta) {
     if (!this.state.active) return;
+    if (this.echo) return advanceEcho(this,delta);
     if (this.timer > 0) {
       this.timer -= delta;
       if (this.timer <= 0) this.spawnWave();
@@ -109,6 +111,7 @@ export class ArenaSystem {
     for (const boss of this.bosses) if (!boss.dead && boss.active) this.scene.enemyDirector?.remove(boss);
     this.bosses = [];
     this.timer = 0;
+    this.echo=null;
     this.state.end();
     if (message) this.scene.ui?.showMessage(message);
     this.scene.save?.();

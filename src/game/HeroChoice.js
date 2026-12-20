@@ -1,4 +1,6 @@
-import { HERO_GENDERS, HERO_LABELS, heroTexture } from './HeroStyle.js';
+import { PATHS } from './realm.js';
+import { CLASS_POWERS } from './ClassPowers.js';
+import { HERO_SKINS, HERO_LABELS, heroTexture } from './HeroStyle.js';
 import { textureUrl } from './iconUrls.js';
 
 /**
@@ -20,7 +22,7 @@ export class HeroChoice {
     this.root = document.createElement('div');
     this.root.id = 'hero-choice';
     this.root.className = 'item-info hero-choice';
-    const cards = HERO_GENDERS.map((gender) => {
+    const cards = HERO_SKINS.filter(id=>scene.textures.exists(heroTexture(id))).map((gender) => {
       const url = textureUrl(scene, heroTexture(gender), 1);
       return `
         <button type="button" class="hero-choice__card" data-gender="${gender}">
@@ -36,15 +38,35 @@ export class HeroChoice {
             <h2 class="item-info__name" id="hero-choice-title">Escolha seu herói</h2>
           </div>
         </header>
-        <div class="item-info__body hero-choice__body">${cards}</div>
-        <footer class="item-info__footer"><span>Dá para mudar depois em Ajustes.</span></footer>
+        <div class="identity">
+          <label>Nome<input maxlength="18" autocomplete="off" placeholder="Viajante"></label>
+          <label>Classe<select><option value="">Depois</option>${PATHS.map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select></label>
+          <p role="status"></p>
+          <strong>Toque na aparência para começar</strong>
+          <div class="hero-choice__body">${cards}</div>
+          <small>Mude a aparência nos Ajustes e a classe no Diário.</small>
+        </div>
       </section>`;
     host.append(this.root);
+    const field = this.root.querySelector('input');
+    const select = this.root.querySelector('select');
+    const refresh = () => {
+      const power=CLASS_POWERS[select.value];
+      this.root.querySelector('[role=status]').textContent = power
+        ? power.icon+' '+power.name+' · '+power.desc : 'Cada classe tem um poder. Experimente as dez durante a aventura.';
+    };
+    refresh();
+    select.onchange=refresh;
+    const stopTyping=e=>{ if (e.target===field || e.target===select) e.stopPropagation(); };
+    for (const type of ['keydown','keyup']) this.root.addEventListener(type,stopTyping);
     this.handleClick = (event) => {
       const button = event.target.closest('button[data-gender]');
       if (!button) return;
-      this.scene.setHeroGender(button.dataset.gender);
+      scene.campaign.state.flags.heroName=field.value.replace(/[^\p{L}\p{N} .'-]/gu,'').trim() || 'Viajante';
+      if (CLASS_POWERS[select.value]) scene.realm.path=select.value;
+      scene.player.recalculateEquipment(scene.camp.equipment);
       this.close();
+      scene.setHeroGender(button.dataset.gender);
     };
     this.stopDown = (event) => event.stopPropagation();
     this.root.addEventListener('click', this.handleClick);

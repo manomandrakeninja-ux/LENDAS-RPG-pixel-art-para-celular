@@ -338,6 +338,16 @@ export class GameUI {
     if (hide) return;
     const level = progression?.level ?? 1;
     const now = this.scene.time.now;
+    const lesson = this.scene.vale?.trials.route?.number===1;
+    if (this.lesson!==lesson) {
+      this.lesson=lesson;
+      this.mobileSkills.classList.toggle('teach-lightning',lesson);
+    }
+    if (this.powerLevel && level>this.powerLevel && (level===3 || level===5)) {
+      const chosen=system.state.skillAt(level===3?0:1,level);
+      this.scene.campaign.ui.toast(chosen.name+' • Troque no Diário → Poderes','gold');
+    }
+    this.powerLevel=level;
     for (const entry of this.mobileSkillEls) {
       const {index,btn} = entry;
       const skill = index === 5 ? POWER_BOOK : index === 4 ? system.classPowers.skill ?? PICK_CLASS : system.state.skillAt(index,level);
@@ -819,7 +829,7 @@ export class GameUI {
 
     // Missões primeiro; depois cavernas, escadas, portos e baús do mundo grande.
     const hero = this.scene.player;
-    const fighting = Boolean(nearestEnemy || this.scene.time.now - (this.scene.lastPlayerDamageAt ?? -Infinity) < 2000);
+    const fighting = Boolean(this.scene.vale?.boss.boss || this.scene.arena?.active || nearestEnemy || this.scene.time.now - (this.scene.lastPlayerDamageAt ?? -Infinity) < 2000);
     if (this.fighting !== fighting) {
       this.fighting = fighting;
       document.body.classList.toggle('in-battle', fighting);

@@ -1,7 +1,11 @@
 import { ROUTES, ELEMENTS } from '../data/valeRoutes.js';
 import { CAVES_BY_ID, caveRoom } from '../data/worldRegions.js';
 
-const skins = { pup:'wolfpup', protect:'pennant', chase:'magpie', escort:'curandeira',
+const quarry={
+  25:['saqueador','ladrão'],112:['wolfpup','batedor'],124:['beetle','escaravelho'],133:['wolfpup','cão']
+};
+
+const skins = { bread:'nina', pup:'wolfpup', protect:'pennant', chase:'magpie', escort:'curandeira',
   rescue:'nina', sneak:'veil', riddle:'chest', fire:'briar', ice:'shard', wind:'bars',
   shadow:'veil', nature:'briar', ending:'crown', betray:'chest', spark:'sigil' };
 
@@ -57,6 +61,7 @@ export class ValeTrials {
     if (!r || s.campaign.state.stateOf(this.m.id)!=='active') return;
     if (choice) v.flags[r.kind] = choice;
     v.flags['valeRoute'+r.number] = true;
+    if (r.number===4 || r.number===13) v.discovery={...this.goal,number:r.number,until:v.t+9};
     if (r.number===7) s.campaign.state.recruit('curandeira');
     if (r.number===44) {
       const saved=s.campaign.state.entry(this.m.id).progress[0]||0;
@@ -69,6 +74,8 @@ export class ValeTrials {
     v.sync();
   }
 
+  get cart() { return [3,27,155].includes(this.route?.number); }
+
   begin() {
     const v=this.v, s=v.s, r=this.route, q=this.goal;
     if (!r || this.running) return;
@@ -78,6 +85,7 @@ export class ValeTrials {
       option(a[0],()=>this.end(a[1]),true),option(b[0],()=>this.end(b[1])),
       option('Pensar mais',()=>{})
     ],{title:r.title});
+    if (r.kind==='bread') return choose(['Alimentar os irmãos','family'],['Abastecer a patrulha','patrol']);
     if (r.kind==='pup') return choose(['Soltar o filhote','free'],['Reforçar o portão','gate']);
     if (r.kind==='betray') return choose(['Contar à vila','truth'],['Proteger Bram','silence']);
     if (r.kind==='ending') return choose(['Partilhar a centelha','village'],['Guardar a fronteira','watch']);
@@ -89,19 +97,20 @@ export class ValeTrials {
     this.ally = null;
     this.elapsed = 0;
     this.step = 0;
+    this.lessonPhase=null;
     const a = this.start;
     if (r.kind==='protect') {
       const species = r.number===3?'wolf':r.number>=140?'ashWraith':r.number>=130?'imp':r.number>=120?'scorpion':r.number>=110?'frostWolf':'wolf';
       const level = Math.max(1,Math.min(s.progression.level, r.number===3?2:150));
       for (const sign of [-1,1]) this.guards.push(v.enemy(species,a.x+sign*145,a.y-53,level));
-      s.ui.showMessage('Defenda a bandeira. Não se afaste mais de 30 passos!');
+      s.ui.showMessage(this.cart ? 'Defenda a carroça! Fique a até 30 passos.' : 'Defenda a bandeira. Fique a até 30 passos.');
     } else if (r.kind==='sneak') {
       const dx = s.player.x >= a.x ? -1 : 1;
       Object.assign(q,v.land(a.x+dx*240,a.y),{name:'Saída da ronda'});
       s.ui.showMessage('Passe pelo vigia sem entrar no círculo de alerta.');
     } else if (r.kind==='chase') {
       this.next();
-      s.ui.showMessage('Siga o batedor até ele largar a pista. Você tem 25 segundos!');
+      s.ui.showMessage('Siga '+(quarry[r.number]?'o '+quarry[r.number][1]:'a gralha')+'! Você tem 25 segundos.');
     } else {
       const dst=r.kind==='escort' && v.dist(s.camp)<580?s.camp:{x:a.x-170,y:a.y+90};
       Object.assign(q,v.land(dst.x,dst.y+70),{name:'Abrigo'});
@@ -111,10 +120,28 @@ export class ValeTrials {
     s.campaign.ui.refreshTracker();
   }
 
+  // Ensaio sem dano. O quarto andar apresenta as três zonas seguras antes do trono.
+  practice(a) {
+    const v=this.v, s=v.s, phase=Math.floor(this.elapsed/3600)%3;
+    const radii=phase===2?[55,167]:[96];
+    for (const radius of radii) for(let i=0;i<12;i++) {
+      const angle=i*Math.PI/6;
+      v.draw('lesson'+radius+'-'+i,'shard',a.x+radius*Math.cos(angle),a.y+radius*Math.sin(angle),14);
+    }
+    const angle=Math.atan2(s.player.y-a.y,s.player.x-a.x), safe=[33,150,110][phase];
+    v.draw('lessonSafe','sigil',a.x+safe*Math.cos(angle),a.y+safe*Math.sin(angle),24);
+    if (this.lessonPhase!==phase) {
+      this.lessonPhase=phase;
+      s.ui.showMessage('Ensaio sem dano • '+['Entre no círculo.','Saia do círculo.','Fique entre os anéis.'][phase]);
+    }
+  }
+
   next() {
-    const offsets=[[126,50],[178,-104],[308,-27]];
+    this.lastPrint={...this.goal};
+    this.printTime=this.elapsed;
+    const offsets=this.route.number===13 ? [[-93,82],[-172,-49],[-258,14]] : [[126,50],[178,-104],[308,-27]];
     const [dx,dy]=offsets[this.step++];
-    Object.assign(this.goal,this.v.land(this.start.x+dx,this.start.y+dy),{name:'Batedor'});
+    Object.assign(this.goal,this.v.land(this.start.x+dx,this.start.y+dy),{name:quarry[this.route.number]?.[1]||'Gralha'});
   }
 
   tick(dt) {
@@ -130,23 +157,40 @@ export class ValeTrials {
         v.draw('cartwheel','plank',q.x+22,q.y-12,12);
         for(let i=1;i<9;i++) v.draw('trail'+i,'print',s.camp.x+(a.x-s.camp.x)*i/9+Math.sin(i*4)*8,s.camp.y+80+(a.y-s.camp.y-80)*i/9,10);
       }
-      if (!this.first) v.draw('route',skins[r.kind],q.x,q.y,r.kind==='pup'?36:46);
+      if (!this.first) v.draw('route',this.cart?'cart':skins[r.kind],q.x,q.y,this.cart?64:r.kind==='pup'?36:46);
+      if (r.number===7) {
+        const beat=Math.floor(v.t/2);
+        if (this.bell!==beat) {
+          this.bell=beat;
+          s.audio.playTone?.(660,.4,'sine',Math.max(.01,.09-v.dist(q)/8000));
+        }
+        v.draw('echo','sigil',q.x,q.y-67,18+Math.sin(v.t*Math.PI)*6);
+      }
       v.draw('signal','shard',q.x,q.y-56-Math.sin(v.t*4)*4,19);
       const element = ELEMENTS[r.kind];
-      v.offer(q,this.first?168:78,element?.[0] ?? (r.kind==='pup'?'Ajudar':'Investigar'),()=>this.begin(),55);
+      v.offer(q,this.first?168:78,this.first?'Acender':this.cart?'Defender':element?.[0] ?? (r.kind==='pup'?'Ajudar':'Investigar'),()=>this.begin(),55);
       return;
     }
     this.elapsed+=dt;
     const fail = msg => {this.cancel(); s.ui.showMessage(msg+' Volte à marca para tentar de novo.');};
     if (r.kind==='protect') {
-      v.draw('defend','pennant',a.x,a.y,62);
+      v.draw('defend',this.cart?'cart':'pennant',a.x,a.y,64);
+      if (r.number===156) this.practice(a);
       if (v.dist(a)>300) return fail('Você deixou o posto.');
       if (this.guards.every(e=>e.dead || !e.active)) this.end();
       return;
     }
     if (r.kind==='chase') {
-      if (this.elapsed>25000) return fail('Batedor perdido.');
-      v.draw('quarry','magpie',q.x,q.y-24-Math.sin(v.t*7)*4,30);
+      if (this.elapsed>25000) return fail('O rastro sumiu.');
+      const icon=quarry[r.number]?.[0]||'magpie';
+      if(r.number===112) {
+        const from=this.lastPrint||a;
+        for(let i=0;i<5;i++) {
+          const k=(i+1)/6;
+          if(this.elapsed-this.printTime<6500+i*400) v.draw('snow'+i,'print',from.x+(q.x-from.x)*k,from.y+(q.y-from.y)*k,11);
+        }
+      }
+      v.draw('quarry',icon,q.x,q.y-(icon==='magpie'?24:0)-Math.sin(v.t*7)*4,icon==='saqueador'?52:30);
       if (v.dist(q)<52) this.step>=3?this.end():this.next();
       return;
     }
@@ -165,7 +209,16 @@ export class ValeTrials {
         this.ally.x+=(p.x-this.ally.x)*speed;
         this.ally.y+=(p.y-this.ally.y)*speed;
       }
-      v.draw('survivor',skins[r.kind],this.ally.x,this.ally.y,53);
+      if (r.number===102) {
+        const mud={x:(a.x+q.x)/2,y:(a.y+q.y)/2};
+        v.draw('bog','briar',mud.x,mud.y,45);
+        if (v.dist(mud)<46) {
+          if (!this.inMud) s.ui.showMessage('O lodo prende os pés. Contorne a moita com a barqueira.');
+          this.inMud=true;
+          p.stamina=Math.max(0,p.stamina-dt*.022);
+        } else this.inMud=false;
+      }
+      v.draw('survivor',r.number===7?'curandeira':skins[r.kind],this.ally.x,this.ally.y,53);
       if (d>=225 && !this.warned) s.ui.showMessage('Volte até o morador para continuar.');
       this.warned=d>=225;
       if (v.dist(q)<53 && d<85) this.end();

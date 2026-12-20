@@ -74,7 +74,7 @@ export class DeathBackpackManager {
   }
 
   updateHints(selected) {
-    for (const backpack of this.backpacks) backpack.hint.setVisible(backpack === selected);
+    for (const backpack of this.backpacks) backpack.hint.setVisible(!this.scene.touch?.enabled && backpack === selected);
   }
 
   remove(backpack) {
