@@ -176,7 +176,7 @@ export class WaylightSystem {
         const flick = lanternFlicker(t, item.w.x * 0.13, 0.08);
         item.pool.setAlpha(Math.min(0.5, nightBoost * flick));
       }
-      const showHint = near && !lit;
+      const showHint = near && !lit && scene.ui?.bossBar?.hidden!==false;
       item.hint.setVisible(showHint);
       if (showHint) item.hint.setText(`ACENDER FAROL\n${formatCost(item.w.cost)}`);
     }

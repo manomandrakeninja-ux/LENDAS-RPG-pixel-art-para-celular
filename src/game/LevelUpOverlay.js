@@ -33,6 +33,7 @@ export class LevelUpOverlay {
     this.attributes.hidden = false;
     this.perks.hidden = true;
     this.root.hidden = false;
+    this.healthButton.focus({preventScroll:true});
   }
 
   showPerks(level, offer) {
@@ -53,6 +54,7 @@ export class LevelUpOverlay {
     }));
     this.perks.hidden = false;
     this.root.hidden = false;
+    this.perks.querySelector('button')?.focus({preventScroll:true});
   }
 
   hide() {

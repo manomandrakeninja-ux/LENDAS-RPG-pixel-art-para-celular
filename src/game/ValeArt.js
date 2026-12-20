@@ -1,3 +1,4 @@
+import { furnitureArt } from './RoomArt.js';
 // Miniaturas inéditas na grade de pixels. Personagens, aves e mascotes usam os atlas do jogo.
 import { ensureNpcAnims, npcSheetKey, npcIdleFrame, npcOriginY } from './npcArt.js';
 
@@ -32,7 +33,11 @@ const plates = {
 
 export function makeValeSprite(scene, id, x, y, size) {
   let obj;
-  if (id==='cart' && scene.textures.exists('site-cart')) {
+  if(id==='oven' || id==='botica'){
+    if(!scene.textures.exists(id))scene.textures.addCanvas(id,furnitureArt(id==='oven'?'meal':'brew')).setFilter(1);
+    obj=scene.add.image(x,y,id).setOrigin(.5,.9);
+  }else if(id==='warDesk') obj=scene.add.image(x,y,'site-warDesk').setOrigin(.5,.9);
+  else if (id==='cart' && scene.textures.exists('site-cart')) {
     obj=scene.add.image(x,y,'site-cart').setOrigin(.5,.86);
   } else if (plates[id]) {
     const key = 'vale-'+id;

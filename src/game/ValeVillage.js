@@ -1,3 +1,4 @@
+import {MEETING_SPOTS} from './TownRoutines.js';
 import { relics } from './Mastery.js';
 import { CAMP_POINT as C } from '../data/worldRegions.js';
 
@@ -19,6 +20,8 @@ export class ValeVillage {
 
   news() {
     const f=this.v.flags;
+    if(f['friend_viajante-11']>=3 && this.v.s.timeState.isNight)return 'Tomé toca a sudeste da fogueira ao anoitecer. Venha acompanhar o refrão.';
+    if(f['friend_viajante-10']>=3 && !this.v.s.timeState.isNight)return 'Mel abriu o forno a sudoeste da praça. Passe lá para buscar seu pão diário.';
     if (f.ending==='village') return 'Toda noite agora é noite de festa. Há um prato a mais na mesa para você.';
     if (f.ending==='watch') return 'Na troca da guarda, as crianças já sabem acender a primeira centelha.';
     if (f.betray==='truth') return 'Lia guarda a carta na enfermaria. Bram deixou a lança no portão.';
@@ -110,6 +113,50 @@ export class ValeVillage {
     }
     if (s.regionWorld.underground || v.dist(C)>1660) return;
     this.wildlife(dt);
+    if(v.dist(C)<650){
+      const day=s.timeState.dayCount;
+      v.draw('herbalist','botica',C.x+166,C.y-105,49);
+      if(f.spring || f.trade || f.refuge){
+        const aid=spot(-49,112);
+        v.draw('aid','pennant',aid.x,aid.y,42);
+        if(f.aidDay!==day)v.offer(aid,50,'Recolher ajuda',()=>{
+          if(f.aidDay===day)return;
+          const items={};
+          if(f.spring==='garden')items.herbs=3;
+          if(f.trade==='iron')items.iron=2;
+          if(f.refuge==='food')items.food=2;
+          if(!s.inventory.canAddBundle(items))return s.ui.showMessage('Abra espaço na mochila.');
+          s.inventory.addBundle(items);
+          if(f.spring==='guard')s.player.addShoutCharge(15);
+          if(f.trade==='silver')s.economy.addCoins(18);
+          if(f.refuge==='heal')s.player.heal(30);
+          f.aidDay=day;
+          s.ui.showMessage('A vila retribuiu sua ajuda. Volte amanhã!');
+          s.save();
+        },9);
+      }
+      if(f['friend_viajante-10']>=3){
+        const oven=spot(-191,85);
+        v.draw('oven','oven',oven.x,oven.y,54);
+        if(f.ovenDay!==day)v.offer(oven,55,'Pão da Mel',()=>{
+          if(f.ovenDay===day || !s.inventory.canAddBundle({food:1}))return s.ui.showMessage('Sem espaço para o pão.');
+          s.inventory.add('food',1);f.ovenDay=day;s.ui.showMessage('Mel • Pão quentinho! +1 comida');s.save();
+        },9);
+      }
+      const stage=MEETING_SPOTS['viajante-11'];
+      if(f['friend_viajante-11']>=3 && s.timeState.isNight &&
+         s.regionWorld.travelers?.some(tr=>tr.id==='viajante-11' && tr.activity===stage.activity)){
+        for(let i=0;i<3;i++)v.draw('audience'+i,['nina','rui','pipo'][i],stage.x+34*(i-1),stage.y+42+Math.sin(t*6+i)*5,40);
+        v.offer(stage,50,'Tocar com Tomé',()=>{
+          this.song=t;this.note=-1;
+          s.ui.showMessage('Tomé • E agora, todos juntos!');
+        },8);
+        const beat=Math.floor((t-this.song)*4);
+        if(beat>=0 && beat<8 && beat!==this.note){
+          this.note=beat;s.audio.playTone([330,392,494,587,494,392,440,330][beat],.28);
+        }
+      }
+    }
     if (f.bread && s.campaign.state.tracked==='m030' && t>=(this.aidAt||0)) {
       this.aidAt=t+1;
       const foes=s.enemies.filter(e=>e.active && !e.dead && e.questTag==='saqueador');

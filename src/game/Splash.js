@@ -65,7 +65,7 @@ export function setupSplash() {
     watch.observe(panel.root,{attributes:true,attributeFilter:['hidden']});
   });
   const start = (event) => {
-    if (!ready || !state.active || scene.settingsPanel?.isOpen) return;
+    if (!ready || !state.active || scene.settingsPanel?.isOpen || document.querySelector('.safe-save[open]')) return;
     if (event.type==='keydown' && (!['Enter',' '].includes(event.key) || event.target?.tagName==='BUTTON')) return;
     if (event.target.closest?.('[data-sound],[data-other],[data-options]')) return;
     state.active = false;

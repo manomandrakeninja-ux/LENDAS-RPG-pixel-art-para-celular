@@ -51,11 +51,13 @@ export class WildTrails {
     const v=this.v, s=v.s, key='trail_'+e.region;
     if (e!==this.event || v.flags[key]===e.day) return;
     this.event=null;
+    const first=v.flags[key]==null;
     v.flags[key]=e.day;
-    s.economy.addCoins(18);
+    const coins=18+Math.max(0,Object.keys(TRAILS).indexOf(e.region))*7;
+    s.economy.addCoins(coins);
     s.player.addShoutCharge(12);
     s.effects.spawnElementalBurst(s.player.x,s.player.y-18,'holy');
-    s.ui.showMessage(e.data[0]+' • +18 moedas e até +12 de fúria');
+    s.ui.showMessage(e.data[0]+' • +'+coins+' moedas e até +12 de fúria'+(first?' • Nova lembrança na Casa!':''));
     s.audio.playCollect();
     s.save();
   }

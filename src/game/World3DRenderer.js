@@ -1,3 +1,4 @@
+import { bossKind, isFurious } from './BossVisual.js';
 import { honors } from './Frontier.js';
 import { sampleFrameTime, treeInSight, cameraDistance, groundSpan } from './groundView.js';
 // Não carregue o pacote do WebGL em uma partida que só usa o mapa clássico.
@@ -413,7 +414,7 @@ export class World3DRenderer {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.06;
       this.renderer.setPixelRatio(isLow ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.enabled = !isLow && !this.scene.gfx?.simpleShadows;
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.renderer.setSize(this.scene.scale.width, this.scene.scale.height, false);
     } catch (error) {
@@ -1768,7 +1769,7 @@ export class World3DRenderer {
         }, stepDt);
         this.placeShadowDisc(npc.x, npc.y, 14);
       }
-      if (npc.label?.visible) this.placeLabel(npc.label, npc.x, npc.sprite?.type === 'Sprite' ? 62 : 76, npc.y, 0.58);
+      if (npc.label?.visible && scene.ui?.bossBar?.hidden!==false) this.placeLabel(npc.label, npc.x, npc.sprite?.type === 'Sprite' ? 62 : 76, npc.y, 0.58);
       if (npc.marker?.visible) {
         const bob = Math.abs(Math.sin(this.frameCount * 0.08)) * 5;
         this.placeLabel(npc.marker, npc.x, (npc.sprite?.type === 'Sprite' ? 76 : 90) + bob, npc.y, 0.72);
@@ -1818,7 +1819,7 @@ export class World3DRenderer {
         hurt: false
       }, stepDt);
       this.placeShadowDisc(s.x, s.y, 14);
-      if (npc.label?.visible) this.placeLabel(npc.label, s.x, 64, s.y, 0.58);
+      if (npc.label?.visible && scene.ui?.bossBar?.hidden!==false) this.placeLabel(npc.label, s.x, 64, s.y, 0.58);
       if (npc.marker?.visible) {
         const bob = Math.abs(Math.sin(this.frameCount * 0.08)) * 5;
         this.placeLabel(npc.marker, s.x, 78 + bob, s.y, 0.72);
@@ -1832,8 +1833,8 @@ export class World3DRenderer {
         this.placeShadowDisc(ax, ay, 14);
         this.placeBillboard(site.sprite, ax, 0, ay, yaw);
       }
-      if (site.label?.visible) this.placeLabel(site.label, ax, 52, ay, 0.56);
-      if (site.marker?.visible) this.placeLabel(site.marker, ax, 66, ay, 0.7);
+      if (site.label?.visible && scene.ui?.bossBar?.hidden!==false) this.placeLabel(site.label, ax, 52, ay, 0.56);
+      if (site.marker?.visible && scene.ui?.bossBar?.hidden!==false) this.placeLabel(site.marker, ax, 66, ay, 0.7);
     }
 
     // 5. Moradores andantes 3D (Villagers) + animais da fazenda 3D (Camp.animals)
@@ -1922,7 +1923,7 @@ export class World3DRenderer {
           hurt: false
         }, stepDt);
         this.placeShadowDisc(f.x, f.y, 13);
-      } else if (f.type === 'chest' || f.type === 'runestone' || f.type === 'dock') {
+      } else if (f.type === 'chest' || f.type === 'bed' || f.type === 'rune' || f.type === 'runestone' || f.type === 'dock') {
         this.placeShadowDisc(f.x, f.y, 13);
         this.placeBillboard(f.sprite, f.x, 0, f.y, yaw);
       }
@@ -1962,11 +1963,11 @@ export class World3DRenderer {
     // 7. Todos os 65 Monstros e Chefes em 3D Articulado (Enemies + BiomeBoss)
     const syncMonsterActor = (actor, isBossActor = false) => {
       if (!actor?.active || actor.dead || !actor.visible) return;
-      const maxRange = isBossActor || actor.isBoss ? monumentCull : propCull;
+      const isBoss=Boolean(isBossActor || actor.isBoss || actor.isQuestBoss || actor.isRegionBoss || actor.isArenaBoss && actor.definition?.boss);
+      const maxRange = isBoss ? monumentCull : propCull;
       if (Math.hypot(actor.x - px, actor.y - pz) > maxRange) return;
 
-      const rawKind = actor.kind === 'boss' ? 'titan' : (actor.kind || 'slime');
-      const isBoss = Boolean(isBossActor || actor.isBoss);
+      const rawKind=bossKind(actor);
       const isElite = Boolean(actor.isElite);
       const rec = this.ensureMonsterRig(actor, rawKind, isElite, isBoss);
       if (actor.titanId && !rec.enlarged) {
@@ -2032,7 +2033,7 @@ export class World3DRenderer {
         attackT,
         hurt,
         hurtT: hurt ? 0.5 : 0,
-        enraged: Boolean(actor.enraged),
+        enraged: isBoss ? isFurious(actor) : Boolean(actor.enraged),
         dead: Boolean(actor.dead),
         isBoss,
         isElite
@@ -2050,7 +2051,7 @@ export class World3DRenderer {
       if (telegraphing) {
         const ringR = (isBoss ? 58 : isElite ? 34 : 26) * (0.7 + telegraphT * 0.45);
         this.placeVolumetricRing(actor.x, actor.y, ringR, {
-          color: actor.enraged ? 0xff3b2f : 0xff9224,
+          color: (isBoss ? isFurious(actor) : actor.enraged) ? 0xff3b2f : 0xff9224,
           opacity: 0.42 + telegraphT * 0.4
         });
       } else if (isElite && actor.auraColor != null) {
@@ -2633,11 +2634,14 @@ export class World3DRenderer {
       this.camTargetZ += (pz - this.camTargetZ) * alpha;
     }
 
+    const wide=this.scene.ui?.bossBar?.hidden===false;
+    this.bossZoom=(this.bossZoom??0)+((wide?1:0)-(this.bossZoom??0))*(1-Math.exp(-5*dt));
     const dist = cameraDistance(this.scene.scale.height, this.scene.cameras.main.zoom, this.scene.zoomLevel);
+    const framedDist=dist*(1+.16*this.bossZoom);
     if (this.viewDist !== dist || this.viewAspect !== this.camera.aspect) {
       this.viewDist = dist;
       this.viewAspect = this.camera.aspect;
-      this.groundSize = groundSpan(dist, this.viewAspect, BASE_PITCH_RAD, this.camera.fov, this.groundRecenterDist, TILE);
+      this.groundSize = groundSpan(dist*1.16, this.viewAspect, BASE_PITCH_RAD, this.camera.fov, this.groundRecenterDist, TILE);
       this.groundHalf = this.groundSize / 2;
       this.groundCx = NaN;
     }
@@ -2694,7 +2698,7 @@ export class World3DRenderer {
     const punchX = rig?.punchActive ? rig.punchX * (rig.punchTimer / Math.max(1, rig.punchDuration)) : 0;
     const punchZ = rig?.punchActive ? rig.punchY * (rig.punchTimer / Math.max(1, rig.punchDuration)) : 0;
 
-    orbitCameraPosition(this.camTargetX + punchX, this.camTargetZ + punchZ, yaw, dist, BASE_PITCH_RAD, this.camPosTmp);
+    orbitCameraPosition(this.camTargetX + punchX, this.camTargetZ + punchZ, yaw, framedDist, BASE_PITCH_RAD, this.camPosTmp);
     this.camera.position.set(this.camPosTmp.x, this.camPosTmp.y, this.camPosTmp.z);
     this.camera.lookAt(this.camTargetX + punchX, 16, this.camTargetZ + punchZ);
 
@@ -2798,6 +2802,7 @@ export class World3DRenderer {
     const effective = clean === 'auto' ? (this.isMobile ? 'low' : 'aaa') : clean;
     this.quality = effective;
     const isLow = effective === 'low';
+    if(this.renderer)this.renderer.shadowMap.enabled=!isLow && !this.scene.gfx?.simpleShadows;
     this.propCullRadius = isLow ? 640 : 880;
     this.monumentCullRadius = isLow ? 860 : 1100;
     if (this.sunLight) {

@@ -46,9 +46,9 @@ const FALLBACK_COLORS = {
 };
 
 const DEFAULT_EMISSIVE = {
-  'magma-rock': [0xe04826, 0.42],
-  'ice-crystal': [0x00cdf9, 0.36],
-  'abyss-runes': [0xa040ff, 0.48],
+  'magma-rock': [0xe04826, 0.085],
+  'ice-crystal': [0x00cdf9, 0.14],
+  'abyss-runes': [0xa040ff, 0.24],
   'flame-blade': [0xff6a1a, 0.65],
   'fireball-ember': [0xffa214, 0.92],
   'slime-green': [0x33984b, 0.16]
@@ -288,6 +288,7 @@ export function loadActor3DTextures(THREE, buildTag = '', options = {}) {
     for (const m of matCache.values()) m?.dispose?.();
     for (const m of solidCache.values()) m?.dispose?.();
     for (const g of geoCache.values()) g?.dispose?.();
+    for(const shape of ['muscle','crag','chest','cape','wing','sail'])unit[shape]?.dispose();
     matCache.clear();
     solidCache.clear();
     geoCache.clear();

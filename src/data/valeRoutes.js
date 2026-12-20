@@ -11,6 +11,10 @@ const areas = {
 
 // Cada linha contém uma pista que leva a uma ação física no mundo.
 const paths = [
+  [36,'mata',70,60,'spring','A água da fonte','Escolha quem vai receber a primeira água.','A nascente voltou. Só há um barril para transportar a água antes que escureça.'],
+  [48,'ruina',-80,25,'trade','Uma dívida antiga','Negocie o penhor dos aldeões.','O mercador devolve os bens dos moradores ou paga em prata. Qual será o preço do silêncio?'],
+  [57,'neve',60,80,'refuge','Sinais na nevasca','Escolha como socorrer a aldeia.','Há um trenó entre as casas vazias. Os sobreviventes esperam no passo da montanha.'],
+  [66,'duna',40,-60,'oasis','A última caravana','Escolha um presente da caravana.','As tendas já estão sumindo na areia. A caravana oferece uma última bênção antes de partir.'],
   [1,'vila',0,16,'spark','A noite do Lobo Cinzento','Toque em Raio junto à fogueira.','O clarão revela pegadas de sangue. Uma delas é pequena demais para ser do lobo.'],
   [2,'vila',250,390,'pup','O laço de ferro','Siga o rastro até o filhote.','Só resta uma tábua da carroça. Solte o filhote com uma alavanca ou escore o portão antes da matilha chegar.'],
   [3,'vila',370,425,'protect','O último carro','Proteja a carroça dos lobos.','Debaixo do carro, uma caixa com o brasão da guarda. Quem mandou montar as armadilhas?'],

@@ -82,3 +82,24 @@ body.in-battle.is-touch #mobile-drawer:not(:has([aria-expanded=true])) {opacity:
 @media (prefers-reduced-motion:reduce) {
   #mobile-skills.teach-lightning button:first-child .mobile-skills__icon {animation:none}
 }
+
+.vale-room .vale-floor {background-size:100% 100%;image-rendering:pixelated}
+.vale-room .vale-floor::before{display:none}
+.vale-room .vale-floor [data-tile]{overflow:visible}
+.vale-room .vale-floor [data-tile] img{position:absolute;left:-42%;bottom:-3%;width:184%;height:176%;pointer-events:auto;z-index:1;filter:drop-shadow(0 3px 0 #160d1b77)}
+.vale-room .vale-floor [data-tile]:hover img{filter:brightness(1.16)}
+.vale-room .vale-hero{z-index:2;height:23%}
+.vale-room .vale-walls button{width:32%}
+.safe-save,.save-warning{color:#ffedc9;background:#261d31;border:2px solid #eab064;border-radius:10px;font:600 15px/1.5 system-ui;padding:16px}
+.safe-save{max-width:min(90vw,440px);margin:auto}
+.safe-save::backdrop{background:#100e1eee}
+.safe-save button{color:inherit;background:#644034;border:1px solid #e6b363;border-radius:5px;display:block;width:100%;padding:11px;margin:6px 0;cursor:pointer}
+.save-warning{position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:99999;cursor:pointer}
+
+.charge-meter{position:fixed;pointer-events:none;z-index:24;left:50%;top:61%;transform:translateX(-50%);white-space:nowrap;padding:4px 8px 7px;border-radius:4px;font:700 12px system-ui;color:#ffe2a5;background:linear-gradient(to right,#ffbf4b var(--ready),#584251 var(--ready)) bottom/100% 4px no-repeat,#201928ed}
+.first-spark #mobile-skills button:not(:first-child),.first-spark .touch-buttons,.first-spark .touch-top [data-touch=bag],.first-spark .touch-top [data-touch=map],.first-spark .touch-top [data-touch=fullscreen]{display:none!important}
+
+.first-spark #touch-camp,.first-spark #touch-controls:not([hidden]) ~ #lan-button {display:none!important}
+body.first-spark:has(#touch-controls:not([hidden])) #lan-button{display:none!important}
+
+body:has(#boss-bar:not([hidden])) .achievement-toast{visibility:hidden;pointer-events:none}

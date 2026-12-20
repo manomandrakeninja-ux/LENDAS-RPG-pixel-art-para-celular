@@ -1,3 +1,4 @@
+import { BOSS_CONFIG } from '../data/boss.js';
 import Phaser from 'phaser';
 import { MINE_CONFIG } from '../data/buildingSystems.js';
 import { hash } from '../art/pixel.js';
@@ -119,6 +120,8 @@ export class World {
     this.drawVillageBorder(camp, WORLD.width, WORLD.height);
     for (let i = 0; i < 155; i += 1) {
       const { x, y } = valleySpot(i, 431, 40);
+      // The portal stands just behind the Golem. Keep its entrance and approach clear.
+      if(Math.hypot(x-BOSS_CONFIG.x,y-BOSS_CONFIG.y-60)<130)continue;
       if (Phaser.Math.Distance.Between(x, y, camp.x, camp.y) < 515 || inVillageAvenue(x, y, camp)) continue;
       if (this.trees.some(p => Math.hypot(p.x - x, p.y - y) < 64)) continue;
       // Duas variantes de pinheiro (assimetrias diferentes), alternadas.

@@ -184,6 +184,12 @@ export class LightingSystem {
       falloff: 62,
       kind: torch ? 'torch' : null
     }];
+    // Keep the silhouette and wind-up readable on the unlit side of the arena.
+    const boss=this.scene.crestOwner;
+    if(boss?.active && !boss.dead){
+      const zoom=this.scene.cameras.main.zoom;
+      list.push({x:boss.x,y:boss.y-26,radius:48*zoom,falloff:54*zoom,kind:null});
+    }
     for (const light of [...(this.camp.getLightSources?.() ?? []), ...(this.scene.regionWorld?.getLightSources?.() ?? [])]) {
       list.push({ x: light.x, y: light.y, radius: light.radius * 0.42, falloff: Math.max(48, light.radius * 0.55), kind: light.kind === undefined ? 'lamp' : light.kind, seed: light.x * 0.37 + light.y * 0.11 });
     }

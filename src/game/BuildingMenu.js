@@ -128,7 +128,7 @@ export class BuildingMenu {
         'pet-rally': () => this.scene.companions?.action('rally'),
         'pet-wait': () => this.scene.companions?.action('waitHere'),
         'mount-toggle': () => this.scene.companions?.action('mount'),
-        'rebirth': () => this.scene.rebirthHero?.(),
+        'rebirth': () => {if (window.confirm('Renascer no nível 1? Você mantém equipamento e campanha, perde os atributos e talentos de nível e ganha o bônus permanente.')) this.scene.rebirthHero?.();},
         'arena-start': () => this.scene.arenaAction?.('start'),
         'arena-leave': () => this.scene.arenaAction?.('leave'),
         'arena-summon': () => this.scene.arenaAction?.('summon', this.content.querySelector('[data-arena-kind]')?.value),
@@ -591,7 +591,7 @@ export class BuildingMenu {
     return `
         <article class="building-menu__card" data-arena>
           <h2>Arena de chefes</h2>
-          <p>Ondas de chefes cada vez mais fortes ao redor da Fogueira. A cada 5 ondas há moedas e XP. Se cair, a tentativa acaba.</p>
+          <p>Ondas de chefes cada vez mais fortes ao redor da Fogueira. A cada 5 ondas há moedas e XP. Treino sem perda de itens. A proteção da Casa pode salvar sua tentativa.</p>
           <div class="building-menu__stat">Recorde: onda ${arena.record}${arena.active ? ` • agora: onda ${arena.wave}` : ''}</div>
           <div class="building-menu__actions">
             ${arena.active

@@ -5,16 +5,16 @@ const quarry={
   25:['saqueador','ladrão'],112:['wolfpup','batedor'],124:['beetle','escaravelho'],133:['wolfpup','cão']
 };
 
-const skins = { bread:'nina', pup:'wolfpup', protect:'pennant', chase:'magpie', escort:'curandeira',
+const skins = { spring:'river', trade:'contrabandista', refuge:'curandeira', oasis:'sigil', bread:'nina', pup:'wolfpup', protect:'pennant', chase:'magpie', escort:'curandeira',
   rescue:'nina', sneak:'veil', riddle:'chest', fire:'briar', ice:'shard', wind:'bars',
-  shadow:'veil', nature:'briar', ending:'crown', betray:'chest', spark:'sigil' };
+  shadow:'veil', nature:'briar', ending:'crown', betray:'warDesk', spark:'sigil' };
 
 export class ValeTrials {
   constructor(world) { this.v = world; }
 
   sync(m) {
     const v = this.v, s = v.s, state = s.campaign.state;
-    const r = m && state.stateOf(m.id)==='active' && !state.isComplete(m,s.campaign.ctx)
+    const r = m && state.stateOf(m.id)==='active' && (!state.isComplete(m,s.campaign.ctx) || (m.number===160 && !v.flags.valeRoute160))
       && !v.flags['classic'+m.number] && ROUTES[m.number];
     if (r === this.route) return;
     this.cancel();
@@ -85,6 +85,10 @@ export class ValeTrials {
       option(a[0],()=>this.end(a[1]),true),option(b[0],()=>this.end(b[1])),
       option('Pensar mais',()=>{})
     ],{title:r.title});
+    if(r.kind==='spring')return choose(['Irrigar a horta • +3 ervas por dia','garden'],['Abastecer a patrulha • +15 fúria por dia','guard']);
+    if(r.kind==='trade')return choose(['Devolver o penhor • +2 ferros por dia','iron'],['Aceitar prata • +18 moedas por dia','silver']);
+    if(r.kind==='refuge')return choose(['Montar enfermaria • cura diária de 30 PV','heal'],['Mandar mantimentos • +2 comidas por dia','food']);
+    if(r.kind==='oasis')return choose(['Areia do tempo • combo reduz recargas em 0,5 s','clock'],['Vento do deserto • combo dá 4 vigor','wind']);
     if (r.kind==='bread') return choose(['Alimentar os irmãos','family'],['Abastecer a patrulha','patrol']);
     if (r.kind==='pup') return choose(['Soltar o filhote','free'],['Reforçar o portão','gate']);
     if (r.kind==='betray') return choose(['Contar à vila','truth'],['Proteger Bram','silence']);

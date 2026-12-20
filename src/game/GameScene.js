@@ -1,3 +1,5 @@
+import { isFurious, updateCrest } from './BossVisual.js';
+import { recoverAdventure, showSaveStatus } from './Recovery.js';
 import { strikeBonus, empoweredShot } from './Mastery.js';
 import { ValeWorld } from './ValeWorld.js';
 import { lifeState, updateLife, lifeKill, practice, STYLES } from './ValeLife.js';
@@ -704,11 +706,12 @@ export class GameScene extends Phaser.Scene {
       ? 'Save antigo migrado para a versão 2.'
       : saved ? 'Bom retorno a LENDAS!' : 'Explore, colete e fortaleça seu lar.';
     this.ui.showMessage(returnMessage);
-    if (this.progression.hasPendingChoice) this.showLevelUpChoice();
+    this.awaitingLevel=this.progression.hasPendingChoice;
     this.raid.checkDay(this.timeState.dayCount);
     this.invasion.checkDay(this.timeState.dayCount);
     this.announceXpEvent();
     // Jogo novo: escolher o personagem (os testes automáticos pulam; ?escolha=1 força).
+    if (!saved && saveResult.error) recoverAdventure(this);
     if (!saved && shouldAskHero()) this.heroChoice = new HeroChoice(this);
     this.saveTimer = this.time.addEvent({ delay: 60000, loop: true, callback: () => this.save() });
     this.lastPhase = this.timeState.phase;
@@ -973,7 +976,7 @@ export class GameScene extends Phaser.Scene {
     return Boolean(this.interiors?.isOpen || this.backpackPanel?.isOpen ||
       this.touch?.layout?.panel || this.lan?.isOpen ||
       this.gameOver ||
-      this.progression?.hasPendingChoice ||
+      this.choosingLevel ||
       this.worldMap?.isOpen ||
       this.buildingMenu?.isOpen ||
       this.itemInfo?.isOpen ||
@@ -993,9 +996,15 @@ export class GameScene extends Phaser.Scene {
 
   /** Trava/destrava o golem e mostra o aviso de área restrita perto dele. */
   updateGolemLock() {
-    const boss = this.boss;
-    if (!boss) return;
     const lock = this.golemLockMission();
+    if ((!this.boss || this.boss.dead) && !lock &&
+        this.campaign?.state.stateOf('m096')!=='active' && this.campaign?.state.stateOf('m097')!=='active')return;
+    if (!this.boss && !lock && this.campaign?.bossNeeded(BOSS_CONFIG.campaignTag)) {
+      const maxHealth=BOSS_CONFIG.maxHealth;
+      this.boss=new BiomeBoss(this,BOSS_CONFIG.x,BOSS_CONFIG.y,{maxHealth,health:maxHealth*this.campaign.bossStartRatio(BOSS_CONFIG.campaignTag)});
+    }
+    const boss=this.boss;
+    if (!boss) return;
     boss.locked = Boolean(lock);
     // Save antigo em que o golem já tinha sido derrotado: ele volta para as missões dele.
     if (boss.dead && !lock && this.campaign?.bossNeeded?.(BOSS_CONFIG.campaignTag)) {
@@ -1031,15 +1040,27 @@ export class GameScene extends Phaser.Scene {
     this.campaign?.emit({ type: 'bossPhase', target: BOSS_CONFIG.campaignTag, ratio });
     if (ratio <= 0.5 && !boss.enraged && boss.health > 0) {
       // BiomeBoss.hit aplica a fase, a velocidade e os efeitos depois deste aviso.
-      this.showEpic?.('O COLOSSO DESPERTA', `O ${BOSS_CONFIG.name} entra em fúria!`, 2600);
+      this.ui.showMessage('O Golem entrou em fúria! Use Resfriar.');
     }
   }
 
   /** Algum painel que deve pausar o jogo está aberto? */
+  get choosingLevel() {return this.levelUpOverlay?.root?.hidden===false;}
+
+  checkLevelPrompt(time) {
+    if(!this.awaitingLevel || this.choosingLevel || this.isUiPaused() || this.gameOver) return;
+    if(time<(this.checkLevelAt??0)) return;
+    this.checkLevelAt=time+350;
+    if(this.activeCombatBoss() || this.arena?.active || this.raid?.active || this.nearestEnemy(175) ||
+       this.campaign.state.tracked==='m098' || this.vale?.trials?.running) return;
+    this.awaitingLevel=false;
+    this.showLevelUpChoice();
+  }
+
   isUiPaused() {
     return Boolean(this.interiors?.isOpen || this.backpackPanel?.isOpen ||
       this.touch?.layout?.panel || this.lan?.isOpen ||
-      this.progression?.hasPendingChoice ||
+      this.choosingLevel ||
       this.worldMap?.isOpen ||
       this.buildingMenu?.isOpen ||
       this.itemInfo?.isOpen ||
@@ -1110,6 +1131,7 @@ export class GameScene extends Phaser.Scene {
       this.hudCamera?.setVisible(!mapOpaque && !this.photoMode);
     }
 
+    this.checkLevelPrompt(time);
     const paused = this.isUiPaused();
     if (this.epicBanner) {
       this.epicBanner.style.visibility = paused ? 'hidden' : '';
@@ -1119,6 +1141,7 @@ export class GameScene extends Phaser.Scene {
       this.attackKey = null;
       this.attackPointer = null;
     }
+    this.ui.updateCharge(time);
     if (paused !== this.wasUiPaused) {
       this.wasUiPaused = paused;
       if (paused) {
@@ -1246,7 +1269,7 @@ export class GameScene extends Phaser.Scene {
       const region=this.regionWorld?.regionOf?.(this.player.x,this.player.y)??'vale';
       this.audio.playMusic(region);
       const foe=activeBoss;
-      if(!paused) this.audio.score?.(musicState,region,this.timeState.isNight,!!foe && foe.health<foe.maxHealth*.5,
+      if(!paused) this.audio.score?.(musicState,region,this.timeState.isNight,isFurious(foe),
         this.campaign?.state.currentMission?.number===159,this.time.now);
     }
     this.companions?.update(delta, paused);
@@ -1298,7 +1321,7 @@ export class GameScene extends Phaser.Scene {
     const isNearCamp = this.camp.isNear(this.player.x, this.player.y);
     this.updateCampEntry(isNearCamp);
     this.touch.update({
-      hidden: paused || this.worldMap.isOpen || this.buildingMenu?.isOpen || this.progression.hasPendingChoice,
+      hidden: paused || this.worldMap.isOpen || this.buildingMenu?.isOpen || this.choosingLevel,
       nearCamp: isNearCamp,
       campOpen: this.ui.campOpen
     });
@@ -1316,6 +1339,7 @@ export class GameScene extends Phaser.Scene {
       secondsUntilNight: this.timeState.secondsUntilNight
     }, resource, nearestStructure, backpack, enemy, isNearCamp, this.enemies, this.world, this.storeAllAvailable);
     const activeBoss = this.activeCombatBoss();
+    updateCrest(this,activeBoss);
     this.ui.updateBossHealth?.(activeBoss, this.player);
     this.ui.updateBossBar?.(activeBoss, this.player);
   }
@@ -1615,7 +1639,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   attackNearby() {
-    if ((this.player.paralyzedMs ?? 0) > 0 || this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.buildingMenu?.isOpen || this.itemInfo?.isOpen || this.settingsPanel?.isOpen || this.campaign?.ui?.isBlocking || this.gameOver) return;
+    if ((this.player.paralyzedMs ?? 0) > 0 || this.choosingLevel || this.worldMap?.isOpen || this.buildingMenu?.isOpen || this.itemInfo?.isOpen || this.settingsPanel?.isOpen || this.campaign?.ui?.isBlocking || this.gameOver) return;
     if (this.player.attackCooldown > 0) {
       this.player.bufferAction?.('attack');
       return;
@@ -1623,7 +1647,7 @@ export class GameScene extends Phaser.Scene {
     this.player.attackCooldown = COMBAT_CONFIG.basicAttackCooldownMs;
     this.training.attack = true;
     const held = this.attackKey || this.attackPointer != null;
-    const charge = held && this.time.now - this.heldSince >= 780 && this.player.stamina >= 12;
+    const charge = !this.gear?.weapon?.thrown && this.settingsPanel?.settings.combatHold!=='combo' && held && this.time.now - this.heldSince >= 780 && this.player.stamina >= 12;
     const weapon = this.gear?.weapon;
     this.audio.playSwing(charge ? 3 : this.comboStep, weapon?.id ?? weapon?.name ?? this.player.animator?.weaponLook);
     if (this.mining) this.cancelMining();
@@ -1665,6 +1689,7 @@ export class GameScene extends Phaser.Scene {
       this.effects.spawnSwingTrail(this.player.x, this.player.y, angle, false, this.player.animator?.weaponLook);
       return;
     }
+    const prepared=!!target.slow || target.stunMs>0;
     const counter = now < this.player.counterUntil;
     const charged = charge && !thrown;
     if (charged) {
@@ -1679,7 +1704,7 @@ export class GameScene extends Phaser.Scene {
       if (!target.isBoss && !target.isQuestBoss && !target.isRegionBoss) target.stun?.(240);
     }
     if (this.vale?.legendHit(target, charged, counter)) attack = Math.round(attack * 1.25);
-    attack = strikeBonus(this,target,attack,{charged,counter,finisher});
+    attack = strikeBonus(this,target,attack,{charged,counter,finisher,prepared});
     const strike = resolveStrike(target, counter && this.life.trophies.east ? Math.round(attack * 1.2) : attack, { counter, finisher, element:this.camp.equipment.activeEnchant });
     if (counter) {
       this.player.counterUntil = -Infinity;
@@ -1835,7 +1860,7 @@ export class GameScene extends Phaser.Scene {
 
   specialAttack() {
     if ((this.player.paralyzedMs ?? 0) > 0 ||
-        this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.ui.campOpen || this.buildingMenu?.isOpen || this.isUiPaused()) return;
+        this.choosingLevel || this.worldMap?.isOpen || this.ui.campOpen || this.buildingMenu?.isOpen || this.isUiPaused()) return;
     if (this.player.specialCooldown > 0) {
       if (this.player.specialCooldown <= 240) this.player.bufferAction?.('special');
       return;
@@ -1886,7 +1911,7 @@ export class GameScene extends Phaser.Scene {
     const player = this.player;
     if (!player) return;
     if (player.shoutCooldown > 0 || (player.paralyzedMs ?? 0) > 0 || player.shoutCharge < 100 ||
-        this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.ui.campOpen ||
+        this.choosingLevel || this.worldMap?.isOpen || this.ui.campOpen ||
         this.buildingMenu?.isOpen || this.isUiPaused() || this.gameOver) {
       if (player.shoutCooldown <= 0 && player.shoutCharge < 100) {
         this.ui.showMessage(`Fúria carregando: ${Math.floor(player.shoutCharge)}% (acerte ou leve dano)`);
@@ -2057,7 +2082,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   useItem(type) {
-    if (this.progression?.hasPendingChoice || this.worldMap?.isOpen || this.buildingMenu?.isOpen ||
+    if (this.choosingLevel || this.worldMap?.isOpen || this.buildingMenu?.isOpen ||
         this.player.health <= 0 || this.gameOver) return;
     // Poções de vida têm um pequeno intervalo entre um gole e outro.
     const isHealthPotion = HOTKEY_ITEMS[1].includes(type);
@@ -2885,8 +2910,7 @@ export class GameScene extends Phaser.Scene {
       this.showEpic(WARD_TIP_TITLE, WARD_TIP_TEXT, 7000);
     }
     if (result.leveledUp) {
-      this.worldMap.close();
-      this.showLevelUpChoice();
+      this.awaitingLevel=true;
     } else if (announce) {
       this.ui.showMessage(`+${amount} XP`);
       // Texto flutuante ciano no jogador (com throttle para não virarwall of text em hordas).
@@ -3049,17 +3073,19 @@ export class GameScene extends Phaser.Scene {
     this.isRespawning = true;
     // Marca onde o jogador caiu (caveira vermelha no minimapa) para voltar e pegar o loot.
     this.deathMarker = { x: Math.round(this.player.x), y: Math.round(this.player.y) };
-    this.arena?.end('Você caiu na arena. Fim da tentativa.');
+    const practicing=!!this.arena?.active;
     this.achievements?.note('deaths'); // conquista de mortes (só aviso/título)
     const day = this.timeState.dayCount;
     const camp = this.camp;
     const raidActive = Boolean(this.raid?.active);
     let mode = 'normal';
     if (camp.unlocked('house', 'autoRevive') && camp.lastAutoReviveDay !== day) mode = 'house';
+    else if (practicing) mode='practice';
     else if (camp.unlocked('campfire', 'unlimitedRevive')) mode = 'campfire';
     else if (camp.unlocked('campfire', 'localRevive') && this.timeState.isNight && camp.lastLocalReviveNight !== day) mode = 'campfire';
     else if (raidActive) mode = 'raid';
 
+    if(practicing && mode!=='house') this.arena.end('Fim do treino. Mochila preservada.');
     this.player.knockbackTimer = 0;
     this.player.dodgeTimer = 0;
     this.player.knockbackX = 0;
@@ -3092,7 +3118,7 @@ export class GameScene extends Phaser.Scene {
         ? Math.max(BUILDING_DEFS.campfire.reviveHealthRatio, raidActive ? 0.3 : 0)
         : mode === 'raid' ? 0.3 : 1;
       this.player.health = Math.max(1, Math.round(this.player.maxHealth * ratio));
-      message = mode === 'campfire'
+      message = mode === 'practice' ? 'Treino encerrado. Sua mochila foi preservada.' : mode === 'campfire'
         ? 'A Fogueira te ressuscitou com 50% de vida.'
         : mode === 'raid'
           ? 'Você caiu no ataque e voltou à fogueira com 30% de vida.'
@@ -3453,7 +3479,7 @@ export class GameScene extends Phaser.Scene {
     const mode = this.settingsPanel?.labels ?? 'auto';
     for (const npc of [...this.camp.plazaNpcs, ...this.campaign.npcs.values()]) {
       const near = mode==='always' || Math.hypot(npc.x-this.player.x,npc.y-this.player.y)<(this.touch.enabled ? 110 : 170);
-      npc.label?.setVisible(near);
+      npc.label?.setVisible(near && !this.crestOwner);
     }
     const labels = [
       ...Object.values(this.camp.buildings).map((building) => building.label),
@@ -4098,7 +4124,7 @@ export class GameScene extends Phaser.Scene {
 
   save() {
     if (!this.inventory || !this.player || !this.camp || this.skipSave || this.heroChoice?.isOpen) return;
-    const saved = saveGame({
+    const snapshot = {
       mapRevision: MAP_REVISION,
       realm: this.realm,
       frontier: this.frontier,
@@ -4145,7 +4171,10 @@ export class GameScene extends Phaser.Scene {
       incidents: this.incidents?.serialize(),
       activeSkills: this.activeSkills?.serialize?.(),
       hero: { gender: this.heroGender }
-    });
+    };
+    const saved=saveGame(snapshot);
+    this.unsavedSnapshot=saved?null:snapshot;
+    showSaveStatus(this,saved);
     if (saved) this.lan?.link?.schedule();
     return saved;
   }

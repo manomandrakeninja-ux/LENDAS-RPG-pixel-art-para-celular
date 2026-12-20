@@ -1,3 +1,4 @@
+import {isFurious} from './BossVisual.js';
 import Phaser from 'phaser';
 import { BUILDING_DEFS, DUNGEON_CONFIG } from '../data/buildings.js';
 import { HARVEST_STRUCTURE_TYPES } from '../data/harvestStructures.js';
@@ -330,6 +331,30 @@ export class GameUI {
     });
   }
 
+  updateCharge(time) {
+    const s=this.scene;
+    const holding=!s.gear?.weapon?.thrown && (s.attackKey || s.attackPointer!=null) && s.settingsPanel?.settings.combatHold!=='combo';
+    const step=holding ? Math.min(100,Math.floor((time-s.heldSince)/39)*5) : 0;
+    if(!step || step<0) {
+      if(this.meter && !this.meter.hidden)this.meter.hidden=true;
+      return;
+    }
+    if(!this.meter) {
+      const el=document.createElement('div');
+      el.className='charge-meter';
+      document.body.append(el);
+      s.events.once('shutdown',()=>el.remove());
+      this.meter=el;
+    }
+    this.meter.hidden=false;
+    const vigor=s.player.stamina;
+    const line=vigor<12?'Sem vigor para carga':vigor<34?'−12 vigor • sem reserva para esquiva':'Carga • −12 vigor';
+    if(this.meter.textContent!==line)this.meter.textContent=line;
+    if(this.chargeStep===step)return;
+    this.chargeStep=step;
+    this.meter.style.setProperty('--ready',step+'%');
+  }
+
   updateMobileSkills(player, progression, modalOpen) {
     const system = this.scene.activeSkills;
     if (!this.mobileSkills || !system) return;
@@ -338,9 +363,10 @@ export class GameUI {
     if (hide) return;
     const level = progression?.level ?? 1;
     const now = this.scene.time.now;
-    const lesson = this.scene.vale?.trials.route?.number===1;
+    const lesson = this.scene.vale?.trials.route?.number===1 && this.scene.settingsPanel?.settings.firstBar!=='full';
     if (this.lesson!==lesson) {
       this.lesson=lesson;
+      document.body.classList.toggle('first-spark',lesson);
       this.mobileSkills.classList.toggle('teach-lightning',lesson);
     }
     if (this.powerLevel && level>this.powerLevel && (level===3 || level===5)) {
@@ -1451,7 +1477,7 @@ export class GameUI {
     } else {
       this.bossBarTrailPct = Math.max(pct, this.bossBarTrailPct - 0.8);
     }
-    const enraged = Boolean(boss.enraged || (boss.phase ?? 1) >= 2 || (hp / maxHp <= 0.5 && boss.hasPhase2 !== false));
+    const enraged = isFurious(boss);
     const name = String(boss.name ?? 'CHEFE').toUpperCase();
     const title = String(boss.title ?? boss.subtitle ?? (boss.level ? `CHEFE • NÍVEL ${boss.level}` : 'GUARDIÃO DO BIOMA')).toUpperCase();
     const trailRound = Math.round(this.bossBarTrailPct * 10) / 10;

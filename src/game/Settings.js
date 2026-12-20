@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volume: 70, // 0 a 100
   shake: true,
   labels: 'auto', // auto | always | near
+  combatHold:'charge', firstBar:'simple',
   stickSize: 'medium', // small | medium | large
   stickSide: 'left', // left | right
   zoom: 'normal', // near | normal | far | farthest (zoom da câmera)
@@ -29,6 +30,7 @@ export const STICK_SIZES = Object.freeze({
 const CHOICES = {
   interface: ['auto', 'pc', 'mobile'],
   labels: ['auto', 'always', 'near'],
+  combatHold:['charge','combo'], firstBar:['simple','full'],
   stickSize: ['small', 'medium', 'large'],
   stickSide: ['left', 'right'],
   zoom: ['near', 'normal', 'far', 'farthest'],
@@ -48,6 +50,7 @@ export function normalizeSettings(raw = {}) {
   const value = { ...DEFAULT_SETTINGS };
   if (CHOICES.interface.includes(raw.interface)) value.interface = raw.interface;
   if (CHOICES.labels.includes(raw.labels)) value.labels = raw.labels;
+  for(const key of ['combatHold','firstBar']) if(CHOICES[key].includes(raw[key]))value[key]=raw[key];
   if (CHOICES.stickSize.includes(raw.stickSize)) value.stickSize = raw.stickSize;
   if (CHOICES.stickSide.includes(raw.stickSide)) value.stickSide = raw.stickSide;
   if (CHOICES.zoom.includes(raw.zoom)) value.zoom = raw.zoom;

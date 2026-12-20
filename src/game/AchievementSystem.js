@@ -105,7 +105,7 @@ export class AchievementSystem {
   }
 
   pumpToasts() {
-    if (this.toastActive || !this.toastQueue?.length) return;
+    if (this.toastActive || !this.toastQueue?.length || this.scene.crestOwner || this.scene.isUiPaused?.()) return;
     this.toastActive = true;
     const achievement = this.toastQueue.shift();
     const el = document.createElement('div');
@@ -143,7 +143,8 @@ export class AchievementSystem {
   }
 
   update() {
-    if (this.titleText && this.scene.player) this.titleText.setPosition(this.scene.player.x, Math.round((this.scene.player.feetY?.() ?? this.scene.player.y + 6) + 2));
+    if(this.toastQueue?.length && !this.toastActive)this.pumpToasts();
+    if (this.titleText && this.scene.player) this.titleText.setVisible(this.scene.ui?.bossBar?.hidden!==false).setPosition(this.scene.player.x, Math.round((this.scene.player.feetY?.() ?? this.scene.player.y + 6) + 2));
   }
 
   serialize() { return this.state.serialize(); }

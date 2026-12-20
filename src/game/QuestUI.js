@@ -227,7 +227,7 @@ export class QuestUI {
     const first = tracked?.number === 1;
     const vale = this.scene.vale;
     const alt = tracked && vale && ROUTES[tracked.number];
-    const alternate = alt && !vale.flags['classic'+tracked.number] && !state.isComplete(tracked,ctx);
+    const alternate = alt && !vale.flags['classic'+tracked.number] && (!state.isComplete(tracked,ctx) || (tracked.number===160 && !vale.flags.valeRoute160));
     if (vale && (alternate || vale.secrets.track())) {
       const target = this.campaign.trackedTarget();
       const secret = vale.secrets.track();
@@ -235,7 +235,7 @@ export class QuestUI {
       const inAbyss=cave?.cave==='abismo-brasa';
       const stairs=alt?.floor!=null && (!inAbyss || cave.floor!==alt.floor);
       const defending=!secret && vale.trials.running && alt.kind==='protect';
-      const action = defending ? (vale.trials.cart?'Defenda a carroça':alt.number===156?'Defenda o altar':'Defenda a bandeira') : secret ? secret.name : first && !touch ? 'Acenda a fogueira com Raio' : stairs ? (target?.name||'Abismo')+' → andar '+(alt.floor+1)
+      const action = target?.name==='Voltar à superfície'||target?.name?.startsWith('Voltar •') ? target.name : defending ? (vale.trials.cart?'Defenda a carroça':alt.number===156?'Defenda o altar':'Defenda a bandeira') : secret ? secret.name : first && !touch ? 'Acenda a fogueira com Raio' : stairs ? (target?.name||'Abismo')+' → andar '+(alt.floor+1)
         : vale.trials.running ? target?.name || alt.hint : alt.hint;
       const route = defending ? 'Inimigos restantes • '+vale.trials.guards.filter(e=>e.active && !e.dead).length :
         target && target.distance>70 ? target.direction+' • '+target.steps+' passos' : touch ? 'Toque no botão de ação' : interact;
@@ -270,7 +270,7 @@ export class QuestUI {
       <p class="quest-tracker__kicker">Capítulo ${tracked.chapter} • missão ${tracked.number}/${MISSIONS.length}</p>
       <h3>${escapeHtml(tracked.title)}</h3>
       ${first && !ready ? '<p class="quest-tracker__guide">Siga a bússola até um toco. ' + escapeHtml(interact) + ' para pegar a madeira.</p>' : ''}
-      <p class="quest-short">${ready ? 'Entregar • ' + escapeHtml(NPCS[tracked.npc]?.name ?? 'Diário') : first ? 'Madeira ' + Math.min(5, state.objectiveValue(tracked, 0, ctx)) + '/5 · ' + (target?.distance < 58 ? 'Coletar' : 'Siga a seta') : escapeHtml(currentStep || tracked.title)}</p>
+      <p class="quest-short">${ready ? 'Entregar • ' + escapeHtml(NPCS[tracked.npc]?.name ?? 'Diário') : first ? 'Madeira ' + Math.min(5, state.objectiveValue(tracked, 0, ctx)) + '/5 · ' + (target?.distance < 58 ? 'Coletar' : 'Siga a seta') : escapeHtml(currentStep || tracked.title)}${!first && target?.distance>70?' · '+target.direction+' '+target.steps+' passos':''}</p>
       <ul>${lines}</ul>
       ${route}
       ${ready ? `<p class="quest-tracker__ready">Pronta! Entregue a ${escapeHtml(NPCS[tracked.npc]?.name ?? 'pelo Diário')}</p>` : ''}`;
@@ -681,6 +681,7 @@ export class QuestUI {
         </div>
       </div>`;
     this.dialog.hidden = false;
+    this.dialog.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
     this.dialog.onclick = (event) => {
       const button = event.target.closest('button[data-dialog]');
       if (!button || button.disabled) return;

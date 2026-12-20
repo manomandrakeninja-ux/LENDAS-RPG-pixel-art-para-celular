@@ -17,6 +17,40 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const FALLBACK_CACHE = new WeakMap();
 
 /** Ensures a valid { unit, mat, solid } bundle even if called without Actor3DTextures in tests. */
+// Shared forms keep the existing animation pivots. The waist and jaw taper
+// independently of the bounding box, so hit ranges remain unchanged.
+function sculpt(THREE, unit) {
+  if (unit.muscle) return;
+  for (const [name,profile] of Object.entries({
+    muscle:[.56,.96,1,.56], chest:[.73,1,.88,.63], crag:[.72,1,.98,.77]
+  })) {
+    const shell=new THREE.CylinderGeometry(.5,.5,1,8,3).toNonIndexed();
+    const p=shell.attributes.position;
+    for(let i=0;i<p.count;i++) {
+      const row=Math.round((.5-p.getY(i))*3);
+      const radius=profile[row]*(name==='crag'?1+.10*Math.sin(14*p.getX(i)+9*p.getZ(i)+row):1.06);
+      p.setXYZ(i,p.getX(i)*radius,p.getY(i),p.getZ(i)*radius);
+    }
+    shell.computeVertexNormals();
+    unit[name]=shell;
+  }
+  // A series of ribs joined at scalloped trailing edges. Negative X
+  // scaling mirrors one wing about its articulated socket.
+  for(const name of ['sail','wing','cape']) {
+    const span=new THREE.PlaneGeometry(1,1,8,1);
+    const p=span.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i), k=i%9, edge=k%2?.19:0;
+      const height=name==='cape' ? (i<9?.5:-.5+edge) :
+        i<9 ? .5-.2*x*x : -.52+edge+(k>5?(k-5)*.21:0);
+      p.setXYZ(i,x*(name==='cape' && i<9?.7:1),height,.22*Math.sin(k*Math.PI/4));
+    }
+    if(name==='wing') span.rotateX(Math.PI/2);
+    span.computeVertexNormals();
+    unit[name]=span;
+  }
+}
+
 function ensureTex(THREE, tex) {
   if (tex?.unit && typeof tex.mat === 'function' && typeof tex.solid === 'function') return tex;
   if (FALLBACK_CACHE.has(THREE)) return FALLBACK_CACHE.get(THREE);
@@ -452,6 +486,8 @@ export const SUPPORTED_ANIMALS = Object.freeze([
 
 function resolveConfig(kind, isBoss) {
   if (kind === 'boss') return MONSTER_CONFIGS.titan;
+  if(isBoss && kind==='bear')return {...MONSTER_CONFIGS.bear,h:78,polar:true,skinTint:0xe4eff8,maneColor:0xf6f9ff,bellyColor:0xacc4db,eyeColor:0x172653};
+  if(isBoss && kind==='treant')return {...MONSTER_CONFIGS.treant,h:85};
   if (MONSTER_CONFIGS[kind]) return MONSTER_CONFIGS[kind];
   return isBoss ? MONSTER_CONFIGS.orcChief : MONSTER_CONFIGS.goblin;
 }
@@ -544,7 +580,7 @@ function buildBipedRig(THREE, cfg, t, scale) {
   const hips = new THREE.Group();
   hips.position.y = hipY;
   body.add(hips);
-  hips.add(part(THREE, t.unit.box, armorMat, 13 * s * bulky, 6 * s, 9 * s * bulky, 0, 0, 0));
+  hips.add(part(THREE, t.unit.muscle, armorMat, 13 * s * bulky, 6 * s, 9 * s * bulky, 0, 0, 0));
 
   // Articulated legs (leg -> shin -> foot)
   const makeLeg = (side) => {
@@ -552,12 +588,12 @@ function buildBipedRig(THREE, cfg, t, scale) {
     leg.position.set(side * 4.2 * s * bulky, -2 * s, 0);
     hips.add(leg);
     const thighW = (cfg.skeletal ? 2.4 : 4.6) * s * bulky;
-    leg.add(part(THREE, t.unit.box, cfg.skeletal ? skinMat : armorMat, thighW, 8.5 * s, thighW, 0, -4.2 * s, 0));
+    leg.add(part(THREE, t.unit.muscle, cfg.skeletal ? skinMat : armorMat, thighW, 8.5 * s, thighW, 0, -4.2 * s, 0));
     const shin = new THREE.Group();
     shin.position.set(0, -8.2 * s, 0);
     leg.add(shin);
-    shin.add(part(THREE, t.unit.box, cfg.skeletal ? skinMat : bootMat, thighW * 0.9, 8 * s, thighW * 0.9, 0, -4 * s, 0));
-    shin.add(part(THREE, t.unit.box, bootMat, thighW * 1.1, 2.4 * s, thighW * 1.45, 0, -7.2 * s, 1.2 * s));
+    shin.add(part(THREE, t.unit.muscle, cfg.skeletal ? skinMat : bootMat, thighW * 0.9, 8 * s, thighW * 0.9, 0, -4 * s, 0));
+    shin.add(part(THREE, t.unit.muscle, bootMat, thighW * 1.1, 2.4 * s, thighW * 1.45, 0, -7.2 * s, 1.2 * s));
     return { leg, shin };
   };
 
@@ -567,7 +603,7 @@ function buildBipedRig(THREE, cfg, t, scale) {
     skirt.position.set(0, -2 * s, 0);
     hips.add(skirt);
     skirt.add(part(THREE, t.unit.cone, armorMat, 16 * s * bulky, 18 * s, 14 * s * bulky, 0, -8 * s, 0, { rx: Math.PI }));
-    skirt.add(part(THREE, t.unit.box, t.solid(cfg.capeColor ?? cfg.armorTint ?? 0x1a1932), 12 * s * bulky, 10 * s, 6 * s, 0, -10 * s, -3 * s));
+    skirt.add(part(THREE, t.unit.chest, t.solid(cfg.capeColor ?? cfg.armorTint ?? 0x1a1932), 12 * s * bulky, 10 * s, 6 * s, 0, -10 * s, -3 * s));
   } else {
     legL = makeLeg(1);
     legR = makeLeg(-1);
@@ -578,16 +614,20 @@ function buildBipedRig(THREE, cfg, t, scale) {
   torso.position.set(0, 3 * s, 0);
   hips.add(torso);
   if (cfg.skeletal) {
-    torso.add(part(THREE, t.unit.box, skinMat, 3.2 * s, 14 * s, 3.2 * s, 0, 7 * s, -1 * s));
+    torso.add(part(THREE, t.unit.muscle, skinMat, 3.2 * s, 14 * s, 3.2 * s, 0, 7 * s, -1 * s));
     for (let i = 0; i < 3; i += 1) {
-      torso.add(part(THREE, t.unit.box, skinMat, 11 * s, 1.8 * s, 7 * s, 0, (4 + i * 3.8) * s, 0.4 * s));
+      torso.add(part(THREE, t.unit.muscle, skinMat, 11 * s, 1.8 * s, 7 * s, 0, (4 + i * 3.8) * s, 0.4 * s));
     }
-    torso.add(part(THREE, t.unit.box, armorMat, 13 * s, 5 * s, 8 * s, 0, 12 * s, 0));
+    torso.add(part(THREE, t.unit.chest, armorMat, 13 * s, 5 * s, 8 * s, 0, 12 * s, 0));
   } else {
-    torso.add(part(THREE, t.unit.box, armorMat, 15 * s * bulky, 15.5 * s, 10.5 * s * bulky, 0, 7.8 * s, 0));
+    torso.add(part(THREE, t.unit.chest, armorMat, 15 * s * bulky, 15.5 * s, 10.5 * s * bulky, 0, 7.8 * s, 0));
   }
   if (cfg.coreColor) {
     torso.add(part(THREE, t.unit.octa, t.solid(cfg.coreColor, { emissive: cfg.coreColor, emissiveIntensity: 0.95 }), 5 * s * bulky, 6 * s * bulky, 4 * s, 0, 9 * s, 5.2 * s * bulky));
+  }
+  if(cfg.boss && cfg.wings) for(const side of [-1,1]) {
+    torso.add(part(THREE,t.unit.octa,armorMat,12*s,22*s,9*s,side*12*s,15*s,0,{rz:-side*.8}));
+    torso.add(part(THREE,t.unit.octa,t.solid(0xff823b),2*s,14*s,3*s,side*7*s,10*s,6*s,{rz:-side*.98}));
   }
   if (cfg.pauldrons) {
     const pMat = t.mat('knight-plate', cfg.armorTint ?? 0x858585);
@@ -604,7 +644,7 @@ function buildBipedRig(THREE, cfg, t, scale) {
     cape.position.set(0, 14 * s, -5.5 * s * bulky);
     torso.add(cape);
     const cMat = t.mat('crimson-cape', { tint: cfg.capeColor, doubleSide: true });
-    cape.add(part(THREE, t.unit.box, cMat, 14 * s * bulky, 21 * s, 1.4 * s, 0, -10.5 * s, -0.6 * s, { rx: 0.12 }));
+    cape.add(part(THREE, t.unit.cape, cMat, 14 * s * bulky, 21 * s, 1.4 * s, 0, -10.5 * s, -0.6 * s, { rx: 0.12 }));
   }
 
   // Optional articulated wings (Demon, Abyss Lord)
@@ -617,13 +657,13 @@ function buildBipedRig(THREE, cfg, t, scale) {
       const w1 = new THREE.Group();
       w1.position.set(side * 6 * s * bulky, 13 * s, -5.5 * s * bulky);
       torso.add(w1);
-      w1.add(part(THREE, t.unit.box, wBone, 18 * s * sp, 2.4 * s, 2.4 * s, side * 9 * s * sp, 2 * s, 0, { rz: side * 0.25 }));
-      w1.add(part(THREE, t.unit.box, wMem, 17 * s * sp, 14 * s * sp, 0.9 * s, side * 9 * s * sp, -3 * s, -0.8 * s));
+      w1.add(part(THREE, t.unit.muscle, wBone, 18 * s * sp, 2.4 * s, 2.4 * s, side * 9 * s * sp, 2 * s, 0, { rz: side * 0.25 }));
+      w1.add(part(THREE, t.unit.sail, wMem, side * 17 * s * sp, 14 * s * sp, 0.9 * s, side * 9 * s * sp, -3 * s, -0.8 * s));
       const w2 = new THREE.Group();
       w2.position.set(side * 17 * s * sp, 4 * s, 0);
       w1.add(w2);
-      w2.add(part(THREE, t.unit.box, wBone, 16 * s * sp, 2 * s, 2 * s, side * 8 * s * sp, -2 * s, 0, { rz: -side * 0.25 }));
-      w2.add(part(THREE, t.unit.box, wMem, 16 * s * sp, 13 * s * sp, 0.8 * s, side * 8 * s * sp, -6 * s, -0.6 * s));
+      w2.add(part(THREE, t.unit.muscle, wBone, 16 * s * sp, 2 * s, 2 * s, side * 8 * s * sp, -2 * s, 0, { rz: -side * 0.25 }));
+      w2.add(part(THREE, t.unit.sail, wMem, side * 16 * s * sp, 13 * s * sp, 0.8 * s, side * 8 * s * sp, -6 * s, -0.6 * s));
       return [w1, w2];
     };
     [wingL1, wingL2] = makeWing(1);
@@ -635,7 +675,7 @@ function buildBipedRig(THREE, cfg, t, scale) {
   head.position.set(0, 16.5 * s, cfg.hunched ? 2.5 * s : 0);
   torso.add(head);
   const headSize = 10.5 * s * (cfg.bulky ? 1.08 : 1);
-  head.add(part(THREE, t.unit.box, skinMat, headSize, headSize * 0.98, headSize * 0.98, 0, headSize * 0.48, 0));
+  head.add(part(THREE, t.unit.muscle, skinMat, headSize, headSize * 0.98, headSize * 0.98, 0, headSize * 0.48, 0));
 
   // Eyes (bright emissive dots on +Z face)
   for (const side of [-1, 1]) {
@@ -643,7 +683,14 @@ function buildBipedRig(THREE, cfg, t, scale) {
   }
 
   if (cfg.lupine) {
-    head.add(part(THREE, t.unit.box, skinMat, 5.5 * s, 4.5 * s, 6 * s, 0, headSize * 0.35, headSize * 0.65));
+    const fur=t.solid(0x645872);
+    for(const side of [-1,1]){
+      torso.add(part(THREE,t.unit.cone,fur,8*s,12*s,9*s,side*9*s,13*s,0,{rz:side*.77,rx:-.72}));
+      head.add(part(THREE,t.unit.cone,fur,5*s,10*s,7*s,side*5*s,4*s,0,{rz:-side*2.33}));
+      head.add(part(THREE,t.unit.cone,t.solid(0xffebca),1.5*s,4*s,1.5*s,side*2*s,.8*s,8*s,{rx:Math.PI}));
+    }
+    head.add(part(THREE,t.unit.muscle,t.solid(0x8f8393),6*s,3*s,6*s,0,3*s,7*s));
+    head.add(part(THREE, t.unit.muscle, skinMat, 5.5 * s, 4.5 * s, 6 * s, 0, headSize * 0.35, headSize * 0.65));
     for (const side of [-1, 1]) {
       head.add(part(THREE, t.unit.cone, skinMat, 3 * s, 6 * s, 3 * s, side * 3.8 * s, headSize * 1.15, -0.5 * s, { rz: -side * 0.2 }));
     }
@@ -665,11 +712,11 @@ function buildBipedRig(THREE, cfg, t, scale) {
 
   // Headgear
   if (cfg.headgear === 'hood') {
-    head.add(part(THREE, t.unit.box, armorMat, headSize * 1.14, headSize * 1.1, headSize * 1.14, 0, headSize * 0.54, -0.8 * s));
+    head.add(part(THREE, t.unit.muscle, armorMat, headSize * 1.14, headSize * 1.1, headSize * 1.14, 0, headSize * 0.54, -0.8 * s));
     head.add(part(THREE, t.unit.cone, armorMat, headSize * 0.9, 6 * s, headSize * 0.9, 0, headSize * 1.05, -2.5 * s, { rx: -0.45 }));
   } else if (cfg.headgear === 'helm' || cfg.headgear === 'hornedHelm') {
     const hMat = t.mat('knight-plate', cfg.armorTint ?? 0x92a1b9);
-    head.add(part(THREE, t.unit.box, hMat, headSize * 1.15, headSize * 1.1, headSize * 1.15, 0, headSize * 0.52, 0));
+    head.add(part(THREE, t.unit.muscle, hMat, headSize * 1.15, headSize * 1.1, headSize * 1.15, 0, headSize * 0.52, 0));
     head.add(part(THREE, t.unit.box, darkMat, headSize * 0.85, 2.2 * s, 1.2 * s, 0, headSize * 0.56, headSize * 0.57, { shadow: false }));
     if (cfg.headgear === 'hornedHelm') {
       const hornMat = t.solid(cfg.boss ? 0xffc825 : 0xc7cfdd);
@@ -686,15 +733,15 @@ function buildBipedRig(THREE, cfg, t, scale) {
   } else if (cfg.headgear === 'tricorn') {
     const hatMat = t.solid(0x1c121c);
     const trimMat = t.solid(0xffc825);
-    head.add(part(THREE, t.unit.box, hatMat, headSize * 1.75, 2.2 * s, headSize * 1.55, 0, headSize * 1.02, 0));
-    head.add(part(THREE, t.unit.box, trimMat, headSize * 1.78, 0.8 * s, headSize * 1.58, 0, headSize * 0.94, 0));
-    head.add(part(THREE, t.unit.box, hatMat, headSize * 1.05, 5.5 * s, headSize * 1.05, 0, headSize * 1.3, 0));
+    head.add(part(THREE, t.unit.muscle, hatMat, headSize * 1.75, 2.2 * s, headSize * 1.55, 0, headSize * 1.02, 0));
+    head.add(part(THREE, t.unit.muscle, trimMat, headSize * 1.78, 0.8 * s, headSize * 1.58, 0, headSize * 0.94, 0));
+    head.add(part(THREE, t.unit.muscle, hatMat, headSize * 1.05, 5.5 * s, headSize * 1.05, 0, headSize * 1.3, 0));
   } else if (cfg.headgear === 'nemes') {
     const gMat = t.solid(0xffc825, { emissive: 0xedab50, emissiveIntensity: 0.25 });
     const bMat = t.solid(0x0069aa);
-    head.add(part(THREE, t.unit.box, gMat, headSize * 1.5, headSize * 1.25, headSize * 0.9, 0, headSize * 0.5, -1.5 * s));
-    head.add(part(THREE, t.unit.box, bMat, headSize * 1.54, 2.2 * s, headSize * 0.92, 0, headSize * 0.92, -1.5 * s));
-    head.add(part(THREE, t.unit.box, bMat, headSize * 1.54, 2.2 * s, headSize * 0.92, 0, headSize * 0.42, -1.5 * s));
+    head.add(part(THREE, t.unit.muscle, gMat, headSize * 1.5, headSize * 1.25, headSize * 0.9, 0, headSize * 0.5, -1.5 * s));
+    head.add(part(THREE, t.unit.muscle, bMat, headSize * 1.54, 2.2 * s, headSize * 0.92, 0, headSize * 0.92, -1.5 * s));
+    head.add(part(THREE, t.unit.muscle, bMat, headSize * 1.54, 2.2 * s, headSize * 0.92, 0, headSize * 0.42, -1.5 * s));
     head.add(part(THREE, t.unit.cone, gMat, 2.4 * s, 5 * s, 2.4 * s, 0, headSize * 1.22, headSize * 0.45));
   } else if (cfg.headgear === 'shaman') {
     const feathers = [0xea323c, 0xffc825, 0x5ac54f, 0xffc825, 0xea323c];
@@ -718,11 +765,11 @@ function buildBipedRig(THREE, cfg, t, scale) {
     arm.position.set(side * 9.5 * s * bulky, 13.5 * s, 0);
     torso.add(arm);
     const w = (cfg.skeletal ? 2.2 : 4.4) * s * bulky;
-    arm.add(part(THREE, t.unit.box, cfg.skeletal ? skinMat : skinMat, w, 8 * s, w, 0, -4 * s, 0));
+    arm.add(part(THREE, t.unit.muscle, cfg.skeletal ? skinMat : skinMat, w, 8 * s, w, 0, -4 * s, 0));
     const forearm = new THREE.Group();
     forearm.position.set(0, -7.8 * s, 0);
     arm.add(forearm);
-    forearm.add(part(THREE, t.unit.box, skinMat, w * 0.92, 7.6 * s, w * 0.92, 0, -3.8 * s, 0));
+    forearm.add(part(THREE, t.unit.muscle, skinMat, w * 0.92, 7.6 * s, w * 0.92, 0, -3.8 * s, 0));
     const socket = new THREE.Group();
     socket.position.set(0, -7.2 * s, 1.5 * s);
     forearm.add(socket);
@@ -777,17 +824,17 @@ function buildColossusRig(THREE, cfg, t, scale) {
   const pelvis = new THREE.Group();
   pelvis.position.y = hipY;
   body.add(pelvis);
-  pelvis.add(part(THREE, t.unit.box, rockMat, 20 * s, 8 * s, 14 * s, 0, 0, 0));
+  pelvis.add(part(THREE, t.unit.crag, rockMat, 20 * s, 8 * s, 14 * s, 0, 0, 0));
 
   const makeLeg = (side) => {
     const leg = new THREE.Group();
     leg.position.set(side * 7.5 * s, -3 * s, 0);
     pelvis.add(leg);
-    leg.add(part(THREE, t.unit.box, rockMat, 8.5 * s, 10 * s, 9 * s, 0, -5 * s, 0));
+    leg.add(part(THREE, t.unit.crag, rockMat, 8.5 * s, 10 * s, 9 * s, 0, -5 * s, 0));
     const shin = new THREE.Group();
     shin.position.set(0, -9.5 * s, 0);
     leg.add(shin);
-    shin.add(part(THREE, t.unit.box, accentMat, 9.5 * s, 8.5 * s, 11 * s, 0, -4.2 * s, 1 * s));
+    shin.add(part(THREE, t.unit.crag, accentMat, 9.5 * s, 8.5 * s, 11 * s, 0, -4.2 * s, 1 * s));
     return { leg, shin };
   };
   const legL = makeLeg(1);
@@ -796,9 +843,22 @@ function buildColossusRig(THREE, cfg, t, scale) {
   const torso = new THREE.Group();
   torso.position.set(0, 4 * s, 0);
   pelvis.add(torso);
-  torso.add(part(THREE, t.unit.box, rockMat, 28 * s, 22 * s, 18 * s, 0, 11 * s, 0));
+  torso.add(part(THREE, t.unit.crag, rockMat, 28 * s, 22 * s, 18 * s, 0, 11 * s, 0));
   const core = part(THREE, t.unit.octa, coreMat, 9 * s, 10 * s, 5 * s, 0, 12 * s, 8.8 * s);
   torso.add(core);
+  if(cfg.horns && !cfg.treant) {
+    // The back is often the side facing the camera.
+    torso.add(part(THREE,t.unit.octa,coreMat,9*s,17*s,6*s,0,12*s,-8*s));
+    for(const side of [-1,1]){
+      torso.add(part(THREE,t.unit.crag,accentMat,11*s,8*s,8*s,side*8*s,16*s,-7*s,{rz:side*.5}));
+      torso.add(part(THREE,t.unit.octa,coreMat,2*s,12*s,3*s,side*7*s,9*s,-8*s,{rz:-side*.96}));
+    }
+  }
+  // Clusters of broken obsidian with exposed veins beside the core.
+  for (const side of [-1,1]) {
+    torso.add(part(THREE,t.unit.octa,accentMat,8*s,17*s,7*s,side*17*s,25*s,-2*s,{rz:-side*.54}));
+    torso.add(part(THREE,t.unit.octa,coreMat,2*s,12*s,2.4*s,side*8*s,14*s,8*s,{rz:-side*.83}));
+  }
   // Broad shoulder boulders
   for (const side of [-1, 1]) {
     torso.add(part(THREE, t.unit.sphere, accentMat, 13 * s, 12 * s, 13 * s, side * 16.5 * s, 19 * s, 0));
@@ -807,7 +867,7 @@ function buildColossusRig(THREE, cfg, t, scale) {
   const head = new THREE.Group();
   head.position.set(0, 23 * s, 2 * s);
   torso.add(head);
-  head.add(part(THREE, t.unit.box, rockMat, 13 * s, 12 * s, 12 * s, 0, 6 * s, 0));
+  head.add(part(THREE, t.unit.crag, rockMat, 13 * s, 12 * s, 12 * s, 0, 6 * s, 0));
   for (const side of [-1, 1]) {
     head.add(part(THREE, t.unit.box, eyeMat, 2.8 * s, 2 * s, 1.2 * s, side * 3 * s, 6.8 * s, 6 * s, { shadow: false }));
   }
@@ -838,12 +898,12 @@ function buildColossusRig(THREE, cfg, t, scale) {
     const arm = new THREE.Group();
     arm.position.set(side * 18.5 * s, 18 * s, 0);
     torso.add(arm);
-    arm.add(part(THREE, t.unit.box, rockMat, 8.5 * s, 13 * s, 8.5 * s, 0, -6.5 * s, 0));
+    arm.add(part(THREE, t.unit.crag, rockMat, 8.5 * s, 13 * s, 8.5 * s, 0, -6.5 * s, 0));
     const forearm = new THREE.Group();
     forearm.position.set(0, -12.5 * s, 0);
     arm.add(forearm);
-    forearm.add(part(THREE, t.unit.box, accentMat, 10.5 * s, 13 * s, 10.5 * s, 0, -6.5 * s, 1 * s));
-    forearm.add(part(THREE, t.unit.box, coreMat, 3 * s, 3 * s, 11 * s, 0, -11 * s, 1.4 * s, { shadow: false }));
+    forearm.add(part(THREE, t.unit.crag, accentMat, 10.5 * s, 13 * s, 10.5 * s, 0, -6.5 * s, 1 * s));
+    forearm.add(part(THREE, t.unit.crag, coreMat, 3 * s, 3 * s, 11 * s, 0, -11 * s, 1.4 * s, { shadow: false }));
     const socket = new THREE.Group();
     socket.position.set(0, -12 * s, 3 * s);
     forearm.add(socket);
@@ -872,7 +932,7 @@ function buildQuadRig(THREE, cfg, t, scale) {
   const body = new THREE.Group();
   root.add(body);
 
-  const furMat = t.mat(cfg.skinTex, cfg.skinTint ?? 0xffffff);
+  const furMat = cfg.polar?t.solid(cfg.skinTint):t.mat(cfg.skinTex, cfg.skinTint ?? 0xffffff);
   const maneMat = t.solid(cfg.maneColor ?? cfg.skinTint ?? 0x5d5d5d);
   const bellyMat = t.solid(cfg.bellyColor ?? 0xc7cfdd);
   const eyeMat = t.solid(cfg.eyeColor ?? 0xffc825, { emissive: cfg.eyeColor ?? 0xffc825, emissiveIntensity: 0.9 });
@@ -884,10 +944,13 @@ function buildQuadRig(THREE, cfg, t, scale) {
   body.add(spine);
 
   // Sculpted torso (chest + rump + belly)
-  spine.add(part(THREE, t.unit.box, furMat, 14 * s * stout, 11 * s * stout, 26 * s, 0, 2 * s, 0));
-  spine.add(part(THREE, t.unit.box, maneMat, 15.5 * s * stout, 12.5 * s * stout, 12 * s, 0, 3.2 * s, 7.5 * s));
-  spine.add(part(THREE, t.unit.box, bellyMat, 11 * s * stout, 4 * s, 22 * s, 0, -2.5 * s, 0));
+  spine.add(part(THREE, t.unit.muscle, furMat, 14 * s * stout, 11 * s * stout, 26 * s, 0, 2 * s, 0));
+  spine.add(part(THREE, t.unit.muscle, maneMat, 15.5 * s * stout, 12.5 * s * stout, 12 * s, 0, 3.2 * s, 7.5 * s));
+  spine.add(part(THREE, t.unit.muscle, bellyMat, 11 * s * stout, 4 * s, 22 * s, 0, -2.5 * s, 0));
 
+  if(cfg.boss && cfg.bushyTail) {
+    for(const side of [-1,1])for(const z of [3,9])spine.add(part(THREE,t.unit.cone,maneMat,6*s,13*s,7*s,side*6*s,6*s,z*s,{rx:-1.15,rz:-side*.35}));
+  }
   if (cfg.iceSpikes) {
     const ice = t.mat('ice-crystal', { emissive: 0x00cdf9, emissiveIntensity: 0.5 });
     for (let z = -8; z <= 8; z += 5.5) {
@@ -899,20 +962,20 @@ function buildQuadRig(THREE, cfg, t, scale) {
   const neck = new THREE.Group();
   neck.position.set(0, 4.5 * s, 12 * s);
   spine.add(neck);
-  neck.add(part(THREE, t.unit.box, maneMat, 9 * s * stout, 8.5 * s, 8 * s, 0, 3.5 * s, 2.5 * s, { rx: 0.3 }));
+  neck.add(part(THREE, t.unit.muscle, maneMat, 9 * s * stout, 8.5 * s, 8 * s, 0, 3.5 * s, 2.5 * s, { rx: 0.3 }));
 
   const head = new THREE.Group();
   head.position.set(0, 6.5 * s, 5.5 * s);
   neck.add(head);
-  head.add(part(THREE, t.unit.box, furMat, 10 * s * stout, 9 * s, 10.5 * s, 0, 1 * s, 3 * s));
+  head.add(part(THREE, t.unit.muscle, furMat, 10 * s * stout, 9 * s, 10.5 * s, 0, 1 * s, 3 * s));
   // Upper snout + nose
-  head.add(part(THREE, t.unit.box, furMat, 6.2 * s * stout, 4.5 * s, 7.5 * s, 0, 0.2 * s, 9.5 * s));
-  head.add(part(THREE, t.unit.box, cfg.pinkNose ? t.solid(0xf68187) : darkMat, 3 * s, 2.2 * s, 1.5 * s, 0, 1.2 * s, 13.4 * s));
+  head.add(part(THREE, t.unit.muscle, furMat, 6.2 * s * stout, 4.5 * s, 7.5 * s, 0, 0.2 * s, 9.5 * s));
+  head.add(part(THREE, t.unit.muscle, cfg.pinkNose ? t.solid(0xf68187) : darkMat, 3 * s, 2.2 * s, 1.5 * s, 0, 1.2 * s, 13.4 * s));
 
   const jaw = new THREE.Group();
   jaw.position.set(0, -1.5 * s, 5.5 * s);
   head.add(jaw);
-  jaw.add(part(THREE, t.unit.box, bellyMat, 5.4 * s * stout, 2.4 * s, 7 * s, 0, -0.8 * s, 3.2 * s));
+  jaw.add(part(THREE, t.unit.muscle, bellyMat, 5.4 * s * stout, 2.4 * s, 7 * s, 0, -0.8 * s, 3.2 * s));
   if (cfg.fangs || cfg.tusks) {
     const ivory = t.solid(0xf9e6cf);
     const tLen = (cfg.tusks ? 8 : 3.2) * s;
@@ -921,11 +984,19 @@ function buildQuadRig(THREE, cfg, t, scale) {
     }
   }
   if (cfg.trunk) {
+    for(const side of [-1,1]){
+      head.add(part(THREE,t.unit.muscle,maneMat,10*s,14*s,3*s,side*7*s,0,1*s,{rz:side*.25}));
+      head.add(part(THREE,t.unit.cone,t.solid(0xfbe9bf),3.4*s,13*s,3.4*s,side*5*s,-3*s,14*s,{rx:1.43,rz:-side*.18}));
+    }
     head.add(part(THREE, t.unit.cyl, furMat, 3.8 * s, 16 * s, 3.8 * s, 0, -6 * s, 13.5 * s, { rx: 0.25 }));
   }
 
   for (const side of [-1, 1]) {
     head.add(part(THREE, t.unit.box, eyeMat, 2 * s, 1.8 * s, 1 * s, side * 3.6 * s, 2.8 * s, 8.2 * s, { shadow: false }));
+    if (cfg.bushyTail && !cfg.fangs) {
+      head.add(part(THREE,t.unit.cone,maneMat,4*s,8*s,4*s,side*4*s,0,2*s,{rx:-2.15,rz:side*.38}));
+      head.add(part(THREE,t.unit.cone,t.solid(0xffebcd),1.3*s,3*s,1.5*s,side*2*s,-2*s,11*s,{rx:Math.PI}));
+    }
     if (cfg.roundEars) {
       head.add(part(THREE, t.unit.sphere, furMat, 3.8 * s, 3.8 * s, 2.2 * s, side * 4.6 * s, 6 * s, 2 * s));
     } else {
@@ -949,7 +1020,7 @@ function buildQuadRig(THREE, cfg, t, scale) {
     seg.position.set(0, i === 0 ? 3 * s : 0, i === 0 ? -13 * s : -5.5 * s);
     prev.add(seg);
     const w = (cfg.bushyTail ? 5.2 - i * 0.8 : 2.6 - i * 0.4) * s;
-    seg.add(part(THREE, t.unit.box, i === segCount - 1 ? bellyMat : maneMat, w, w, 6.5 * s, 0, 0, -3 * s));
+    seg.add(part(THREE, t.unit.muscle, i === segCount - 1 ? bellyMat : maneMat, w, w, 6.5 * s, 0, 0, -3 * s));
     tail.push(seg);
     prev = seg;
   }
@@ -961,12 +1032,12 @@ function buildQuadRig(THREE, cfg, t, scale) {
     hip.position.set(x, -2 * s, z);
     spine.add(hip);
     const lw = 3.8 * s * stout;
-    hip.add(part(THREE, t.unit.box, furMat, lw, legLen, lw, 0, -legLen * 0.5, 0));
+    hip.add(part(THREE, t.unit.muscle, furMat, lw, legLen, lw, 0, -legLen * 0.5, 0));
     const knee = new THREE.Group();
     knee.position.set(0, -legLen, 0);
     hip.add(knee);
-    knee.add(part(THREE, t.unit.box, maneMat, lw * 0.85, legLen * 0.9, lw * 0.85, 0, -legLen * 0.45, 0));
-    knee.add(part(THREE, t.unit.box, darkMat, lw * 1.05, 2.2 * s, lw * 1.25, 0, -legLen * 0.88, 0.8 * s));
+    knee.add(part(THREE, t.unit.muscle, maneMat, lw * 0.85, legLen * 0.9, lw * 0.85, 0, -legLen * 0.45, 0));
+    knee.add(part(THREE, t.unit.muscle, darkMat, lw * 1.05, 2.2 * s, lw * 1.25, 0, -legLen * 0.88, 0.8 * s));
     return { hip, knee };
   };
   const lx = 5.6 * s * stout;
@@ -1008,12 +1079,12 @@ function buildSlimeRig(THREE, cfg, t, scale) {
     for (const side of [-1, 1]) {
       jelly.add(part(THREE, t.unit.sphere, outerMat, 6.5 * s, 6.5 * s, 6.5 * s, side * 6.5 * s, 20 * s, 5 * s));
       jelly.add(part(THREE, t.unit.box, eyeMat, 3.2 * s, 3.2 * s, 2 * s, side * 6.5 * s, 20.5 * s, 8.2 * s, { shadow: false }));
-      jelly.add(part(THREE, t.unit.box, outerMat, 6 * s, 8 * s, 11 * s, side * 12 * s, 5 * s, -4 * s));
+      jelly.add(part(THREE, t.unit.muscle, outerMat, 6 * s, 8 * s, 11 * s, side * 12 * s, 5 * s, -4 * s));
     }
   } else {
     for (const side of [-1, 1]) {
       jelly.add(part(THREE, t.unit.box, eyeMat, 3.4 * s, 3.8 * s, 1.6 * s, side * 5.2 * s, 12.5 * s, 11.4 * s, { shadow: false }));
-      jelly.add(part(THREE, t.unit.box, t.solid(0xffffff), 1.4 * s, 1.4 * s, 1.8 * s, side * 4.6 * s, 13.4 * s, 11.6 * s, { shadow: false }));
+      jelly.add(part(THREE, t.unit.muscle, t.solid(0xffffff), 1.4 * s, 1.4 * s, 1.8 * s, side * 4.6 * s, 13.4 * s, 11.6 * s, { shadow: false }));
     }
   }
   if (cfg.spikes) {
@@ -1054,7 +1125,7 @@ function buildCrawlerRig(THREE, cfg, t, scale) {
     }
   } else if (cfg.scarab) {
     hull.add(part(THREE, t.unit.sphere, shellMat, 20 * s, 14 * s, 26 * s, 0, 3 * s, 0));
-    hull.add(part(THREE, t.unit.box, markMat, 14 * s, 2 * s, 18 * s, 0, 9.5 * s, -1 * s));
+    hull.add(part(THREE, t.unit.muscle, markMat, 14 * s, 2 * s, 18 * s, 0, 9.5 * s, -1 * s));
     hull.add(part(THREE, t.unit.cone, markMat, 4 * s, 14 * s, 4 * s, 0, 6 * s, 16 * s, { rx: 0.75 }));
   } else {
     // Spider / Scorpion segmented thorax + abdomen
@@ -1072,7 +1143,7 @@ function buildCrawlerRig(THREE, cfg, t, scale) {
     claw.position.set(side * 8 * s, 0, 10 * s);
     hull.add(claw);
     const cScale = cfg.crab || cfg.scorpion ? 1.45 : 0.7;
-    claw.add(part(THREE, t.unit.box, shellMat, 4 * s * cScale, 3.5 * s * cScale, 10 * s * cScale, side * 2 * s, 0, 5 * s * cScale));
+    claw.add(part(THREE, t.unit.muscle, shellMat, 4 * s * cScale, 3.5 * s * cScale, 10 * s * cScale, side * 2 * s, 0, 5 * s * cScale));
     claw.add(part(THREE, t.unit.sphere, markMat, 6 * s * cScale, 4.5 * s * cScale, 8 * s * cScale, side * 2.5 * s, 0, 11 * s * cScale));
     return claw;
   };
@@ -1089,11 +1160,11 @@ function buildCrawlerRig(THREE, cfg, t, scale) {
       const rootLeg = new THREE.Group();
       rootLeg.position.set(side * 7.5 * s, 0, zOff);
       hull.add(rootLeg);
-      rootLeg.add(part(THREE, t.unit.box, shellMat, 11 * s, 2.4 * s, 2.4 * s, side * 5.5 * s, 3 * s, 0, { rz: side * 0.45 }));
+      rootLeg.add(part(THREE, t.unit.muscle, shellMat, 11 * s, 2.4 * s, 2.4 * s, side * 5.5 * s, 3 * s, 0, { rz: side * 0.45 }));
       const tibia = new THREE.Group();
       tibia.position.set(side * 10.5 * s, 5.5 * s, 0);
       rootLeg.add(tibia);
-      tibia.add(part(THREE, t.unit.box, shellMat, 2.2 * s, 16 * s, 2.2 * s, side * 2.5 * s, -7.5 * s, 0, { rz: -side * 0.25 }));
+      tibia.add(part(THREE, t.unit.muscle, shellMat, 2.2 * s, 16 * s, 2.2 * s, side * 2.5 * s, -7.5 * s, 0, { rz: -side * 0.25 }));
       legs.push({ rootLeg, tibia, side, pair: p, group: (p + (side > 0 ? 1 : 0)) % 2 });
     }
   }
@@ -1107,7 +1178,7 @@ function buildCrawlerRig(THREE, cfg, t, scale) {
       seg.position.set(0, i === 0 ? 5 * s : 5.5 * s, i === 0 ? -16 * s : 0);
       prev.add(seg);
       const w = (5.5 - i * 0.7) * s;
-      seg.add(part(THREE, t.unit.box, shellMat, w, 6 * s, w, 0, 3 * s, 0));
+      seg.add(part(THREE, t.unit.muscle, shellMat, w, 6 * s, w, 0, 3 * s, 0));
       if (i === 4) {
         const stMat = t.solid(cfg.stingerColor ?? 0xea323c, { emissive: 0xff5000, emissiveIntensity: 0.7 });
         seg.add(part(THREE, t.unit.cone, stMat, 3.2 * s, 8 * s, 3.2 * s, 0, 7 * s, 3 * s, { rx: 1.0 }));
@@ -1148,7 +1219,7 @@ function buildSerpentRig(THREE, cfg, t, scale) {
     prev.add(seg);
     const radius = (cfg.worm ? 12 - i * 1.1 : 8.5 - i * 0.9) * s;
     seg.add(part(THREE, t.unit.sphere, scaleMat, radius * 1.2, radius, radius * 1.4, 0, 0, 0));
-    seg.add(part(THREE, t.unit.box, bellyMat, radius * 0.7, radius * 0.5, radius * 1.2, 0, -radius * 0.35, 0));
+    seg.add(part(THREE, t.unit.muscle, bellyMat, radius * 0.7, radius * 0.5, radius * 1.2, 0, -radius * 0.35, 0));
     segs.push(seg);
     prev = seg;
   }
@@ -1156,13 +1227,13 @@ function buildSerpentRig(THREE, cfg, t, scale) {
   // Head & hinged fanged jaw on segs[0]
   const head = segs[0];
   if (cfg.hooded) {
-    head.add(part(THREE, t.unit.box, scaleMat, 18 * s, 14 * s, 3 * s, 0, -2 * s, -2 * s));
-    head.add(part(THREE, t.unit.box, bellyMat, 12 * s, 11 * s, 3.2 * s, 0, -2 * s, -1.6 * s));
+    head.add(part(THREE, t.unit.muscle, scaleMat, 18 * s, 14 * s, 3 * s, 0, -2 * s, -2 * s));
+    head.add(part(THREE, t.unit.muscle, bellyMat, 12 * s, 11 * s, 3.2 * s, 0, -2 * s, -1.6 * s));
   }
   const jaw = new THREE.Group();
   jaw.position.set(0, -3 * s, 4 * s);
   head.add(jaw);
-  jaw.add(part(THREE, t.unit.box, bellyMat, 7 * s, 2.5 * s, 9 * s, 0, -1 * s, 3.5 * s));
+  jaw.add(part(THREE, t.unit.muscle, bellyMat, 7 * s, 2.5 * s, 9 * s, 0, -1 * s, 3.5 * s));
   if (cfg.worm) {
     const maw = t.solid(0x391f21);
     head.add(part(THREE, t.unit.cyl, maw, 12 * s, 4 * s, 12 * s, 0, 0, 7 * s, { rx: Math.PI * 0.5 }));
@@ -1202,29 +1273,34 @@ function buildFlierRig(THREE, cfg, t, scale) {
   const torso = new THREE.Group();
   torso.position.y = 14 * s;
   body.add(torso);
-  torso.add(part(THREE, t.unit.box, skinMat, 14 * s, 12 * s, 24 * s, 0, 0, 0));
-  torso.add(part(THREE, t.unit.box, bellyMat, 10 * s, 5 * s, 20 * s, 0, -4.5 * s, 1 * s));
+  torso.add(part(THREE, t.unit.muscle, skinMat, 14 * s, 12 * s, 24 * s, 0, 0, 0));
+  torso.add(part(THREE, t.unit.muscle, bellyMat, 10 * s, 5 * s, 20 * s, 0, -4.5 * s, 1 * s));
 
   // Neck + Head + Hinged Jaw / Beak
   const neck = new THREE.Group();
   neck.position.set(0, 4 * s, 11 * s);
   torso.add(neck);
   if (cfg.draconic) {
-    neck.add(part(THREE, t.unit.box, skinMat, 7 * s, 11 * s, 9 * s, 0, 5 * s, 3 * s, { rx: 0.35 }));
+    neck.add(part(THREE, t.unit.muscle, skinMat, 7 * s, 11 * s, 9 * s, 0, 5 * s, 3 * s, { rx: 0.35 }));
   }
   const head = new THREE.Group();
   head.position.set(0, cfg.draconic ? 11 * s : 4 * s, cfg.draconic ? 7 * s : 4 * s);
   neck.add(head);
-  head.add(part(THREE, t.unit.box, skinMat, 10 * s, 8.5 * s, 12 * s, 0, 0, 3 * s));
+  head.add(part(THREE, t.unit.muscle, skinMat, 10 * s, 8.5 * s, 12 * s, 0, 0, 3 * s));
 
   const jaw = new THREE.Group();
   jaw.position.set(0, -2.5 * s, 4 * s);
   head.add(jaw);
+  if(cfg.draconic) {
+    head.add(part(THREE,t.unit.muscle,skinMat,7*s,5*s,9*s,0,0,9*s));
+    for (const z of [-7,0,7]) torso.add(part(THREE,t.unit.cone,bellyMat,4*s,9*s,5*s,0,8*s,z*s,{rx:-.55}));
+  }
+  if(cfg.griffin) for (const side of [-1,1]) head.add(part(THREE,t.unit.cone,bellyMat,3*s,9*s,4*s,side*3*s,5*s,0,{rx:-.72,rz:-side*.3}));
   if (cfg.bird || cfg.griffin) {
     head.add(part(THREE, t.unit.cone, t.solid(0xffc825), 4.5 * s, 8 * s, 4.5 * s, 0, 0, 10.5 * s, { rx: Math.PI * 0.5 }));
     jaw.add(part(THREE, t.unit.cone, t.solid(0xedab50), 3 * s, 5 * s, 3 * s, 0, -1 * s, 5 * s, { rx: Math.PI * 0.5 }));
   } else {
-    jaw.add(part(THREE, t.unit.box, bellyMat, 7 * s, 2.6 * s, 9 * s, 0, -1 * s, 4 * s));
+    jaw.add(part(THREE, t.unit.muscle, bellyMat, 7 * s, 2.6 * s, 9 * s, 0, -1 * s, 4 * s));
   }
   for (const side of [-1, 1]) {
     head.add(part(THREE, t.unit.box, eyeMat, 2.2 * s, 1.8 * s, 1.2 * s, side * 3.8 * s, 1.8 * s, 8.5 * s, { shadow: false }));
@@ -1241,13 +1317,19 @@ function buildFlierRig(THREE, cfg, t, scale) {
     const inner = new THREE.Group();
     inner.position.set(side * 6.5 * s, 4 * s, 2 * s);
     torso.add(inner);
-    inner.add(part(THREE, t.unit.box, skinMat, innerLen, 2.4 * s, 3.2 * s, side * innerLen * 0.5, 0, 3 * s));
-    inner.add(part(THREE, t.unit.box, wingMat, innerLen, 1.1 * s, 16 * s, side * innerLen * 0.5, -0.5 * s, -4 * s));
+    inner.add(part(THREE, t.unit.muscle, skinMat, innerLen, 2.4 * s, 3.2 * s, side * innerLen * 0.5, 0, 3 * s));
+    inner.add(part(THREE, t.unit.wing, wingMat, side * innerLen, 1.1 * s, 16 * s, side * innerLen * 0.5, -0.5 * s, -4 * s));
     const outer = new THREE.Group();
     outer.position.set(side * innerLen, 0, 0);
     inner.add(outer);
-    outer.add(part(THREE, t.unit.box, skinMat, outerLen, 1.8 * s, 2.4 * s, side * outerLen * 0.5, 0, 2 * s));
-    outer.add(part(THREE, t.unit.box, wingMat, outerLen, 0.9 * s, 14 * s, side * outerLen * 0.5, -0.4 * s, -4 * s));
+    outer.add(part(THREE, t.unit.muscle, skinMat, outerLen, 1.8 * s, 2.4 * s, side * outerLen * 0.5, 0, 2 * s));
+    outer.add(part(THREE, t.unit.wing, wingMat, side * outerLen, 0.9 * s, 14 * s, side * outerLen * 0.5, -0.4 * s, -4 * s));
+    if(cfg.griffin || cfg.draconic) {
+      for(let k=0;k<4;k++){
+        const feather=cfg.griffin?bellyMat:skinMat;
+        outer.add(part(THREE,t.unit.cone,feather,(cfg.griffin?4:1.4)*s,(14-k)*s,1.3*s,side*outerLen*(.16+.22*k),0,-6*s,{rx:-1.54,rz:-side*(.19+k*.13)}));
+      }
+    }
     return [inner, outer];
   };
   const [wingL1, wingL2] = makeWing(1);
@@ -1261,7 +1343,7 @@ function buildFlierRig(THREE, cfg, t, scale) {
     seg.position.set(0, i === 0 ? -1 * s : 0, i === 0 ? -12 * s : -8 * s);
     prev.add(seg);
     const w = (6.5 - i * 1.6) * s;
-    seg.add(part(THREE, t.unit.box, skinMat, w, w, 9 * s, 0, 0, -4.5 * s));
+    seg.add(part(THREE, t.unit.muscle, skinMat, w, w, 9 * s, 0, 0, -4.5 * s));
     tail.push(seg);
     prev = seg;
   }
@@ -1272,8 +1354,8 @@ function buildFlierRig(THREE, cfg, t, scale) {
   legL.position.set(5 * s, -6 * s, 3 * s);
   legR.position.set(-5 * s, -6 * s, 3 * s);
   torso.add(legL, legR);
-  legL.add(part(THREE, t.unit.box, skinMat, 3.6 * s, 10 * s, 4 * s, 0, -5 * s, 0));
-  legR.add(part(THREE, t.unit.box, skinMat, 3.6 * s, 10 * s, 4 * s, 0, -5 * s, 0));
+  legL.add(part(THREE, t.unit.muscle, skinMat, 3.6 * s, 10 * s, 4 * s, 0, -5 * s, 0));
+  legR.add(part(THREE, t.unit.muscle, skinMat, 3.6 * s, 10 * s, 4 * s, 0, -5 * s, 0));
 
   root.userData = {
     archetype: 'flier',
@@ -1379,7 +1461,7 @@ function buildHydraRig(THREE, cfg, t, scale) {
   hull.position.y = 26 * s;
   body.add(hull);
   hull.add(part(THREE, t.unit.sphere, scaleMat, 42 * s, 28 * s, 54 * s, 0, 2 * s, 0));
-  hull.add(part(THREE, t.unit.box, bellyMat, 28 * s, 10 * s, 44 * s, 0, -9 * s, 2 * s));
+  hull.add(part(THREE, t.unit.muscle, bellyMat, 28 * s, 10 * s, 44 * s, 0, -9 * s, 2 * s));
 
   // 4 Heavy Clawed Legs
   const legs = [];
@@ -1387,8 +1469,8 @@ function buildHydraRig(THREE, cfg, t, scale) {
     const leg = new THREE.Group();
     leg.position.set(x * s, -8 * s, z * s);
     hull.add(leg);
-    leg.add(part(THREE, t.unit.box, scaleMat, 11 * s, 18 * s, 12 * s, 0, -9 * s, 0));
-    leg.add(part(THREE, t.unit.box, ridgeMat, 12 * s, 4 * s, 15 * s, 0, -17 * s, 2 * s));
+    leg.add(part(THREE, t.unit.muscle, scaleMat, 11 * s, 18 * s, 12 * s, 0, -9 * s, 0));
+    leg.add(part(THREE, t.unit.muscle, ridgeMat, 12 * s, 4 * s, 15 * s, 0, -17 * s, 2 * s));
     legs.push({ leg, idx });
   }
 
@@ -1400,7 +1482,7 @@ function buildHydraRig(THREE, cfg, t, scale) {
     seg.position.set(0, i === 0 ? -2 * s : 0, i === 0 ? -26 * s : -14 * s);
     prev.add(seg);
     const w = (16 - i * 4) * s;
-    seg.add(part(THREE, t.unit.box, scaleMat, w, w, 16 * s, 0, 0, -8 * s));
+    seg.add(part(THREE, t.unit.muscle, scaleMat, w, w, 16 * s, 0, 0, -8 * s));
     seg.add(part(THREE, t.unit.cone, ridgeMat, 4 * s, 9 * s, 4 * s, 0, w * 0.6, -8 * s));
     tail.push(seg);
     prev = seg;
@@ -1425,12 +1507,12 @@ function buildHydraRig(THREE, cfg, t, scale) {
     mid.position.set(0, 23 * s * o.len, 5 * s);
     base.add(mid);
     mid.add(part(THREE, t.unit.cyl, scaleMat, 9.5 * s, 22 * s * o.len, 9.5 * s, 0, 11 * s * o.len, 3 * s, { rx: 0.28 }));
-    mid.add(part(THREE, t.unit.box, bellyMat, 6 * s, 18 * s * o.len, 3 * s, 0, 11 * s * o.len, 7.5 * s, { rx: 0.28 }));
+    mid.add(part(THREE, t.unit.muscle, bellyMat, 6 * s, 18 * s * o.len, 3 * s, 0, 11 * s * o.len, 7.5 * s, { rx: 0.28 }));
 
     const head = new THREE.Group();
     head.position.set(0, 22 * s * o.len, 6 * s);
     mid.add(head);
-    head.add(part(THREE, t.unit.box, scaleMat, 13 * s, 9 * s, 18 * s, 0, 2 * s, 7 * s));
+    head.add(part(THREE, t.unit.muscle, scaleMat, 13 * s, 9 * s, 18 * s, 0, 2 * s, 7 * s));
     for (const side of [-1, 1]) {
       head.add(part(THREE, t.unit.box, eyeMat, 2.8 * s, 2.2 * s, 1.5 * s, side * 5.2 * s, 4 * s, 10 * s, { shadow: false }));
       head.add(part(THREE, t.unit.cone, t.solid(0xcba36f), 2.5 * s, 9 * s, 2.5 * s, side * 4.5 * s, 7.5 * s, -1 * s, { rx: -0.65, rz: -side * 0.3 }));
@@ -1439,8 +1521,8 @@ function buildHydraRig(THREE, cfg, t, scale) {
     const jaw = new THREE.Group();
     jaw.position.set(0, -2.2 * s, 4 * s);
     head.add(jaw);
-    jaw.add(part(THREE, t.unit.box, bellyMat, 10 * s, 3.2 * s, 14 * s, 0, -1.5 * s, 6.5 * s));
-    jaw.add(part(THREE, t.unit.box, t.solid(0x891e2b), 7 * s, 1.4 * s, 11 * s, 0, 0.2 * s, 6 * s, { shadow: false }));
+    jaw.add(part(THREE, t.unit.muscle, bellyMat, 10 * s, 3.2 * s, 14 * s, 0, -1.5 * s, 6.5 * s));
+    jaw.add(part(THREE, t.unit.muscle, t.solid(0x891e2b), 7 * s, 1.4 * s, 11 * s, 0, 0.2 * s, 6 * s, { shadow: false }));
 
     necks.push({ base, mid, head, jaw, baseYaw: o.yaw, phaseOffset: o.phaseOffset });
   }
@@ -1461,6 +1543,7 @@ function buildHydraRig(THREE, cfg, t, scale) {
 
 export function buildMonster3DRig(THREE, kind, isElite = false, isBoss = false, tex = null) {
   const t = ensureTex(THREE, tex);
+  sculpt(THREE,t.unit);
   const cfg = resolveConfig(kind, isBoss);
   const bossFlag = Boolean(isBoss || cfg.boss);
   const eliteScale = isElite && !bossFlag ? 1.22 : 1.0;

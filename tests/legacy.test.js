@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CampaignState } from '../src/game/CampaignState.js';
 import { PATHS } from '../src/game/realm.js';
-import { traits, strikeBonus, chooseTalent } from '../src/game/Mastery.js';
+import { specialties, swapLegend, traits, strikeBonus, chooseTalent } from '../src/game/Mastery.js';
 import { advanceEcho, challenge, finale, memories } from '../src/game/Chronicle.js';
 import { WildTrails, TRAILS, trailOrder } from '../src/game/WildTrails.js';
 import { ValeBoss } from '../src/game/ValeBoss.js';
@@ -164,8 +164,34 @@ for(const [region,data] of Object.entries(TRAILS)) test('Trilha diária de '+reg
   w.finish(e);
   w.locate();
   assert.equal(w.event,null);
-  assert.equal(coins,18);
+  assert.equal(coins,18+7*Object.keys(TRAILS).indexOf(region));
   s.timeState.dayCount++;
   w.locate();
   assert.ok(w.event);
+});
+
+for(const [id] of PATHS)test('Especialidade funcional • '+id,()=>{
+  const play=unique=>{
+    const s=scene(id);
+    s.progression.level=5;s.souls=3;s.aimUntil=2500;
+    if(unique)assert.ok(chooseTalent(s,'unique'));
+    strikeBonus(s,{burn:true,slow:true,applyBurn(){}},100,{charged:true,counter:true,finisher:true});
+    return [s.player.health,s.player.stamina,s.player.shoutCharge,s.haste];
+  };
+  assert.ok(specialties[id]);
+  assert.notDeepEqual(play(true),play(false));
+});
+
+test('A carga do batedor não prepara o próprio bônus',()=>{
+  const s=scene('scout');
+  assert.equal(strikeBonus(s,{stunMs:240},100,{charged:true,prepared:false}),100);
+  assert.equal(strikeBonus(s,{stunMs:240},100,{charged:true,prepared:true}),140);
+});
+
+test('Trocar lâmina por relíquia lembra o efeito anterior',()=>{
+  const f={blade:1};
+  swapLegend(f,4);
+  assert.deepEqual(f,{blade:4,lastBlade:1});
+  swapLegend(f,4);
+  assert.deepEqual(f,{blade:0,lastBlade:4});
 });

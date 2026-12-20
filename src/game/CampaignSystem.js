@@ -1,3 +1,6 @@
+import { BOSS_CONFIG } from '../data/boss.js';
+import { guideObjective, surfaceStep, onSurface } from './Guidance.js';
+import { furnitureArt } from './RoomArt.js';
 import { finale } from './Chronicle.js';
 import Phaser from 'phaser';
 import { BUILDING_ORDER } from '../data/buildings.js';
@@ -81,6 +84,8 @@ export class CampaignSystem {
       texture.refresh();
     };
     const arts = new Set(Object.values(SITES).map((site) => site.art).filter(Boolean));
+    arts.delete('warDesk');
+    if(!textures.exists('site-warDesk'))textures.addCanvas('site-warDesk',furnitureArt('warDesk')).setFilter(1);
     for (const art of [...arts, 'pillarLit', 'bridgeFixed']) put(`site-${art}`, drawSiteArt(art));
     // Retratos e moradores: arte pintada (folhas de public/assets/npcs); o desenho antigo fica de reserva.
     for (const [id, speaker] of Object.entries(SPEAKERS)) {
@@ -244,6 +249,7 @@ export class CampaignSystem {
       sprite.setDepth(def.y + 6);
       objects.push(sprite);
     }
+    if(def.boss?.worldBoss && sprite)sprite.setDepth(BOSS_CONFIG.y-10);
     const label = scene.add.text(def.x, def.y - (sprite ? sprite.displayHeight * 0.9 + 10 : 20), def.name.toUpperCase(), {
       fontSize: '8px', color: '#ffe8a8', backgroundColor: '#2a1d14d9', padding: { x: 4, y: 3 }
     }).setOrigin(0.5).setScale(0.5).setDepth(def.y + 900);
@@ -334,6 +340,13 @@ export class CampaignSystem {
 
   /** Abate de inimigo: missões, couro de lobos/javalis e chefes. */
   onEnemyDefeated(enemy) {
+    // A arena é treino. Só o trono do quarto andar valida a vitória da campanha.
+    if (enemy.isArenaBoss) return;
+    if (enemy.kind==='abyssLord') {
+      const room=this.scene.regionWorld?.underground;
+      if(!enemy.isRegionBoss || room?.cave!=='abismo-brasa' || room.floor!==3) return;
+      this.state.flags.throneWon=true;
+    }
     const region = this.regionAt(enemy.x, enemy.y);
     this.emit({
       type: 'kill',
@@ -377,12 +390,16 @@ export class CampaignSystem {
     const ctx = this.ctx;
     for (const mission of this.state.activeMissions()) {
       const needsDelivery = mission.objectives.some((objective) => objective.type === 'deliver');
+      if (mission.number===160 && !this.state.flags.classic160 && !this.state.flags.valeRoute160) continue;
       if (!needsDelivery && this.state.isComplete(mission, ctx)) this.turnIn(mission.id);
     }
   }
 
   accept(id) {
     if (!this.state.accept(id)) return false;
+    if(id==='m158' && (this.state.flags.throneWon || this.scene.regionWorld?.bosses?.['abismo-brasa']!=null)) {
+      this.state.emit({type:'kill',kind:'abyssLord'});
+    }
     const mission = MISSIONS_BY_ID[id];
     if (!this.scene.vale?.trials) this.ui.toast(`Missão aceita: ${mission.title}`, 'gold');
     // Objetivos de estado já cumpridos (ex.: já ter a espada) contam na hora.
@@ -394,6 +411,7 @@ export class CampaignSystem {
   turnIn(id) {
     const mission = MISSIONS_BY_ID[id];
     if (!mission || !this.state.canTurnIn(id, this.ctx)) return null;
+    if(id==='m160' && !this.state.flags.classic160 && !this.state.flags.valeRoute160) return null;
     // Confere o pagamento, conclui a missão e só então consome os itens:
     // assim nunca se perde item sem concluir, nem se conclui sem pagar.
     const cost = this.state.deliveryCost(mission);
@@ -414,7 +432,11 @@ export class CampaignSystem {
     const next = this.state.availableMissions()[0];
     // Etapas seguidas de uma mesma luta (fases do Golem) começam na hora.
     if (next?.autoAccept) this.state.accept(next.id);
-    else if (next && mission.number!==99 && mission.chapter===next.chapter) this.offerMission(next);
+    else if (next && mission.number!==99 && mission.chapter===next.chapter) {
+      const offer=()=>{ if(this.state.stateOf(next.id)==='available') this.offerMission(next); };
+      if (this.ui.reward?.hidden===false) this.ui.afterReward=offer;
+      else offer();
+    }
     if (mission.chapter !== next?.chapter && next) {
       const open = () => this.ui.showChapter(next.chapter,{onClose:()=>this.offerMission(next)});
       if (this.ui.reward?.hidden === false) this.ui.afterReward = open;
@@ -445,11 +467,13 @@ export class CampaignSystem {
     const state = this.state;
     const mission = state.tracked ? MISSIONS_BY_ID[state.tracked] : null;
     const path = this.scene.vale?.target(mission);
-    if (path) return path;
+    const world=this.scene.regionWorld;
+    if(path && (!world.underground || !onSurface(path))) return path;
     if (!mission) return null;
     const ctx = this.ctx;
     const player = this.scene.player;
     const candidates = [];
+    if(path)candidates.push(surfaceStep(world));
     if (mission.number === 1 && !state.isComplete(mission, ctx) && !this.scene.regionWorld?.underground) {
       for (const node of this.scene.world.resources) {
         if (node.type === 'wood' && node.node?.active && !node.nightOnly) {
@@ -463,6 +487,8 @@ export class CampaignSystem {
     mission.objectives.forEach((objective, index) => {
       if (needsSword && forge) return;
       if (state.objectiveValue(mission, index, ctx) >= (objective.count ?? 1)) return;
+      const hint=guideObjective(this.scene,objective);
+      if(hint)candidates.push(hint);
       for (const id of this.sitesForObjective(mission, objective)) {
         const site = this.sites.get(id);
         if (site) candidates.push({ name: site.def.name, x: site.def.x, y: site.def.y });
@@ -476,10 +502,17 @@ export class CampaignSystem {
       const npc = this.npcs.get(mission.npc);
       candidates.push({ name: NPCS[mission.npc].name, x: npc.x, y: npc.y });
     }
+    if(world.underground && candidates.length && candidates.every(onSurface)) candidates.push(surfaceStep(world));
     let best = null;
     for (const candidate of candidates) {
       candidate.distance = Phaser.Math.Distance.Between(player.x, player.y, candidate.x, candidate.y);
       if (!best || candidate.distance < best.distance) best = candidate;
+    }
+    if(!best && mission.objectives.some(o=>o.type==='level')){
+      const captain=this.npcs.get(mission.npc)??this.scene.camp;
+      best={name:NPCS[mission.npc]?.name??'Vila',x:captain.x,y:captain.y};
+      if(world.underground)best=surfaceStep(world);
+      best.distance=Math.hypot(best.x-player.x,best.y-player.y);
     }
     if (!best) return null;
     const angle = Math.atan2(best.y - player.y, best.x - player.x);
@@ -574,7 +607,14 @@ export class CampaignSystem {
   talkToNpc(id) {
     const npc = NPCS[id];
     const ctx = this.ctx;
+    if (id==='vigia' && this.state.stateOf('m160')==='active' && !this.state.flags.classic160) {
+      this.ui.dialogue(id,'A última centelha é sua. A fogueira da praça espera pela sua decisão.',[
+        {label:'Rastrear a fogueira',primary:true,action:()=>{this.state.flags.huntMoon=false;this.state.tracked='m160';this.ui.refreshTracker();}}]);
+      return;
+    }
+    const previous=this.state.currentMission?.id;
     this.emit({ type: 'talk', targets: [id] });
+    if(previous!==this.state.currentMission?.id) return;
     const ready = MISSIONS.find((mission) => mission.npc === id && this.state.stateOf(mission.id) === 'active' &&
       this.state.isComplete(mission, ctx));
     if (ready) {
@@ -905,6 +945,10 @@ export class CampaignSystem {
     const player = scene.player;
     for (const [id, site] of this.sites) {
       const def = site.def;
+      const fighting=!!scene.crestOwner;
+      site.label?.setVisible(!fighting);
+      site.marker?.setVisible(!fighting);
+      if(def.boss?.worldBoss)site.sprite?.setVisible(scene.crestOwner!==scene.boss || !fighting);
       site.spawned = site.spawned.filter((enemy) => enemy.active && !enemy.dead);
       const distance = Phaser.Math.Distance.Between(player.x, player.y, def.x, def.y);
       if (def.kind === 'marker' && distance < 90) {
@@ -1062,11 +1106,16 @@ export class CampaignSystem {
   mapPoints() {
     const tracked = this.state.tracked ? MISSIONS_BY_ID[this.state.tracked] : null;
     const trackedIds = new Set(tracked ? tracked.objectives.flatMap((objective) => this.sitesForObjective(tracked, objective)) : []);
-    const target = tracked?.number === 1 ? this.trackedTarget() : null;
+    const target = tracked ? this.trackedTarget() : null;
     const points = [...this.sites.values()]
       .filter((site) => site.def.kind !== 'assault')
       .map((site) => ({ x: site.def.x, y: site.def.y, name: site.def.name, tracked: trackedIds.has(site.id) }));
-    if (target) points.push({ ...target, tracked: true });
+    if(target) {
+      for(const point of points) point.tracked=false;
+      const exact=points.find(p=>p.x===target.x && p.y===target.y);
+      if(exact)exact.tracked=true;
+      else points.push({...target,tracked:true});
+    }
     return points;
   }
 

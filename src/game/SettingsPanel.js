@@ -1,7 +1,7 @@
 import { PixelCanvas } from '../art/pixel.js';
 import { detectTouchMode } from './TouchControls.js';
 import { loadSettings, saveSettings } from './Settings.js';
-import { exportSaveCode, importSaveCode } from './saveBackup.js';
+import { encodeBackup, exportSaveCode, importSaveCode } from './saveBackup.js';
 import { ACTION_LABELS, KEY_ACTIONS, DEFAULT_KEYBINDS, keyLabel, loadKeybinds, rebind, saveKeybinds } from './Keybinds.js';
 import { GRAPHICS_LABELS, GRAPHICS_NOTES } from './graphics.js';
 import { HERO_LABELS, HERO_SKINS, heroTexture } from './HeroStyle.js';
@@ -112,6 +112,8 @@ function saveRenderMode(mode) {
 }
 
 const OPTIONS = {
+  combatHold:[['charge','Com carga'],['combo','Só combo']],
+  firstBar:[['simple','Essencial'],['full','Completa']],
   interface: [['auto', 'Automática'], ['pc', 'Computador'], ['mobile', 'Celular']],
   renderMode: [['3d', '3D (HD-2D)'], ['2d', '2D Clássico']],
   gfxQuality: [['auto', 'Automática'], ['aaa', 'AAA (Ultra 3D)'], ['low', 'Leve (Celular/iPhone)']],
@@ -224,8 +226,10 @@ export class SettingsPanel {
         window.dispatchEvent(new CustomEvent('lendas:camera-reset'));
         this.render();
       } else if (action === 'save') {
-        this.scene.save();
-        this.scene.ui?.showMessage('Jogo salvo.');
+        const ok=this.scene.save();
+        this.scene.ui?.showMessage(ok?'Jogo salvo.':'Não foi possível gravar esta partida.');
+        const button=this.root.querySelector('[data-settings=save]');
+        if(button) button.textContent=ok?'SALVO ✓':'NÃO SALVO • TENTAR NOVAMENTE';
       } else if (action === 'volume') this.set('volume', this.settings.volume + Number(value));
       else {
         if (action === 'graphics') this.settings = { ...this.settings, graphicsChosen: true };
@@ -450,7 +454,9 @@ export class SettingsPanel {
     try {
       // Garante que o progresso mais recente esteja gravado antes de exportar.
       this.scene?.save?.();
-      this.backupText = await exportSaveCode();
+      this.backupText = this.scene?.unsavedSnapshot
+        ? await encodeBackup(JSON.stringify({...this.scene.unsavedSnapshot,version:2,savedAt:new Date().toISOString()}))
+        : await exportSaveCode();
       if (asFile) {
         const url = URL.createObjectURL(new Blob([this.backupText], { type: 'text/plain' }));
         const a = Object.assign(document.createElement('a'), { href: url, download: 'lendas-backup.txt' });
@@ -589,6 +595,8 @@ export class SettingsPanel {
       </div>
       ${this.choiceRow('shake', 'Tremor da tela', 'Balanço da câmera nos golpes e explosões.')}
       ${this.choiceRow('labels', 'Nomes dos prédios', 'Automático: só aparecem perto do personagem.')}
+      ${this.choiceRow('combatHold','Segurar ATACAR','A carga custa 12 de vigor após 0,78 s. Só combo repete os ataques sem carregar.')}
+      ${this.choiceRow('firstBar','Barra inicial','A barra essencial destaca o Raio até acender a fogueira.')}
       ${this.choiceRow('stickSize', 'Tamanho do joystick', 'Controles de toque.')}
       ${this.choiceRow('stickSide', 'Lado do joystick', 'Os botões de ação ficam do outro lado.')}
       ${touch ? '<div class="settings-panel__row settings-panel__actions"><button type="button" data-settings="layout">MOVER BOTÕES</button></div>' : this.keysSection()}

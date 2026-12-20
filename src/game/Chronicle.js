@@ -38,7 +38,7 @@ export const ECHOES={
 };
 
 export function challenge(scene,kind) {
-  if(!Object.hasOwn(ECHOES,kind) || !scene.campaign.state.flags.abyssClosed) return false;
+  if(!Object.hasOwn(ECHOES,kind) || !(scene.campaign.state.flags.abyssClosed || (kind==='banditBoss' && scene.campaign.state.flags.postGame))) return false;
   if(scene.regionWorld.underground || Math.hypot(scene.player.x-scene.camp.x,scene.player.y-scene.camp.y)>300 ||
     scene.invasion?.active || scene.raid?.active || scene.arena.active) return false;
   const a=scene.arena;

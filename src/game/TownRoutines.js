@@ -46,7 +46,30 @@ function locate(tr) {
   tr.y = a[1]+(b[1]-a[1])*f;
 }
 
+// Friends leave the road on foot and resume their circuit at the same
+// waypoint. The characters at the oven and concert are the actual travelers.
+export const MEETING_SPOTS={
+  'viajante-10':{x:cx-188,y:cy+125,activity:'assando pão'},
+  'viajante-11':{x:cx+146,y:cy+116,activity:'tocando para a vila'}
+};
+
 export function advanceJourney(tr,delta,scene) {
+  const meeting=MEETING_SPOTS[tr.id];
+  if(meeting && scene.campaign?.state.flags['friend_'+tr.id]>=3){
+    const performing=tr.id==='viajante-11' ? scene.timeState.isNight : !scene.timeState.isNight;
+    if(performing || tr.returnTo){
+      tr.returnTo??={x:tr.x,y:tr.y};
+      const dest=performing?meeting:tr.returnTo;
+      const left=Math.hypot(dest.x-tr.x,dest.y-tr.y);
+      const k=left>0?Math.min(1,delta*tr.speed/1000/left):1;
+      tr.x+=(dest.x-tr.x)*k;
+      tr.y+=(dest.y-tr.y)*k;
+      tr.activity=k===1&&performing?meeting.activity:'a caminho';
+      tr.greeted=false;
+      if(k===1 && !performing)tr.returnTo=null;
+      return;
+    }
+  }
   const quest = scene.frontier;
   const escort = tr.id==='viajante-0' && ['fight','choice','captain','escort'].includes(quest?.phase);
   const fair = tr.id==='viajante-1' && scene.life?.event==='caravan' && !scene.life.done;

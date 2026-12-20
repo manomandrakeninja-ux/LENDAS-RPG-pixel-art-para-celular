@@ -461,7 +461,12 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
     addCyl(THREE, body, tex, 7, 8, 12, 8, tex.mat('bark'), -24, 13, 18);
     addBox(THREE, body, tex, 16, 6, 8, tex.solid(0x424c6e), -24, 21, 18);
     addBox(THREE, body, tex, 10, 4, 6, tex.solid(0x657392), -24, 24, 18);
-    addBox(THREE, body, tex, 24, 14, 12, tex.mat('wood-planks'), -4, 14, 6);
+    addBox(THREE,body,tex,24,4,12,tex.mat('wood-planks'),-4,20,6);
+    trim(THREE,body,tex,'bench',p=>{
+      for(const x of [-14,6])for(const z of [2,10])p('box',x,12,z,3,14,3,0x874428);
+      p('cone',-35,23,18,8,13,7,0x677994,Math.PI/2);
+      p('box',-3,23,6,13,2,2,0x985632,.09);p('box',2,24,6,5,4,8,0x463e48);
+    });
     g.add(body);
     g.userData.glowMesh = furnaceGlow;
     return g;
@@ -471,6 +476,17 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
     if (s === 1) {
       // Vibrant Red-and-White Striped Market Stall (matches reference concept!)
       addBox(THREE, g, tex, 84, 4, 54, tex.mat('wood-planks', 3, 2, 0x8a523c), 0, 2, 0);
+      trim(THREE,g,tex,'produceStand',p=>{
+        for(const side of [-1,1]) {
+          for(let n=-1;n<=1;n++) {
+            p('bud',side*20+n*7,32,14,8,8,9,side<0?0xff5132:0x98cc42);
+            p('bud',side*22+n*5,16,25,6,6,6,side<0?0xffb135:0xb750ac);
+          }
+          p('box',side*20,30,20,26,3,2,0xb97332);
+          p('box',side*22,14,32,22,3,2,0xf2bc6b);
+        }
+        for(let i=-5;i<=5;i++)p('bud',8*i,39,28,10,8,5,i%2?0xffe0ac:0xca322b);
+      });
       // Counter front + produce crates
       addBox(THREE, g, tex, 76, 18, 22, tex.mat('wood-planks', 2, 1), 0, 13, 12);
       addBox(THREE, g, tex, 26, 12, 16, tex.mat('crates'), -20, 25, 12);
@@ -494,6 +510,7 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
       addBox(THREE, body, tex, 94, 42, 64, wallMats, 0, 29, -4);
       addGableRoof(THREE, body, tex, 94, 64, 30, 50, tex.mat('roof-terracotta', 3, 2), tex.mat('timber-window'));
       addChimney(THREE, body, tex, 28, 52, -16, 34, 14);
+      produce(THREE,body,tex,true);
       // Front red-white market awning + produce counter
       addBox(THREE, body, tex, 62, 3.5, 24, tex.mat('awning-red', 2, 1), -14, 34, 36, { rx: 0.28 });
       addBox(THREE, body, tex, 56, 16, 16, tex.mat('wood-planks', 2, 1), -14, 14, 36);
@@ -521,6 +538,10 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
       const barnWall = tex.mat('wood-planks', 2, 2, 0xc64524);
       addBox(THREE, g, tex, 96, 8, 72, tex.mat('cobble', 3, 2), 0, 4, 0);
       addBox(THREE, g, tex, 88, 48, 64, barnWall, 0, 32, 0);
+      trim(THREE,g,tex,'barn',p=>{
+        for(const side of [-1,1])p('box',0,25,35,3,40,2,0xffe3b8,side*.785);
+        for(let i=0;i<3;i++)p('rim',-34+i*3,10+i*7,43,14,18,14,0xe4ab4b,1.57);
+      });
       // White X-braced barn doors on front (+Z)
       addBox(THREE, g, tex, 36, 34, 3, tex.solid(0xf9e6cf), 0, 25, 32);
       addBox(THREE, g, tex, 30, 30, 4, tex.mat('wood-planks', 1, 1, 0xa83822), 0, 25, 32.5);
@@ -560,6 +581,10 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
     // Saw table + metallic circular saw blade
     addBox(THREE, body, tex, 46, 14, 18, tex.mat('wood-planks'), 6, 11, 0);
     const blade = addCyl(THREE, body, tex, 12, 12, 2, 12, tex.solid(0xc7cfdd), 16, 19, 0, { rx: Math.PI / 2 });
+    trim(THREE,body,tex,'saw',p=>{
+      for(let i=0;i<12;i++)p('cone',16+12*Math.sin(i*.524),19+12*Math.cos(i*.524),0,4,5,2,0x8690a4,-i*.524-.33);
+      p('rim',16,19,0,7,5,7,0x403c42,0,1.57);
+    });
     // Stacked round logs on left + cut planks on right
     for (let i = 0; i < 3; i += 1) {
       addCyl(THREE, body, tex, 5.5, 5.5, 32, 8, tex.mat('bark'), -24, 9 + (i === 2 ? 8 : 0), -6 + (i === 2 ? 6 : i * 12), { rz: Math.PI / 2 });
@@ -597,6 +622,10 @@ export function buildCampBuilding3D(THREE, kind, stage = 1, tex) {
     }
     addBox(THREE, body, tex, 2, 2.5, 36, tex.solid(0x92a1b9), -7, 2.5, 36, { cast: false });
     addBox(THREE, body, tex, 2, 2.5, 36, tex.solid(0x92a1b9), 7, 2.5, 36, { cast: false });
+    trim(THREE,body,tex,'cart',p=>{
+      for(const x of [-9,9])for(const z of [35,45])p('rim',x,7,z,9,3,9,0x363441,1.57);
+      p('box',0,15,40,19,2,20,0x513b32);
+    });
     // Ore cart on tracks
     addBox(THREE, body, tex, 16, 11, 18, tex.mat('wood-planks'), 0, 9.5, 40);
     addIco(THREE, body, tex, 6, 0, tex.solid(0xffc825, { emissive: 0xffa214, emissiveIntensity: 0.25 }), 0, 16, 40);
@@ -735,6 +764,10 @@ export function buildLantern3D(THREE, tex) {
   addBox(THREE, g, tex, 12, 6, 12, tex.mat('cobble'), 0, 3, 0);
   addCyl(THREE, g, tex, 2.2, 3, 42, 6, iron, 0, 27, 0);
   addBox(THREE, g, tex, 12, 2.5, 2.5, ironLight, 0, 42, 0);
+  trim(THREE,g,tex,'lamp',p=>{
+    for(const x of [-4,4])for(const z of [-4,4])p('box',x,51,z,1,11,1,0x242433);
+    p('bud',0,64,0,4,5,4,0xe8b040);
+  });
   // Glowing lantern glass housing
   const glowMesh = addBox(THREE, g, tex, 9, 11, 9, tex.solid(0xffeb57, { emissive: 0xffc825, emissiveIntensity: 1.0, basic: true }), 0, 51, 0, { cast: false, receive: false });
   addBox(THREE, g, tex, 11, 2.5, 11, iron, 0, 45.5, 0);
@@ -747,13 +780,64 @@ export function buildLantern3D(THREE, tex) {
 // 3. VILLAGE PROPS (well, stalls, portal, board, barrels, festive pine, etc.)
 // ===========================================================================
 
+// Bake opaque details into one shared, vertex-coloured mesh per prop.
+// Small pieces should not multiply shadow passes or mobile draw calls.
+function trim(THREE,group,tex,key,build) {
+  const geometry=tex.geo('trim:'+key,()=>{
+    const pos=[],colors=[];
+    const part=(kind,x,y,z,w,h,d,color,rz=0,rx=0)=>{
+      const shape=tex.geo('detail:'+kind,()=>kind==='bud'?new THREE.IcosahedronGeometry(.5,0)
+        :kind==='cone'?new THREE.ConeGeometry(.5,1,6):kind==='rim'?new THREE.CylinderGeometry(.5,.5,1,10):new THREE.BoxGeometry());
+      const p=shape.attributes.position, v=new THREE.Vector3(),c=new THREE.Color(color);
+      const a=new THREE.Euler(rx,0,rz);
+      for(let i=0;i<(shape.index?.count??p.count);i++){
+        v.fromBufferAttribute(p,shape.index?shape.index.getX(i):i);
+        v.set(v.x*w,v.y*h,v.z*d).applyEuler(a);
+        pos.push(v.x+x,v.y+y,v.z+z);colors.push(c.r,c.g,c.b);
+      }
+    };
+    build(part);
+    const mesh=new THREE.BufferGeometry();
+    mesh.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    mesh.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    mesh.computeVertexNormals();
+    return mesh;
+  });
+  const material=tex.geo('trimPaint',()=>new THREE.MeshLambertMaterial({vertexColors:true}));
+  group.add(new THREE.Mesh(geometry,material));
+}
+
+function produce(THREE,group,tex,market,blue=false){
+  trim(THREE,group,tex,market?'market':blue?'stallBlue':'stallRed',p=>{
+    const x=market?-14:0,y=market?27:21,z=market?36:6;
+    for(let i=-3;i<=3;i++) {
+      p('bud',x+i*9,y+(market?2:14),z+(market?11:15),12,11,4,i%2?0xffdb97:blue?0x448cd3:0xbd3432);
+      p('bud',x+i*6,y+3,z,7,7,8,i<0?0xdc4434:0xffbf33);
+      p('bud',x+i*6+1,y+6,z,5,2,3,0x61a146,.42);
+    }
+    p('box',x,y-4,z+8,56,3,2,0xe0a65a);
+    for(const side of [-1,1])p('box',x+side*14,y+1,z+6,22,4,2,0x8d4e2d);
+  });
+}
+
 export function buildVillageProp3D(THREE, kind, tex) {
   const g = new THREE.Group();
   g.name = `prop-${kind}`;
 
   if (kind === 'well') {
-    addCyl(THREE, g, tex, 19, 21, 18, 10, tex.mat('cobble', 3, 1), 0, 9, 0);
-    addCyl(THREE, g, tex, 15, 15, 2, 10, tex.solid(0x2b6cb0, { emissive: 0x00cdf9, emissiveIntensity: 0.15 }), 0, 14, 0, { cast: false });
+    trim(THREE,g,tex,'well',p=>{
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/6;
+        p('rim',17*Math.cos(a),18,17*Math.sin(a),10,6,10,i%2?0xb5a79a:0x968a81);
+      }
+      p('rim',2,26,2,1,11,1,0xe0a565);
+      p('rim',2,20,2,8,7,8,0xb97541);
+      p('rim',2,23,2,9,1,9,0x382d31);
+      p('box',19,27,0,3,9,3,0xb07238);
+      p('box',22,23,0,8,2,2,0x583328);
+    });
+    addCyl(THREE, g, tex, 19, 21, 14, 10, tex.mat('cobble', 3, 1), 0, 7, 0);
+    addCyl(THREE, g, tex, 16, 16, 2, 10, tex.solid(0x2b6cb0, { emissive: 0x00cdf9, emissiveIntensity: 0.15 }), 0, 15, 0, { cast: false });
     addBox(THREE, g, tex, 4, 28, 4, tex.mat('bark'), -16, 28, 0);
     addBox(THREE, g, tex, 4, 28, 4, tex.mat('bark'), 16, 28, 0);
     addCyl(THREE, g, tex, 2, 2, 32, 6, tex.mat('wood-planks'), 0, 30, 0, { rz: Math.PI / 2 });
@@ -762,6 +846,7 @@ export function buildVillageProp3D(THREE, kind, tex) {
   }
 
   if (kind === 'stall-blue' || kind === 'stall-red') {
+    produce(THREE,g,tex,false,kind==='stall-blue');
     const awning = kind === 'stall-blue' ? tex.mat('awning-blue', 2, 1) : tex.mat('awning-red', 2, 1);
     addBox(THREE, g, tex, 58, 16, 20, tex.mat('wood-planks', 2, 1), 0, 8, 6);
     addBox(THREE, g, tex, 20, 10, 14, tex.mat('crates'), -14, 19, 6);
@@ -784,6 +869,10 @@ export function buildVillageProp3D(THREE, kind, tex) {
     addBox(THREE, g, tex, 16, 62, 18, runeMat, 26, 42, 0);
     addBox(THREE, g, tex, 72, 16, 20, runeMat, 0, 79, 0);
     addBox(THREE, g, tex, 46, 10, 22, tex.mat('rune-stone'), 0, 90, 0);
+    trim(THREE,g,tex,'arch',p=>{
+      for(let i=-4;i<=4;i++)p('bud',Math.sin(i*.37)*28,67+Math.cos(i*.37)*24,9,16,15,11,i===0?0xffc825:0x788293);
+      for(const side of [-1,1])for(let i=0;i<3;i++)p('bud',side*26,24+16*i,10,7,11,4,0x4bdcd9);
+    });
     // Glowing golden swirling portal energy
     const portalCore = addBox(THREE, g, tex, 38, 60, 5, tex.solid(0xffeb57, {
       emissive: 0xffc825, emissiveIntensity: 0.95, basic: true, transparent: true, opacity: 0.88
@@ -796,6 +885,12 @@ export function buildVillageProp3D(THREE, kind, tex) {
     addBox(THREE, g, tex, 4, 34, 4, tex.mat('bark'), -16, 17, 0);
     addBox(THREE, g, tex, 4, 34, 4, tex.mat('bark'), 16, 17, 0);
     addBox(THREE, g, tex, 36, 20, 3.5, tex.mat('wood-planks'), 0, 24, 0);
+    trim(THREE,g,tex,kind,p=>{
+      for(const [x,y] of [[-8,25],[6,23]])for(const side of [-1,1]){
+        p('bud',x,y+3,side*2.8,2,2,2,0xb13a29);
+        for(const n of [0,1])p('box',x,y-2*n,side*2.7,5-n,.7,1,0x744233);
+      }
+    });
     // Pinned parchment notices (front and back so legible at 0 and 180 deg)
     for (const sz of [2.1, -2.1]) {
       addBox(THREE, g, tex, 8, 9, 0.8, tex.solid(0xf9e6cf), -8, 25, sz, { cast: false });
@@ -806,6 +901,15 @@ export function buildVillageProp3D(THREE, kind, tex) {
   }
 
   if (kind === 'barrels') {
+    trim(THREE,g,tex,kind,p=>{
+      for(const [x,z,h,w] of [[-9,3,16,15],[7,-5,14,14]]){
+        for(const dy of [2,h-2])p('rim',x,dy,z,w+1,2,w+1,0x413842);
+        p('rim',x,h,z,w-2,1,w-2,0xc08045);
+        p('rim',x+2,h+.6,z,2,1,2,0x5e3221);
+      }
+      for(const dy of [1,12])p('box',8,dy,17,16,2,2,0xe4a561);
+      p('box',8,6,17,16,2,2,0xa36131,.7);
+    });
     addCyl(THREE, g, tex, 7, 7.5, 16, 8, tex.mat('wood-planks'), -9, 8, 3);
     addCyl(THREE, g, tex, 6.5, 7, 14, 8, tex.mat('wood-planks'), 7, 7, -5);
     addBox(THREE, g, tex, 15, 13, 15, tex.mat('crates'), 8, 6.5, 9);
@@ -818,6 +922,16 @@ export function buildVillageProp3D(THREE, kind, tex) {
     addCone(THREE, g, tex, 28, 34, 8, fest, 0, 30, 0);
     addCone(THREE, g, tex, 22, 30, 8, fest, 0, 50, 0);
     addCone(THREE, g, tex, 14, 24, 8, fest, 0, 68, 0);
+    trim(THREE,g,tex,kind,p=>{
+      for(let i=0;i<5;i++){
+        const a=i*2*Math.PI/5;
+        p('cone',Math.sin(a)*6,83+Math.cos(a)*6,0,7,10,5,0xffc725,-a);
+      }
+      for(let i=0;i<18;i++){
+        const w=23-i*.72;
+        p('bud',Math.cos(i*2)*w,20+i*2.6,Math.sin(i*2)*w,6,6,6,i%2?0xffcb4a:0xe0363e);
+      }
+    });
     // Golden star topper
     const star = addIco(THREE, g, tex, 5.5, 0, tex.solid(0xffeb57, { emissive: 0xffc825, emissiveIntensity: 1.0, basic: true }), 0, 83, 0, { cast: false });
     g.userData.glowMesh = star;
@@ -827,6 +941,9 @@ export function buildVillageProp3D(THREE, kind, tex) {
   if (kind === 'bunting') {
     addCyl(THREE, g, tex, 2, 2.4, 44, 6, tex.mat('bark'), -36, 22, 0);
     addCyl(THREE, g, tex, 2, 2.4, 44, 6, tex.mat('bark'), 36, 22, 0);
+    trim(THREE,g,tex,kind,p=>{
+      for(const side of [-1,1])p('box',side*18,38,0,38,1,1,0x492618,side*.21);
+    });
     const flagColors = [0xc64524, 0xffc825, 0x2b6cb0, 0x33984b, 0xc64524, 0xffc825];
     for (let i = 0; i < flagColors.length; i += 1) {
       const t = (i + 0.5) / flagColors.length;
@@ -839,11 +956,16 @@ export function buildVillageProp3D(THREE, kind, tex) {
 
   if (kind === 'flowerbed') {
     addBox(THREE, g, tex, 36, 7, 18, tex.mat('wood-planks'), 0, 3.5, 0);
-    addBox(THREE, g, tex, 30, 5, 13, tex.mat('leaves-oak'), 0, 8, 0);
-    const blooms = [0xffeb57, 0xf68187, 0x94fdff, 0xffa214];
-    for (let i = 0; i < 4; i += 1) {
-      addBox(THREE, g, tex, 4, 3.5, 4, tex.solid(blooms[i]), -10 + i * 6.5, 11.5, (i % 2 ? 2.5 : -2.5), { cast: false });
-    }
+    trim(THREE,g,tex,kind,p=>{
+      p('box',0,7,0,34,1,17,0x512a21);
+      for(let i=0;i<7;i++){
+        const x=-13+i*4.4,y=13+i%3*2,z=i%2?4:-4;
+        p('rim',x,10,z,1,9,1,0x387634);
+        p('bud',x-1,10,z,8,4,6,0x619f38,-.6);
+        for(let j=0;j<4;j++)p('bud',x+2*Math.cos(j*1.57),y,z+2*Math.sin(j*1.57),4,4,4,[0xffed9b,0xfa7073,0xb8a1ff][i%3]);
+        p('bud',x,y+1,z,3,3,3,0xffb527);
+      }
+    });
     return g;
   }
 

@@ -1,24 +1,26 @@
+import { furnitureArt, roomBackdrop } from './RoomArt.js';
+import { TRAILS } from './WildTrails.js';
 import { today, brew } from './ValeLife.js';
 
 const ROOMS = {
   house: { title:'Casa', stations:[
-    ['boss-chest','Baú','Guardar materiais','store'],
-    ['village-lantern-lit','Lareira','Descansar • +30 de vida por dia','rest'],
-    ['village-board','Escrivaninha','Consultar o Diário','journal']
+    ['Baú','Guardar materiais','store'],
+    ['Lareira','Descansar • +30 de vida por dia','rest'],
+    ['Escrivaninha','Consultar o Diário','journal']
   ]},
   tavern: { title:'Taverna', stations:[
-    ['village-barrels','Cozinha','Sopa • +45 de vida por 6 moedas','meal'],
-    ['village-board','Mural','Ouvir notícias do Vale','news'],
-    ['ui-icon-food','Despensa','Pegar uma comida por dia','ration']
+    ['Cozinha','Sopa • +45 de vida por 6 moedas','meal'],
+    ['Mural','Ouvir notícias do Vale','news'],
+    ['Despensa','Pegar uma comida por dia','ration']
   ]},
   market: { title:'Loja', stations:[
-    ['village-stall-red','Balcão','Comprar 3 ervas por 9 moedas','herbs'],
-    ['ui-icon-potion','Alambique','Preparar poção • 3 ervas','brew'],
-    ['village-stall-blue','Ferragens','Comprar 2 ferros por 14 moedas','iron']
+    ['Balcão','Comprar 3 ervas por 9 moedas','herbs'],
+    ['Alambique','Preparar poção • 3 ervas','brew'],
+    ['Ferragens','Comprar 2 ferros por 14 moedas','iron']
   ]}
 };
 const furniture = {
-  house:[[1,0],[3,0],[5,0]], tavern:[[1,2],[3,0],[5,2]], market:[[0,1],[3,1],[6,1]]
+  house:[[1,1],[3,1],[5,1]], tavern:[[1,1],[3,1],[5,1]], market:[[1,1],[3,1],[5,1]]
 };
 const moves = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
 const aliases = {w:'ArrowUp',a:'ArrowLeft',s:'ArrowDown',d:'ArrowRight'};
@@ -70,18 +72,28 @@ export class Interiors {
     scene.touch?.resetAllInputs?.();
     scene.input.keyboard?.resetKeys();
     scene.player.body?.setVelocity(0,0);
-    const texture = name => name.startsWith('ui-') ? scene.textures.getBase64(name) : scene.textures.getBase64('biome',name);
+    const flags=scene.vale?.flags??{};
+    const regions=Object.keys(TRAILS);
+    const prizes=regions.filter(k=>flags['trail_'+k]!=null);
+    const texture=([,,id])=>id==='store'?scene.textures.getBase64('biome','boss-chest'):furnitureArt(id).toDataURL();
     const hero = scene.textures.getBase64(scene.player.sprite.texture.key, 1);
     const {title, stations} = ROOMS[key];
     this.panel.innerHTML = `<header><b id="vale-name">${title}</b><small></small><button data-exit>Sair ×</button></header>
-      <div class="vale-walls">${stations.map(([icon,label],i)=>`<button data-station="${i+1}"><img alt="" src="${texture(icon)}">${label}</button>`).join('')}</div>
+      <div class="vale-walls">${stations.map(([label],i)=>`<button data-station="${i+1}">${label}</button>`).join('')}</div>
       <div class="vale-floor ${key}">
-        ${Array.from({length:35},(_,i)=>`<button tabindex="-1" data-tile="${i%7},${Math.floor(i/7)}" aria-label="Andar">${i===31?'Saída':furniture[key].map(([x,y],n)=>i===y*7+x?'<img alt="'+stations[n][1]+'" src="'+texture(stations[n][0])+'">':'').join('')}</button>`).join('')}
+        ${Array.from({length:35},(_,i)=>`<button tabindex="-1" data-tile="${i%7},${Math.floor(i/7)}" aria-label="Andar">${i===31?'Saída':furniture[key].map(([x,y],n)=>i===y*7+x?'<img alt="'+stations[n][0]+'" src="'+texture(stations[n])+'">':'').join('')}</button>`).join('')}
         <img class="vale-hero" alt="" src="${hero}">
       </div>
       <footer><span role="status"></span><button data-use></button></footer>`;
+    const floor=this.panel.querySelector('.vale-floor');
+    floor.style.backgroundImage='url('+roomBackdrop(key,flags,regions)+')';
+    if(key==='house'){
+      this.collection='Estante • '+prizes.length+'/'+regions.length+' lembranças';
+      floor.querySelector('[data-tile="5,3"]').setAttribute('aria-label',this.collection);
+    }
     this.panel.showModal();
     this.walk(3,3);
+    if(key==='house')this.report(this.collection+' • Toque nos móveis.');
   }
   close() { this.panel.close(); }
   walk(x,y) {
@@ -90,15 +102,15 @@ export class Interiors {
     this.y=y;
     const hero=this.panel.querySelector('.vale-hero');
     hero.style.left=(x+0.5)*100/7+'%';
-    hero.style.top=(y+0.5)*20+'%';
     const index = furniture[this.room].findIndex(([cx,cy])=>x===cx && y===cy);
+    hero.style.top=(y+(index>=0?1.85:.68))*20+'%';
     this.station = ROOMS[this.room].stations[index];
     for (const el of this.panel.querySelectorAll('[data-station]')) el.classList.toggle('near',+el.dataset.station===index+1);
     const use=this.panel.querySelector('[data-use]');
     const exit = x===3 && y===4;
     use.hidden = !exit && !this.station;
-    use.textContent = exit ? 'Sair' : this.station?.[2] || '';
-    this.report(use.hidden ? 'Toque nos móveis ou use as setas para explorar.' : exit ? 'Porta da rua' : this.station[1]);
+    use.textContent = exit ? 'Sair' : this.station?.[1] || '';
+    this.report(this.room==='house' && x===5 && y===3? this.collection : use.hidden ? 'Toque nos móveis ou use as setas para explorar.' : exit ? 'Porta da rua' : this.station[0]);
   }
   report(line) {
     const s=this.scene;
@@ -111,7 +123,7 @@ export class Interiors {
       if (this.y===4 && this.x===3) this.close();
       return;
     }
-    const action=this.station[3];
+    const action=this.station[2];
     const daily=s.life.rooms;
     const day=today(s);
     if (action==='journal' || action==='news') {

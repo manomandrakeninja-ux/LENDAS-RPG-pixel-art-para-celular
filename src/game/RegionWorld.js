@@ -1,3 +1,5 @@
+import {isFurious} from './BossVisual.js';
+import { furnitureArt } from './RoomArt.js';
 import { installCanvasTerrain } from './CanvasTerrain.js';
 import { paintTerrainWindow } from './TerrainWindow.js';
 import Phaser from 'phaser';
@@ -807,7 +809,11 @@ export class RegionWorld {
       const [bedDx, bedDy] = village.houses[0];
       const bedX = village.x + bedDx;
       const bedY = village.y + bedDy + 18;
-      this.features.push({ type: 'bed', village, x: bedX, y: bedY, label: `DORMIR ATÉ AMANHECER • ${village.name}` });
+      if(!scene.textures.exists('inn-sign')) scene.textures.addCanvas('inn-sign',furnitureArt('bed')).setFilter(1);
+      const bed=scene.add.image(bedX,bedY,'inn-sign').setOrigin(.5,.9).setDepth(bedY+1);
+      scene.hudCamera?.ignore([bed]);
+      this.addHint(bed,bedX,bedY-50,'Pousada • '+village.name);
+      this.features.push({ type: 'bed', sprite:bed, village, x: bedX, y: bedY, label: `DORMIR ATÉ AMANHECER • ${village.name}` });
       const theme = VILLAGE_THEME_HOUSE[village.theme ?? village.region] ?? VILLAGE_THEME_HOUSE.vale;
       village.houses.slice(1).forEach(([dx, dy], index) => {
         const frame = theme[(index + 1) % theme.length];
@@ -1103,6 +1109,9 @@ export class RegionWorld {
       this.travelerGifts.add(key);
       f['friend_'+id]=Math.min(3,bond+1);
       s.ui.showMessage(name+' • +'+Math.round(gain)+' '+reward+' · amizade '+f['friend_'+id]+'/3');
+      if(bond===2 && (name==='Mel'||name==='Tomé')){
+        s.campaign.ui.toast(name==='Mel'?'Mel abriu o forno a sudoeste da praça.':'Tomé toca à noite a sudeste da praça.','gold');
+      }
       s.audio.playCollect();
       s.save();
     };
@@ -1480,7 +1489,7 @@ export class RegionWorld {
     fight.timer -= delta;
     // Golpe especial: marca círculos no chão; quem estiver dentro quando explodirem leva dano.
     if (fight.timer <= 0 && distance < 520) {
-      const enraged = boss.health < boss.maxHealth * 0.5;
+      const enraged = isFurious(boss);
       fight.timer = enraged ? 2600 : 3800;
       if (boss.valeGuardian) {
         const direction = fight.turn = ((fight.turn ?? 0) + 1) % 2;

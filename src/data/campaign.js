@@ -247,7 +247,7 @@ export const SITES = {
   // Capítulo 8 — A Guerra das Cinzas
   'coluna-fumaca': { name: 'Coluna de Fumaça', ...at(-300, -700), kind: 'marker', art: 'smoke' },
   'acampamento-inimigo': { name: 'Acampamento Corrompido', ...at(-420, -820), kind: 'enemies', art: 'banner', enemies: { kind: 'werewolf', visual: 'knight', name: 'Soldado das Cinzas', tag: 'patrulha', count: 6 } },
-  documentos: { name: 'Mesa de Comando Inimiga', ...at(-480, -760), kind: 'loot', art: 'crates', gives: { book: 1 }, lore: 'documentos' },
+  documentos: { name: 'Mesa de Comando Inimiga', ...at(-480, -760), kind: 'loot', art: 'warDesk', gives: { book: 1 }, lore: 'documentos' },
   'aliados-norte': { name: 'Chefes do Norte', ...inRegion('norte', -120, 220), kind: 'talk', art: 'banner', residents: 3 },
   'torres-chamas': { name: 'Ataque às Torres', ...at(0, 0), kind: 'assault', enemies: { kind: 'werewolf', visual: 'knight', name: 'Incendiário', tag: 'incendiario', count: 8 } },
   'mestre-ferreiro': { name: 'Forja do Mestre', ...inRegion('norte', 300, 220), kind: 'rescue', art: 'anvil', residents: 1 },

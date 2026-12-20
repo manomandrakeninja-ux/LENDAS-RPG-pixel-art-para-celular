@@ -1,3 +1,4 @@
+import { swapLegend,slotNote } from './Mastery.js';
 import { ACTIVE_SKILLS_BY_ID } from '../data/activeSkills.js';
 import { MISSIONS_BY_ID } from '../data/campaign.js';
 import { ELEMENTS, ROUTES } from '../data/valeRoutes.js';
@@ -216,13 +217,15 @@ export class ValeWorld {
   reward(m) {
     const f=this.flags, r=ROUTES[m.number];
     if (m.number===155 && !f.valeRoute155) return {...m,outro:'Zeno reservou o melhor frasco da caravana. Se a sua vida cair abaixo de 45% diante do Senhor do Abismo, ele recuperará 35%.'};
-    if (m.number===100) return {...m,outro:'Tobias prega a última tábua. Na madeira, um mapa de sal desenha o caminho para o brejo. Uma canoa vazia espera no cais.'};
+    if (m.number===100) return {...m,outro:'Tobias prega a última tábua. Na madeira, um mapa de sal desenha o caminho para o brejo. Abra o mapa e siga para o brejo. O Eco de Malcor já espera na praça pelo Diário.'};
     if (m.number===10 && f.spared) return {...m,title:'A trégua da matilha',outro:'Bram baixou a lança. “Você viu a ferida antes de ver a fera.” Uma trilha ao sul do portão leva direto ao covil.'};
     if (m.number===157 && f.heroName) return {...m,outro:'“'+f.heroName+'.” Por trás do véu, o Senhor do Abismo pronuncia seu nome com a voz de Bram.'};
     if (m.number===159) return {...m,outro:f.betray==='truth'?'Bram tira o avental de Lia, limpa as mãos e abraça você. “Faltava só você.”':f.betray==='silence'?'Bram deixa o portão pela primeira vez em semanas. “Hoje ninguém vai jantar sozinho.”':'Bram separou um lugar para você junto à fogueira.'};
     if (m.number===158) return {...m,outro:'O trono desaba. Onde antes se ouviam gritos, ouve-se a voz de Bram chamando você para jantar.'};
     if (!f['valeRoute'+m.number] || !r) return m;
     let outro=r.text;
+    if([36,48,57].includes(m.number))outro='A vila recebeu sua decisão. Recolha a ajuda diária na bandeira junto à fogueira.';
+    if(m.number===66)outro=f.oasis==='clock'?'Cada combo adianta as recargas em meio segundo.':'Cada combo devolve quatro pontos de vigor.';
     if (r.kind==='bread') outro=f.bread==='family'?'Os irmãos agora assam pão com Mel. Encontre-a na praça para dividir a fornada.':'O vigia divide o pão com a patrulha. O portão terá reforços e uma reserva de fúria.';
     if (r.kind==='riddle') outro='A fechadura gira. A resposta era '+r.answers[r.correct].toLowerCase()+'.';
     if (r.kind==='pup') outro=f.pup==='free'?'O filhote corre para a mata. Quando o lobo uivar, aproxime-se para soltar a armadilha.':'A guarda tomou posição. A muralha recebe 25% menos dano e o vigia protege a praça.';
@@ -237,8 +240,9 @@ export class ValeWorld {
       f['classic'+m.number]=!f['classic'+m.number];
       f.huntMoon=false;
     } else if (id==='map') f.huntMoon=!f.huntMoon;
-    else if (id==='sun' && f.chart>=2) f.blade=f.blade===1?0:1;
-    else if (id==='moon' && f.moon) f.blade=f.blade===2?0:2;
+    else if (id==='sun' && f.chart>=2) swapLegend(f,1);
+    else if (id==='moon' && f.moon) swapLegend(f,2);
+    else if(id==='undo' && f.lastBlade!=null){f.blade=f.lastBlade;delete f.lastBlade;}
     this.lastMission=undefined;
     this.sync();
     this.s.campaign.ui.refreshTracker();
@@ -249,11 +253,13 @@ export class ValeWorld {
     const f=this.flags, m=this.s.campaign.state.currentMission, r=m && ROUTES[m.number];
     const button=(id,text,active=false)=>'<button type="button" data-vale="'+id+'" aria-pressed="'+active+'">'+text+'</button>';
     const section=(title,html)=>'<section><h3>'+title+'</h3>'+html+'</section>';
+    const level=m?.objectives.find(o=>o.type==='level')?.count;
+    const note=level?'<p>Nível '+level+(r?' recomendado na aventura e obrigatório no pedido original.':' obrigatório.')+'</p>':'';
     const path=r?'<p>'+r.hint+'</p><p>Ou siga o pedido original. '+m.description+'</p>'+button('story',f['classic'+m.number]?'Seguir aventura':'Seguir pedido original'):'<p>Continue a campanha pelo Diário.</p>';
     const blades=LEGENDS.map(([name,description],i)=>(i?f.moon:f.chart>=2)?button(i?'moon':'sun',(f.blade===i+1?'✓ ':'')+name+' • '+description,f.blade===i+1):'<p>'+name+' • escondida</p>').join('');
-    return '<div class="realm">'+section(r?.title||'A jornada',path)+
+    return '<div class="realm">'+section(r?.title||'A jornada',note+path)+
       section('Mapa da Lua • '+(f.chart||0)+'/2','<p>Procure as gralhas. Junte dois pedaços e procure a cascata à noite. Seis selos protegem o andar inferior. O último poder necessário abre no nível 10.</p>'+button('map',f.huntMoon?'Voltar à campanha':'Rastrear • '+this.secrets.next.name,f.huntMoon))+
-      section('Lâminas lendárias',blades+'<small>Segure ATACAR por três golpes para carregar a lâmina. Esquive na hora do impacto e contra-ataque em até 1,4 s.</small>')+
+      section('Lâminas lendárias',slotNote(f)+(f.lastBlade!=null?button('undo','Desfazer troca'):'')+blades+'<small>Segure ATACAR por 0,78 s com carga ativada (12 vigor). Esquive na hora do impacto e contra-ataque em até 1,4 s.</small>')+
       section('Vozes da vila','<p>'+this.village.news()+'</p><p>'+Object.keys(f).filter(k=>k.startsWith('valeRoute')&&f[k]).length+' aventuras alternativas concluídas.</p><p>'+Object.keys(f).filter(k=>k.startsWith('trophy_')&&f[k]).length+' troféus conquistados.</p>')+'</div>';
   }
 }
