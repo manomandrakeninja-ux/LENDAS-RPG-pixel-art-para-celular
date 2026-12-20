@@ -1,4 +1,5 @@
 import { migrateLegacyDayTime } from './DayNightCycle.js';
+import { MAP_REVISION } from './worldMigration.js';
 import { INVENTORY_CONFIG, restoredSlots } from './config.js';
 
 // A primeira partida conserva todas as chaves anteriores, inclusive migração e backups.
@@ -15,7 +16,13 @@ export const SAVE_KEY_PRE_RAID = 'lendas-save-v2-pre-raid' + suffix;
 // Chave usada quando o jogo ainda se chamava Brumavale; lida só se a nova não existir.
 export const LEGACY_SAVE_KEY_V2 = 'brumavale-save-v2' + suffix;
 
-const storageAvailable = () => typeof localStorage !== 'undefined';
+function storageAvailable() {
+  try { return !!globalThis.localStorage; } catch { return false; }
+}
+
+export function newerSave(data) {
+  return data?.version > SAVE_VERSION || data?.mapRevision > MAP_REVISION;
+}
 
 export function migrateV1ToV2(data = {}) {
   const legacyTime = Number(data.dayTime);
@@ -103,8 +110,15 @@ export function createSaveEnvelope(data = {}) {
 }
 
 export function loadSaveDetailed() {
-  if (!storageAvailable()) return { data: null, sourceVersion: null, migrated: false, error: null };
+  try {
+    return readSave();
+  } catch {
+    // O navegador pode bloquear tanto a propriedade quanto getItem().
+    return { data: null, sourceVersion: null, migrated: false, error: null, storageBlocked: true };
+  }
+}
 
+function readSave() {
   let rawV2 = localStorage.getItem(SAVE_KEY_V2);
   if (rawV2 === null) {
     rawV2 = localStorage.getItem(LEGACY_SAVE_KEY_V2);
@@ -119,6 +133,7 @@ export function loadSaveDetailed() {
   if (rawV2 !== null) {
     try {
       const parsed = JSON.parse(rawV2);
+      if (newerSave(parsed)) return { data: null, incompatible: true, raw: rawV2 };
       const data = migrateSave(parsed);
       return { data, sourceVersion: 2, migrated: false, error: null };
     } catch (error) {
@@ -135,6 +150,7 @@ export function loadSaveDetailed() {
   if (rawV1 === null) return { data: null, sourceVersion: null, migrated: false, error: null };
   try {
     const parsed = JSON.parse(rawV1);
+    if (newerSave(parsed)) return { data: null, incompatible: true, raw: rawV1 };
     const data = migrateSave(parsed);
     const saved = saveGame(data);
     return { data, sourceVersion: 1, migrated: true, error: saved ? null : new Error('Não foi possível gravar o save migrado.') };
@@ -182,38 +198,23 @@ export function saveGame(data) {
   }
 }
 
-export function savePreRaidSnapshot() {
-  if (!storageAvailable()) return false;
-  const current = localStorage.getItem(SAVE_KEY_V2);
-  if (current === null) return false;
+// A cópia persistente serve à recuperação manual. Só a cópia desta tentativa
+// pode recomeçar uma invasão, mesmo com a cota cheia ou outra aba aberta.
+export function savePreRaidSnapshot(raw) {
+  if (!raw) return false;
   try {
-    localStorage.setItem(SAVE_KEY_PRE_RAID, current);
+    localStorage.setItem(SAVE_KEY_PRE_RAID, raw);
     return true;
   } catch {
     return false;
   }
 }
 
-/** Volta ao save de antes do ataque. Sem cópia, mantém o save atual.
- *  Ao recomeçar após a derrota no ataque, o acampamento volta reparado (durability 100):
- *  isso é a regra de jogo (os prédios são reconstruídos) e também elimina a corrida entre
- *  o restore e novos danos durante o scene.restart. */
-export function restorePreRaidSnapshot() {
-  if (!storageAvailable()) return false;
-  const snapshot = localStorage.getItem(SAVE_KEY_PRE_RAID);
-  if (snapshot === null) return false;
-  try {
-    const parsed = JSON.parse(snapshot);
-    if (parsed && typeof parsed === 'object') {
-      const durability = {};
-      for (const key of Object.keys(parsed.camp?.durability ?? {})) durability[key] = 100;
-      parsed.camp = { ...(parsed.camp ?? {}), durability };
-      localStorage.setItem(SAVE_KEY_V2, JSON.stringify(parsed));
-    } else {
-      localStorage.setItem(SAVE_KEY_V2, snapshot);
-    }
-    return true;
-  } catch {
-    return false;
-  }
+export function restorePreRaidSnapshot(raw) {
+  if (!raw) return null;
+  const snapshot = JSON.parse(raw);
+  const durability = snapshot.camp.durability ?? {};
+  for (const key of Object.keys(durability)) durability[key] = 100;
+  snapshot.camp.durability = durability;
+  return snapshot;
 }

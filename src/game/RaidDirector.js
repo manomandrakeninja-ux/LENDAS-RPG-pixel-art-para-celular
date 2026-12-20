@@ -10,7 +10,7 @@ import {
   splitIntoWaves
 } from '../data/raids.js';
 import { Enemy } from './Enemies.js';
-import { restorePreRaidSnapshot, savePreRaidSnapshot } from './save.js';
+import { createSaveEnvelope, restorePreRaidSnapshot, savePreRaidSnapshot } from './save.js';
 
 /**
  * Ataques ao acampamento (dias 10, 20, 30...).
@@ -89,14 +89,16 @@ export class RaidDirector {
   start() {
     this.warning = null;
     // "Último save" para o recomeço em caso de derrota: o estado logo antes das ondas.
-    this.scene.save();
-    savePreRaidSnapshot();
+    const snapshot = this.scene.buildSaveSnapshot();
+    this.checkpoint = JSON.stringify(createSaveEnvelope(snapshot));
+    const persisted = this.scene.save(snapshot) && savePreRaidSnapshot(this.checkpoint);
     this.active = true;
     this.raidXp = 0;
     this.scene.camp.defense.raidActive = true;
     this.waves = splitIntoWaves(raidComposition(this.day));
     this.waveTimer = 0;
     this.scene.showEpic?.('O ATAQUE COMEÇOU!', 'Defenda os prédios. A muralha segura a primeira investida.', 3500);
+    if (!persisted) this.scene.ui.showMessage('Cópia do ataque só nesta aba. Evite recarregar até terminar.');
     this.scene.cameras.main.shake(300, 0.006, true);
   }
 
@@ -220,6 +222,7 @@ export class RaidDirector {
   }
 
   win() {
+    this.checkpoint = null;
     this.active = false;
     this.lastRaidDay = this.day;
     this.scene.camp.defense.raidActive = false;
@@ -240,7 +243,7 @@ export class RaidDirector {
   }
 
   restoreSnapshot() {
-    return restorePreRaidSnapshot();
+    return restorePreRaidSnapshot(this.checkpoint);
   }
 
   serialize() {

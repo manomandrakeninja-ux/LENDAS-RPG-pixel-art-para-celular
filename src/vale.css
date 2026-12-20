@@ -38,7 +38,6 @@ body.is-portrait-phone #mobile-skills {bottom:calc(200px + env(safe-area-inset-b
 body.is-portrait-phone #store-all-action {bottom:calc(264px + env(safe-area-inset-bottom));min-height:42px;height:44px}
 body.is-portrait-phone .touch-fury {bottom:calc(264px + env(safe-area-inset-bottom));min-width:84px;max-width:94px;padding:4px}
 body.is-portrait-phone .touch-controls:not([hidden]) ~ .quest-tracker {width:min(200px,calc(100vw - 180px));padding:4px 8px}
-body.is-portrait-phone .quest-short {white-space:normal;font-size:12px;line-height:15px;max-height:30px}
 @media (orientation:landscape) and (max-width:800px) {
   body.is-touch #store-all-action {left:40%;min-height:42px;height:44px;width:114px}
   body.is-touch .touch-fury {min-width:86px;padding-inline:4px}

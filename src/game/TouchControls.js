@@ -33,7 +33,7 @@ export function detectTouchMode(win = typeof window === 'undefined' ? null : win
   if (flag === '1') return { enabled: true, forced: true };
   if (flag === '0') return { enabled: false, forced: true };
   // Escolha feita na engrenagem (Configurações → Interface).
-  const choice = win.localStorage ? loadSettings().interface : 'auto';
+  const choice = loadSettings().interface;
   if (choice === 'mobile') return { enabled: true, forced: true };
   if (choice === 'pc') return { enabled: false, forced: true };
   const coarse = win.matchMedia?.('(pointer: coarse)')?.matches ?? false;

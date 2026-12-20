@@ -259,7 +259,12 @@ export class CampaignSystem {
     scene.tweens.add({ targets: marker, y: marker.y - 4, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     objects.push(label, marker);
     scene.hudCamera?.ignore(objects);
-    this.sites.set(id, { id, def, sprite, label, marker, objects, spawned: [], usesLeft: def.uses ?? 1, readyAt: 0 });
+    const stock = def.kind === 'source'
+      ? this.state.sourceStock(id, scene.timeState.dayCount, def.uses ?? 1) : null;
+    this.sites.set(id, {
+      id, def, sprite, label, marker, objects, spawned: [], readyAt: 0,
+      get usesLeft() { return stock?.usesLeft; }
+    });
   }
 
   removeSite(id, site = this.sites.get(id)) {
@@ -694,7 +699,7 @@ export class CampaignSystem {
         if (performance.now() < site.readyAt) return;
         if (site.usesLeft <= 0) { scene.ui.showMessage(`${def.name}: nada mais por hoje.`); return; }
         if (!scene.inventory.canAddBundle(def.gives)) { scene.ui.showMessage('Mochila cheia! Volte ao acampamento'); return; }
-        site.usesLeft -= 1;
+        saved.usesLeft -= 1;
         site.readyAt = performance.now() + 400;
         this.giveItems(def.gives, def.x, def.y);
         if (def.emits) this.emit({ ...def.emits });
@@ -1045,6 +1050,11 @@ export class CampaignSystem {
 
   /** Virada do dia: diárias novas e um evento aleatório (tempestade, refugiado ou mercador). */
   onDayAdvance(day) {
+    for (const site of this.sites.values()) {
+      if (site.def.kind !== 'source') continue;
+      this.state.sourceStock(site.id, day, site.def.uses ?? 1);
+      site.readyAt = 0;
+    }
     if (this.state.refreshDaily(day)) this.ui.toast('Novas missões diárias no Diário.', 'gold');
     for (const id of Object.keys(this.eventSites)) delete this.eventSites[id];
     if (!this.state.dailiesUnlocked) {

@@ -122,6 +122,16 @@ export class CampaignState {
 
   // ---------- Consultas ----------
 
+  sourceStock(id, day, capacity) {
+    const stock = this.sites[id] ??= {};
+    if (stock.sourceDay !== day || !Number.isInteger(stock.usesLeft)) {
+      stock.sourceDay = day;
+      stock.usesLeft = capacity;
+    }
+    stock.usesLeft = Math.max(0, Math.min(stock.usesLeft, capacity));
+    return stock;
+  }
+
   entry(id) {
     return this.missions[id];
   }

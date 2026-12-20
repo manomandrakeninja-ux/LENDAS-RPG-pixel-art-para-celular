@@ -46,9 +46,22 @@ export class Interiors {
       const key = e.key.toLowerCase();
       const move = moves[aliases[key] || e.key];
       if (e.key === 'Tab') return;
-      if (e.key === 'Enter' && document.activeElement?.matches('[data-exit], [data-station]')) return;
+      // Enter e Espaço pertencem ao botão em foco, inclusive quando o herói
+      // continua junto ao balcão. Uma tecla mantida não deve repetir compras.
+      if (['Enter',' '].includes(e.key) && this.panel.contains(document.activeElement) &&
+          document.activeElement.matches('button')) {
+        // O Phaser intercepta o keyup de Espaço antes do clique nativo.
+        e.preventDefault();
+        if (!e.repeat) document.activeElement.click();
+        return;
+      }
       e.preventDefault();
-      if (move) this.walk(this.x + move[0], this.y + move[1]);
+      if (move) {
+        this.walk(this.x + move[0], this.y + move[1]);
+        const use = this.panel.querySelector('[data-use]');
+        const focus = use.hidden ? this.panel.querySelector(`[data-tile="${this.x},${this.y}"]`) : use;
+        focus.focus({preventScroll:true});
+      }
       else if (key === 'escape') this.close();
       else if (!e.repeat && ['e','enter',' '].includes(key)) this.use();
     };

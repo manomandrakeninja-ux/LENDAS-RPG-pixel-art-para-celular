@@ -1,4 +1,4 @@
-import { SAVE_KEY_V2, SAVE_VERSION, migrateSave } from './save.js';
+import { SAVE_KEY_V2, newerSave, migrateSave } from './save.js';
 
 export const BACKUP_PREFIX = 'LENDAS1:';
 
@@ -45,7 +45,7 @@ export async function decodeBackup(code) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('O backup não tem um save válido.');
   if (!data.progression || typeof data.progression !== 'object') throw new Error('O backup não tem um save válido.');
-  if (Number(data.version) > SAVE_VERSION) throw new Error('Backup de uma versão mais nova do jogo.');
+  if (newerSave(data)) throw new Error('Backup de uma versão mais nova do jogo.');
   return migrateSave(data);
 }
 

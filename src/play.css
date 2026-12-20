@@ -39,7 +39,8 @@ body.is-touch .touch-controls:not([hidden]) ~ .quest-tracker {
   top: min(var(--quickbar-bottom), calc(100dvh - 220px));
   left: max(12px, env(safe-area-inset-left));
   width: min(218px, 38vw);
-  height: 44px;
+  min-height: 44px;
+  height: auto;
   display: flex;
   align-items: center;
   overflow: hidden;

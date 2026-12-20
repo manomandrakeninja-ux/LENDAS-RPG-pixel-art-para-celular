@@ -171,7 +171,13 @@ export class GameScene extends Phaser.Scene {
     document.getElementById('epic-banner').hidden = true;
     createGameAnimations(this);
     VfxBurst.ensureVfxBurstAnims?.(this);
-    const saveResult = loadSaveDetailed();
+    const retrying = !!this.raidRetry;
+    const saveResult = retrying ? { data: this.raidRetry, storageBlocked: this.storageBlocked } : loadSaveDetailed();
+    this.storageBlocked = !!saveResult.storageBlocked;
+    this.skipSave = !!(saveResult.incompatible || (!saveResult.data && saveResult.error));
+    this.raidRetry = null;
+    this.storageWarning = null;
+    this.unsavedSnapshot = null;
     const saved = migrateWorld(saveResult.data);
     this.hasAdventure = Boolean(saved);
     // Avisa quando o save foi gravado pela última vez (só se havia save).
@@ -711,8 +717,10 @@ export class GameScene extends Phaser.Scene {
     this.invasion.checkDay(this.timeState.dayCount);
     this.announceXpEvent();
     // Jogo novo: escolher o personagem (os testes automáticos pulam; ?escolha=1 força).
-    if (!saved && saveResult.error) recoverAdventure(this);
+    if (this.skipSave) recoverAdventure(this, saveResult);
     if (!saved && shouldAskHero()) this.heroChoice = new HeroChoice(this);
+    if (retrying) this.save();
+    else if (this.storageBlocked) showSaveStatus(this, false);
     this.saveTimer = this.time.addEvent({ delay: 60000, loop: true, callback: () => this.save() });
     this.lastPhase = this.timeState.phase;
     // Boot com save noturno: sem isso a troca de fase nunca ocorre e o modo noturno da música não liga.
@@ -1058,7 +1066,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   isUiPaused() {
-    return Boolean(this.interiors?.isOpen || this.backpackPanel?.isOpen ||
+    return Boolean(this.recoveryPanel?.open || this.interiors?.isOpen || this.backpackPanel?.isOpen ||
       this.touch?.layout?.panel || this.lan?.isOpen ||
       this.choosingLevel ||
       this.worldMap?.isOpen ||
@@ -3073,7 +3081,7 @@ export class GameScene extends Phaser.Scene {
     this.isRespawning = true;
     // Marca onde o jogador caiu (caveira vermelha no minimapa) para voltar e pegar o loot.
     this.deathMarker = { x: Math.round(this.player.x), y: Math.round(this.player.y) };
-    const practicing=!!this.arena?.active;
+    const practicing=this.arena?.checkBoundary();
     this.achievements?.note('deaths'); // conquista de mortes (só aviso/título)
     const day = this.timeState.dayCount;
     const camp = this.camp;
@@ -4118,13 +4126,12 @@ export class GameScene extends Phaser.Scene {
   restartFromLastSave() {
     this.gameOverRoot.hidden = true;
     this.skipSave = true;
-    this.raid?.restoreSnapshot?.();
+    this.raidRetry = this.raid?.restoreSnapshot?.();
     this.scene.restart();
   }
 
-  save() {
-    if (!this.inventory || !this.player || !this.camp || this.skipSave || this.heroChoice?.isOpen) return;
-    const snapshot = {
+  buildSaveSnapshot() {
+    return {
       mapRevision: MAP_REVISION,
       realm: this.realm,
       frontier: this.frontier,
@@ -4172,7 +4179,12 @@ export class GameScene extends Phaser.Scene {
       activeSkills: this.activeSkills?.serialize?.(),
       hero: { gender: this.heroGender }
     };
-    const saved=saveGame(snapshot);
+  }
+
+  save(prepared) {
+    if (!this.inventory || !this.player || !this.camp || this.skipSave || this.heroChoice?.isOpen) return;
+    const snapshot = prepared ?? this.buildSaveSnapshot();
+    const saved=!this.storageBlocked && saveGame(snapshot);
     this.unsavedSnapshot=saved?null:snapshot;
     showSaveStatus(this,saved);
     if (saved) this.lan?.link?.schedule();

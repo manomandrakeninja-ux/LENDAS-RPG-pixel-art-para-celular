@@ -19,6 +19,16 @@ export class ArenaSystem {
   get wave() { return this.state.wave; }
   get record() { return this.state.record; }
 
+  // Mesmo limite dos desafios de memória. Verifique também no instante da
+  // morte, que pode acontecer antes de update após uma viagem rápida.
+  checkBoundary() {
+    if (!this.active) return false;
+    const {player, camp} = this.scene;
+    if (Math.hypot(player.x - camp.x, player.y - camp.y) <= 540) return true;
+    this.end('Você saiu da arena. A proteção de treino terminou.');
+    return false;
+  }
+
   start() {
     if (this.state.active) return false;
     this.state.start();
@@ -80,7 +90,7 @@ export class ArenaSystem {
   }
 
   update(delta) {
-    if (!this.state.active) return;
+    if (!this.checkBoundary()) return;
     if (this.echo) return advanceEcho(this,delta);
     if (this.timer > 0) {
       this.timer -= delta;
